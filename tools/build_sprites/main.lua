@@ -7,6 +7,7 @@
 --                                            committed files; apply the art rules
 --   love tools/build_sprites --sheet <dir>   review sheets (1x, 3x, 6x)
 --   love tools/build_sprites --preview <dir> animation previews (APNG + strips)
+--   love tools/build_sprites --ab <dir>      G3 R1 Blender A/B: blind sheet + metrics
 --
 -- The build logic is pure Lua (tools/lib/artbuild.lua, spritec.lua,
 -- artrules.lua, artsheet.lua); this file only does PNG encoding/decoding
@@ -214,6 +215,69 @@ local function cmd_preview(dir)
   return 0
 end
 
+-- G3 R1 Blender MCP A/B (G3_PLAN §8.2): blind sheet + objective metrics.
+local function cmd_ab(dir)
+  local blender_ab = require("tools.lib.blender_ab")
+  local spritec = require("tools.lib.spritec")
+  local out = artbuild.build(read)
+  local pal, mats = out.palette, out.materials
+  local labels = blender_ab.labels("eagle-defense g3 r1 blind a/b")
+  local rows, report = {}, {}
+  local units = out.atlases.units.meta.sprites
+  for _, subj in ipairs(blender_ab.SUBJECTS) do
+    local text =
+      assert(read("art/blender/out/" .. subj.name .. ".lua"), "run art/blender/tank_ab.py first")
+    local data = assert(serialize.decode(text))
+    local def = assert(serialize.decode(assert(read(units[subj.name].source))))
+    local slots = spritec.slots(def.variants[subj.variant], mats)
+    local outline = spritec.idx(pal, def.outline or "void")
+    local sets = {
+      hand = blender_ab.hand(out, subj.name, subj.variant),
+      blender = blender_ab.candidate(data, slots, outline),
+    }
+    local others = {}
+    for name, info in pairs(units) do
+      if info.class == "tank" and name ~= subj.name then
+        others[#others + 1] = blender_ab.hand(out, name, info.variants[1])
+      end
+    end
+    for _, which in ipairs({ "hand", "blender" }) do
+      local m = blender_ab.measure(sets[which], others, pal, mats.outline)
+      report[#report + 1] = (
+        "%s %s: direction max %d px (total %d), light r min %.3f (%d dirs/frames not lit"
+        .. " top-left), IoU vs other designs max %.3f, frames keep silhouette %s"
+      ):format(
+        subj.name,
+        which,
+        m.dir_max,
+        m.dir_total,
+        m.light_min,
+        m.light_bad,
+        m.iou_max,
+        tostring(m.frames_ok)
+      )
+    end
+    local l = labels[subj.name]
+    rows[#rows + 1] = { X = sets[l.X], Y = sets[l.Y] }
+    report[#report + 1] = ("%s key: X = %s, Y = %s"):format(subj.name, l.X, l.Y)
+  end
+  local sheet = blender_ab.sheet(pal, rows)
+  for _, zoom in ipairs({ 1, 3, 6 }) do
+    local path = ("%s/ab-blind-%dx.png"):format(dir, zoom)
+    local f = assert(io.open(path, "wb"))
+    f:write(png_bytes(to_imagedata(sheet, pal, zoom)))
+    f:close()
+    print("ab: " .. path)
+  end
+  local key = assert(io.open(dir .. "/AB-KEY-open-after-choosing.txt", "wb"))
+  key:write(table.concat(report, "\n") .. "\n")
+  key:close()
+  for _, line in ipairs(report) do
+    print("ab: " .. line)
+  end
+  return 0
+end
+
 function love.run()
   local args = love.arg.parseGameArguments(arg)
   local status = 1
@@ -222,6 +286,8 @@ function love.run()
       status = cmd_check()
     elseif args[1] == "--sheet" then
       status = cmd_sheet(assert(args[2], "usage: --sheet <dir>"))
+    elseif args[1] == "--ab" then
+      status = cmd_ab(assert(args[2], "usage: --ab <dir>"))
     elseif args[1] == "--preview" then
       status = cmd_preview(assert(args[2], "usage: --preview <dir>"))
     elseif args[1] == nil then

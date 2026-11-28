@@ -389,3 +389,43 @@ describe("apng", function()
     end)
   end)
 end)
+
+describe("Blender A/B (G3_PLAN §8.2)", function()
+  local blender_ab = require("tools.lib.blender_ab")
+  local out = artbuild.build(read)
+
+  it("assigns blind labels deterministically, one of each per subject", function()
+    local a, b = blender_ab.labels("seed"), blender_ab.labels("seed")
+    assert.are.same(a, b)
+    for _, s in ipairs(blender_ab.SUBJECTS) do
+      local l = a[s.name]
+      assert.are_not.equal(l.X, l.Y)
+    end
+  end)
+
+  it("maps the quantised renders onto the hand-authored ramps with an outline", function()
+    for _, subj in ipairs(blender_ab.SUBJECTS) do
+      local data = assert(serialize.decode(assert(read("art/blender/out/" .. subj.name .. ".lua"))))
+      local info = out.atlases.units.meta.sprites[subj.name]
+      local def = assert(serialize.decode(assert(read(info.source))))
+      local slots = spritec.slots(def.variants[subj.variant], out.materials)
+      local set = blender_ab.candidate(data, slots, out.palette.index.void)
+      for _, dir in ipairs(spritec.DIRS) do
+        assert.are.equal(3, #set[dir])
+        local g = set[dir][1]
+        assert.are.same({}, artrules.outline_violations(g, out.materials.outline))
+        for i = 1, g.w * g.h do
+          assert.is_true(g.px[i] == 0 or out.palette.colors[g.px[i]] ~= nil)
+        end
+      end
+    end
+  end)
+
+  it("measures the hand-authored set as direction-consistent and lit top-left", function()
+    local hand = blender_ab.hand(out, "lancer", "p1")
+    local m = blender_ab.measure(hand, {}, out.palette, out.materials.outline)
+    assert.are.equal(0, m.dir_max)
+    assert.are.equal(0, m.light_bad)
+    assert.is_true(m.frames_ok)
+  end)
+end)
