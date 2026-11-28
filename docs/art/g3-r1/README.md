@@ -32,6 +32,7 @@ Every tank is 24 × 24 px including its 1 px outline. All shading is resolved ag
 | `ab-blind-1x.png`, `-3x.png`, `-6x.png` | **Blind** Blender A/B (below) |
 | `AB-KEY-open-after-choosing.txt` | The A/B key and metrics. **Open it only after choosing X or Y per row** |
 | `blender-render-*-8x.png` | Two of the raw 8× Blender shading renders (reference only) |
+| `ingame-*-1920x1080-sandbox.png` | The real app (`make smoke`, tick 120, 3× integer scale) with the R1 sprites in play over the G2 **placeholder** terrain and HUD. Sandbox capture (Xvfb, llvmpipe); the smoke verified it pixel-perfect |
 
 Regenerate (byte-identical; checked in the sandbox):
 
@@ -99,4 +100,5 @@ Criterion 1 asks for *fewer* shading violations; both candidates have none, so t
   - Some details (the Bastion rivets, the cupola blocks) are generic.
   - The destroyed HQ uses mirrored, so symmetric, cracks.
   - The HQ plinth is **octagonal**, not hexagonal as G3_PLAN §5 suggested, because the spread wings do not fit a hexagon at 24 px. This needs an owner decision.
-- **Not done in R1 (by design):** terrain, effects, HUD, lighting and bloom (R2/R3). In the game, the R1 sprites are drawn over the G2 placeholder terrain.
+- **In the game:** tanks and dummies are drawn from the atlas at integer positions. Track frames advance with forward travel, one frame per pixel, counted on sim ticks only. They hold when the tank is blocked or skidding on ice. A hit tank blinks. The other test layers cover this: the animation specs, and a purity spec that replays all eight goldens with the presentation attached and asserts the world is unchanged and hashes are equal.
+- **Not done in R1 (by design):** terrain, effects, HUD, lighting and bloom (R2/R3). In the game, the R1 sprites are drawn over the G2 placeholder terrain. Enemy designs appear in play only from R3, as skins on dummies in the showcase arena.
