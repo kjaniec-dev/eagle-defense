@@ -1,13 +1,17 @@
--- PLACEHOLDER — arena presentation (G1 arena, G2 terrain arena).
--- Code-drawn shapes only, not final art: final terrain art, water and ice
--- animation, the forest edge hint and destruction VFX are G3, at the
--- approved concept A (24 px tiles, 6 px cells; ART_DIRECTION §3, §3a).
+-- Arena presentation (G1 arena, G2 terrain arena).
+-- Tanks and dummies use the G3 R1 sprites (src/render/atlas, track frames
+-- from src/render/anim). Everything else is still the code-drawn G2
+-- PLACEHOLDER: final terrain art, water and ice animation, the forest edge
+-- hint, destruction VFX and the HUD are G3 R2/R3, at the approved concept
+-- A (24 px tiles, 6 px cells; ART_DIRECTION §3, §3a).
 -- Reads sim state through render/layout and never mutates it. Layers are
 -- drawn in layout.LAYERS order: ground, tanks, bullets, forest (above
 -- tanks and bullets, G2-D5), effects, HUD.
 
 local pres = require("config.presentation")
 local layout = require("src.render.layout")
+local atlas = require("src.render.atlas")
+local anim = require("src.render.anim")
 
 local M = {}
 
@@ -36,8 +40,6 @@ local COLORS = {
   ice_hi = { 0.95, 0.98, 1.00 },
   p1 = { 0.95, 0.75, 0.20 },
   p2 = { 0.20, 0.80, 0.70 },
-  dummy = { 0.55, 0.58, 0.64 },
-  turret = { 0.40, 0.43, 0.50 },
   outline = { 0.03, 0.03, 0.04 },
   bullet = { 1, 1, 1 },
   enemy_bullet = { 1, 0.45, 0.35 },
@@ -54,45 +56,28 @@ local function rect(x, y, w, h)
   love.graphics.rectangle("fill", x, y, w, h)
 end
 
-local function draw_tank(t, flash)
-  local s = t.size
-  local body = COLORS.dummy
+-- G3 R1 sprites (assets/sprites/units.*): players are the Lancer in their
+-- slot's colours, the turret dummy is the emplacement, the target dummy
+-- the target. Sprite name, variant, direction and frame per tank.
+local function tank_sprite(t)
   if t.kind == "player" then
-    body = t.slot == 1 and COLORS.p1 or COLORS.p2
+    return "lancer", t.slot == 1 and "p1" or "p2", t.facing
   elseif t.kind == "turret" then
-    body = COLORS.turret
+    return "emplacement", "neutral", t.facing
   end
-  color(COLORS.outline)
-  rect(t.x, t.y, s, s)
-  color(flash and COLORS.bullet or body)
-  rect(t.x + 1, t.y + 1, s - 2, s - 2)
-  -- tracks along the movement axis
-  color(COLORS.outline, 0.45)
-  if t.facing == "up" or t.facing == "down" then
-    rect(t.x + 1, t.y + 1, 4, s - 2)
-    rect(t.x + s - 5, t.y + 1, 4, s - 2)
-  else
-    rect(t.x + 1, t.y + 1, s - 2, 4)
-    rect(t.x + 1, t.y + s - 5, s - 2, 4)
-  end
-  -- turret disc and barrel toward the facing
-  local c = math.floor(s / 2)
-  color(COLORS.outline)
-  rect(t.x + c - 4, t.y + c - 4, 8, 8)
-  local barrel = {
-    up = { c - 1, 0, 3, c },
-    down = { c - 1, c, 3, s - c },
-    left = { 0, c - 1, c, 3 },
-    right = { c, c - 1, s - c, 3 },
-  }
-  local b = barrel[t.facing]
-  rect(t.x + b[1], t.y + b[2], b[3], b[4])
-  if t.kind ~= "player" then
-    -- dummy marker: a cross so targets never read as tanks
-    color(COLORS.outline, 0.6)
-    rect(t.x + 3, t.y + 3, 3, 3)
-    rect(t.x + s - 6, t.y + s - 6, 3, 3)
-  end
+  return "target", "neutral", "up"
+end
+
+-- Draws one tank sprite at its integer pixel box: no rotation or scale (the
+-- four directions are separate images) and colour (1, 1, 1, 1), so each
+-- texel lands unchanged.
+local function draw_tank(lg, t, anim_state)
+  local name, variant, dir = tank_sprite(t)
+  local s = atlas.sprite(name)
+  local frame = anim.track_frame(anim_state, t.id, s.frames)
+  local x = t.x + math.floor((t.size - s.w) / 2)
+  local y = t.y + math.floor((t.size - s.h) / 2)
+  lg.draw(atlas.image(), atlas.quad(name, variant, dir, frame), x, y)
 end
 
 -- Ground-layer cell looks (one 6 px cell at 24 px tiles, 8 px at 32 px).
@@ -175,8 +160,12 @@ function M.PAINTERS.tanks(d)
       flashing[f.tank] = true
     end
   end
+  -- A hit tank blinks: its sprite is skipped on flash ticks.
+  d.lg.setColor(1, 1, 1, 1)
   for _, t in ipairs(d.view.tanks) do
-    draw_tank(t, flashing[t.id])
+    if not flashing[t.id] then
+      draw_tank(d.lg, t, d.st.anim)
+    end
   end
 end
 
@@ -291,6 +280,12 @@ function M.draw(st)
     M.PAINTERS[name](d)
   end
   lg.setColor(1, 1, 1, 1)
+end
+
+-- Drops the cached font and atlases (tests that swap the graphics backend).
+function M.reset()
+  font = nil
+  atlas.reset()
 end
 
 return M

@@ -9,6 +9,8 @@ exclude_files = { ".rocks/", ".tools/", ".worktrees/", "build/", "dist/" }
 
 files["src/core/"] = { std = "luajit" }
 files["src/sim/"] = { std = "luajit" }
+-- Presentation animation state: pure Lua, ticked from the sim (G3 plan §7.3).
+files["src/render/anim.lua"] = { std = "luajit" }
 files["tools/"] = { std = "luajit" }
 files["tests/"] = { std = "luajit+busted" }
 -- Golden replays: canonical data written by tools/update_goldens.lua.

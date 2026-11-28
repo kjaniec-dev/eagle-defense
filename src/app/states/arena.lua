@@ -22,6 +22,7 @@ local level = require("src.sim.level")
 local arena_mod = require("src.sim.arena")
 local tuning_edit = require("src.app.tuning_edit")
 local args = require("src.app.args")
+local anim = require("src.render.anim")
 
 local M = {}
 
@@ -106,6 +107,9 @@ function M.new(ctx)
     })
     self.fx = {}
     self.counts = { shots = 0, cancels = 0, destroyed = 0 }
+    -- Derived presentation state (track phases); never on the world (C8).
+    self.anim = anim.new()
+    anim.update(self.anim, self.world)
   end
 
   function state:enter()
@@ -123,7 +127,20 @@ function M.new(ctx)
     end
     sim.step(self.world, frame)
     replay.record(self.recording, frame, self.world)
-    local events = self.world.events:drain()
+    self:present(self.world.events:drain())
+    local ss = self.save_status
+    if ss then
+      ss.ttl = ss.ttl - 1
+      if ss.ttl <= 0 then
+        self.save_status = nil
+      end
+    end
+  end
+
+  -- Presentation update for one sim tick (G3 plan §7.3): HUD counters,
+  -- effects and animation from the tick's drained events and the world.
+  -- Reads the world, never writes it (tests/app/presentation_purity_spec).
+  function state:present(events)
     for _, e in ipairs(events) do
       if e.type == "shot" then
         self.counts.shots = self.counts.shots + 1
@@ -134,13 +151,7 @@ function M.new(ctx)
       end
     end
     self.fx = M.update_fx(self.fx, events)
-    local ss = self.save_status
-    if ss then
-      ss.ttl = ss.ttl - 1
-      if ss.ttl <= 0 then
-        self.save_status = nil
-      end
-    end
+    anim.update(self.anim, self.world)
   end
 
   function state:keypressed(key)
@@ -188,6 +199,7 @@ function M.new(ctx)
     require("src.render.arena_view").draw({
       world = self.world,
       fx = self.fx,
+      anim = self.anim,
       counts = self.counts,
       edit = self.edit,
       modified = self.edit:modified(),

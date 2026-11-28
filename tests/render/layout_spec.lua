@@ -71,15 +71,39 @@ describe("render.layout layers", function()
 end)
 
 describe("render.arena_view painters", function()
-  -- A minimal love.graphics stub that records rectangles and their colors.
+  -- A minimal love.graphics stub that records rectangles and their colors,
+  -- and sprite draws (G3: tanks are atlas sprites) as rectangles of the
+  -- quad's size flagged `sprite`, in one ordered list.
   local function stub_love()
     local log = { rects = {} }
     local current = { 1, 1, 1, 1 }
     local font = {
       setFilter = function() end,
     }
+    local image = {
+      setFilter = function() end,
+      setWrap = function() end,
+      getPixelDimensions = function()
+        return 256, 304 -- assets/sprites/units.png
+      end,
+    }
+    require("src.render.atlas").reset()
     _G.love = {
+      filesystem = {
+        read = function(path)
+          return require("tools.lib.fs").read(path)
+        end,
+      },
       graphics = {
+        newImage = function()
+          return image
+        end,
+        newQuad = function(x, y, w, h)
+          return { x = x, y = y, w = w, h = h }
+        end,
+        draw = function(_, q, x, y)
+          log.rects[#log.rects + 1] = { x = x, y = y, w = q.w, h = q.h, sprite = true }
+        end,
         newFont = function()
           return font
         end,
@@ -127,6 +151,7 @@ describe("render.arena_view painters", function()
     end
     _G.love = saved_love
     package.loaded["src.render.arena_view"] = nil
+    require("src.render.atlas").reset()
     assert(ok, err)
     assert.are.same(layout.LAYERS, order)
     assert.are.equal(before, sim.hash(w)) -- drawing never mutates the sim
@@ -148,7 +173,8 @@ describe("render.arena_view painters", function()
     })
     _G.love = saved_love
     package.loaded["src.render.arena_view"] = nil
-    -- P1's tank body (24 px at 164 + 144, 24 + 240) and the forest cell at
+    require("src.render.atlas").reset()
+    -- P1's tank sprite (24 px at 164 + 144, 24 + 240) and the forest cell at
     -- column 24, row 40 (164 + 144, 24 + 240, 6 px): the last rectangle
     -- covering that pixel must be a forest one
     local px, py = 164 + 144 + 2, 24 + 240 + 2
@@ -161,7 +187,7 @@ describe("render.arena_view painters", function()
     local tank_seen = false
     for i = 1, last do
       local r = log.rects[i]
-      if r.w == 24 and r.h == 24 then
+      if r.sprite and r.w == 24 and r.h == 24 and r.x == 164 + 144 and r.y == 24 + 240 then
         tank_seen = true
       end
     end

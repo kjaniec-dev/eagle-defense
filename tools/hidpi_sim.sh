@@ -162,6 +162,10 @@ replace_once() {
     open(my $out, ">", $f) or die "cannot write $f\n"; print $out $s; close $out;' "$1"
 }
 
+# There is no image mutation: LÖVE 11 never loads an image at the display
+# DPI (its implicit density is 1, or N for a "*@Nx" file name), so removing
+# { dpiscale = 1 } from src/render/atlas.lua changes nothing this harness can
+# simulate. tools/check_dpi.lua requires the explicit setting statically.
 # name | file | old | new | required label | labels that must NOT appear
 MUTATIONS_TABLE=(
   'game-canvas|src/render/screen.lua|newCanvas(self.w, self.h, { dpiscale = 1 })|newCanvas(self.w, self.h)|game-canvas-dpi|prescale-canvas-dpi'

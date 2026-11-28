@@ -50,6 +50,46 @@ lg.newFont = function(a, b, c, d)
   return new_font(a, b, c, d)
 end
 
+-- Images (newImage) are not simulated: LÖVE 11 does not create them at the
+-- display DPI. Their implicit density is 1, or N for a file named "*@Nx.*"
+-- (verified under LÖVE 11.5). The app still states { dpiscale = 1 } on every
+-- newImage (tools/check_dpi.lua), which guards against that filename rule.
+--
+-- File access: this directory is LÖVE's game source, so the app's own files
+-- (assets/) are read from EAGLE_APP_ROOT instead. Only the path resolution
+-- changes; image settings are passed through unchanged.
+local function read_app_file(name)
+  local f = io.open(app_root .. "/" .. name, "rb")
+  if not f then
+    return nil
+  end
+  local bytes = f:read("*a")
+  f:close()
+  return bytes
+end
+
+local fs_read = love.filesystem.read
+love.filesystem.read = function(a, ...)
+  if type(a) == "string" and select("#", ...) == 0 then
+    local bytes = read_app_file(a)
+    if bytes then
+      return bytes, #bytes
+    end
+  end
+  return fs_read(a, ...)
+end
+
+local new_image = lg.newImage
+lg.newImage = function(a, ...)
+  if type(a) == "string" then
+    local bytes = read_app_file(a)
+    if bytes then
+      a = love.filesystem.newFileData(bytes, a)
+    end
+  end
+  return new_image(a, ...)
+end
+
 -- Prove that the simulation is in effect (checked by tools/hidpi_sim.sh).
 print(
   (
