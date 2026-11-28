@@ -6,7 +6,7 @@ local H = require("tests.sim.helpers")
 local move = require("src.sim.move")
 
 local SPEED = H.tuning().player_speed -- 7, approved
-local DIST = H.tuning().ice_slide_distance -- 192, UNV
+local DIST = H.tuning().ice_slide_distance -- 192, TUNED (owner, 2026-11-28)
 
 -- P1 at x = 1536, y = 2560 on a large ice field (cells 10..41 x 10..51).
 local function ice_world(opts)

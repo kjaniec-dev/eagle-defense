@@ -72,8 +72,8 @@ return {
     },
     ice_slide_distance = {
       192,
-      "UNV",
-      "ice slide distance in u (3/4 tile; 28 ticks at speed 7); 0 disables sliding",
+      "TUNED (owner, 2026-11-28)",
+      "owner native sign-off: 192 u = 3/4 tile (28 ticks at speed 7); 0 disables sliding",
     },
   },
 }

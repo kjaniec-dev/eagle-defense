@@ -79,12 +79,12 @@ end)
 describe("G2 tuning additions", function()
   local cfg = require("config.tuning")
 
-  it("commits the G2 defaults with their provenance tags (brick: owner tuning)", function()
+  it("commits the G2 defaults with their provenance tags (brick and ice: owner tuning)", function()
     local expect = {
       brick_strip_cells = { 4, "TUNED (owner, 2026-11-28)" },
       brick_strip_depth = { 2, "TUNED (owner, 2026-11-28)" },
       steel_break_level = { 3, "DOC" },
-      ice_slide_distance = { 192, "UNV" },
+      ice_slide_distance = { 192, "TUNED (owner, 2026-11-28)" },
     }
     for key, e in pairs(expect) do
       assert.are.same(e, { cfg.entries[key][1], cfg.entries[key][2] }, key)
