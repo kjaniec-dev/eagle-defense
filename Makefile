@@ -34,7 +34,7 @@ help:
 	@echo "fmt-check  verify formatting"
 	@echo "lint       luacheck + shellcheck"
 	@echo "test       busted unit/scenario tests (LuaJIT)"
-	@echo "validate   architecture boundaries + asset manifest + DPI audit + level files"
+	@echo "validate   architecture boundaries + presentation purity + asset manifest + DPI audit + level files"
 	@echo "art-check  rebuild atlases from art/ in memory: decoded RGBA + quad metadata + art rules (LÖVE)"
 	@echo "art-build  rebuild assets/sprites/* from art/src and art/palette.gpl (LÖVE, CPU only)"
 	@echo "art-sheets review sheets and animation previews -> build/art/ (LÖVE, CPU only)"
@@ -83,6 +83,7 @@ test: require-toolchain
 
 validate:
 	$(LUAJIT) tools/check_boundaries.lua
+	$(LUAJIT) tools/check_render_purity.lua
 	$(LUAJIT) tools/check_assets.lua
 	$(LUAJIT) tools/check_dpi.lua
 	$(LUAJIT) tools/validate_levels.lua

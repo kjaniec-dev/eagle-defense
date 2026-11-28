@@ -188,7 +188,7 @@ The suppression is decided on the CPU from the sim cells, before the light and b
   - a deep canonical serialisation of the whole world (cells, tanks, bullets, RNG state, counters) is byte-identical before and after every presentation update and every draw;
   - the checkpoint hashes equal the pure run;
   - the stub recorded draw calls for tanks, bullets and terrain, so the pipeline really looked at the world.
-- `tools/check_boundaries.lua` is unchanged; a new static check forbids `src/render` from requiring sim mutators (`sim.step`, `world.*` setters).
+- `tools/check_boundaries.lua` is unchanged; a new static check forbids `src/render` from requiring sim mutators (`sim.step`, `world.*` setters). It lives in `tools/lib/render_purity.lua` (CLI `tools/check_render_purity.lua`, run by `make validate`, tested by `tests/tools/render_purity_spec.lua`).
 
 ## 8. Asset production
 
