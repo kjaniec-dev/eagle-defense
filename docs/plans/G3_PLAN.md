@@ -1,6 +1,6 @@
-# G3 — Visual vertical slice: implementation plan (v1, DRAFT for independent review)
+# G3 — Visual vertical slice: implementation plan (v1, APPROVED)
 
-Status: **DRAFT, for independent review.** Not approved. No G3 implementation starts before the owner approves this plan, including the decisions in §16. G4 is not started.
+Status: **APPROVED** (owner, 2026-11-28) after an independent review of `7cd1739` (PASS with bounded clarifications). The owner approved G3-D1 … G3-D12 with the clarifications C1–C8 recorded in **§18**, which are binding and take precedence over any earlier text in this plan where the two differ. Implementation runs on `g3/visual-slice`, **through art round R1 only**, then stops for owner art review (§18.10). G4 is not started.
 
 This draft already includes an internal pre-review by an independent, read-only Opus reviewer. Its 4 blockers and 14 should-fix items are resolved in the text: the golden diff guard, forest concealment under lighting and bloom, the turret skin, the HUD module location, measurable thresholds, a tick-only presentation clock, a non-vacuous purity test, pixel checks under LÖVE, art sources kept out of the shipped `assets/`, capture sizes on Retina and Xvfb, the render check on the terrain layer, post-FX inside the smoke-checked canvas, the palette-LUT method, an animated terrain layer, measurable performance metrics, the "before" renderer, and the rule scopes from ART_DIRECTION.
 
@@ -61,9 +61,9 @@ The 32 px concept B is not pursued.
 
 ## 4. Preserved guarantees (hard constraints)
 
-1. **Simulation untouched.** No diff in `src/sim/`, `src/core/`, `config/tuning.lua`, `config/arenas/`, `levels/arenas/g2_terrain.lua`, or any of the eight existing golden fixtures. The diff guard is part of the evidence. These must all be empty:
-   - `git diff --stat main -- src/sim src/core config/tuning.lua config/arenas levels/arenas/g2_terrain.lua`
-   - `git diff --stat --diff-filter=MDR main -- tests/fixtures/replays`
+1. **Simulation untouched.** No diff in `src/sim/`, `src/core/`, `config/tuning.lua`, `config/arenas/`, `levels/arenas/g2_terrain.lua`, or any of the eight existing golden fixtures. The diff guard is part of the evidence. It is pinned to the protected G2 baseline `86660ad73bdb64b189373d260b91b85888f5cc64` (C8), never to a moving `main`. These must all be empty:
+   - `git diff --stat 86660ad73bdb64b189373d260b91b85888f5cc64 -- src/sim src/core config/tuning.lua config/arenas levels/arenas/g2_terrain.lua`
+   - `git diff --stat --diff-filter=MDR 86660ad73bdb64b189373d260b91b85888f5cc64 -- tests/fixtures/replays`
 
    The second guard means existing goldens are never modified, deleted or renamed. The only allowed addition there is the new showcase golden (§8.4).
 2. **Approved tuning** stays: `player_speed 7`, `bullet_speed_normal 17`, `bullet_speed_fast 34`, `brick_strip_cells 4`, `brick_strip_depth 2`, `ice_slide_distance 192`; tuning id `949c2b01`.
@@ -199,14 +199,14 @@ The suppression is decided on the CPU from the sim cells, before the light and b
   - They are **data-only** Lua table literals (palette-indexed pixel rows, frame lists, anchor points), read with the non-executing `core/serialize.decode`, as the level loader does.
   - The G1 spike sources in `tools/mockup/art/` are the starting point. They are migrated, not copied blindly, and improved per §3a.
   - The palette source is `art/palette.gpl`, seeded from `docs/art/mockups/palette.gpl`.
-- **`assets/` contains only shipped files.** `tools/build_sprites.lua`, a headless LÖVE tool like `tools/mockup`, renders the sources into atlases `assets/sprites/<atlas>.png`, plus quad tables `assets/sprites/<atlas>.lua` (data-only).
+- **`assets/` contains only shipped files.** `tools/build_sprites/`, a headless LÖVE tool like `tools/mockup` (run as `love tools/build_sprites`), renders the sources into atlases `assets/sprites/<atlas>.png`, plus quad tables `assets/sprites/<atlas>.lua` (data-only).
   - Every shipped file has its `assets/manifest.lua` and `assets/PROVENANCE.md` entry.
   - PROVENANCE also names each atlas's source files under `art/`.
-- **Pixel checks run under LÖVE.** `make validate` is plain LuaJIT and cannot decode PNGs. A new `make art-check` step (in `make check`, needs `love` like the smoke) runs `tools/build_sprites.lua --check` headless:
+- **Pixel checks run under LÖVE.** `make validate` is plain LuaJIT and cannot decode PNGs. A new `make art-check` step (in `make check`, needs `love` like the smoke) runs `love tools/build_sprites --check` headless:
   - it rebuilds every atlas in memory and compares **decoded RGBA hashes** with the committed atlases. PNG bytes are not compared, because zlib builds can differ;
   - then it applies the pixel rules of §11.1 to the decoded data.
   - `tools/check_assets.lua` (plain LuaJIT, in `make validate`) keeps the manifest, provenance, placeholder and file-name rules.
-- **Review sheets:** `tools/build_sprites.lua --sheet` renders zoomed contact sheets (1×, 3×, 6×) of every asset, with all directions and frames, on light and dark backgrounds and on every terrain.
+- **Review sheets:** `love tools/build_sprites --sheet` renders zoomed contact sheets (1×, 3×, 6×) of every asset, with all directions and frames, on light and dark backgrounds and on every terrain.
 
 ### 8.2 Bounded Blender MCP experiment (G1-D5, optional)
 
@@ -277,7 +277,7 @@ Each shader has `src/render/shaders/<name>.glsl` and a Lua descriptor `src/rende
 **Palette-ramp lighting (method).**
 - **Input.** Before lighting, the world canvas contains only exact palette colours: nearest filtering, opaque sprites and no blending.
 - **Index lookup.** The shader recovers each pixel's palette index with a constant-bound loop over a 48 × 1 palette texture. A constant bound is allowed in GLSL ES 1.00, and no 3D texture is needed.
-- **Ramp lookup.** The shader reads the lit colour from a 2D LUT texture: 48 columns (palette index) × N rows (light level, about 8), built by `tools/build_sprites.lua` from the palette ramps.
+- **Ramp lookup.** The shader reads the lit colour from a 2D LUT texture: 48 columns (palette index) × N rows (light level, about 8), built by `love tools/build_sprites` from the palette ramps.
 - **Identity.** At the neutral light level each LUT entry is the palette colour itself, so the pass is bit-exact (tested).
 - **Bloom** is the only pass that adds off-palette colours. It is capped and can be switched off, and the frames with bloom off are palette-pure (tested).
 - **Cost.** 48 fetches per pixel at 640 × 360 is about 11 M fetches per frame. If the Mac measurement says this is too costly, the fallback is an index canvas: sprites are drawn with their index in one channel. That is an implementation detail inside the same contract.
@@ -303,7 +303,7 @@ Each shader has `src/render/shaders/<name>.glsl` and a Lua descriptor `src/rende
 2. Sprite dimensions per §5; 4 directions and all frames present for every tank; atlases rebuilt byte-identically from sources.
 3. **Outline rule** (gameplay sprites only: tanks, dummies, bullets, HQ emblem). Every opaque pixel that borders transparency is from the outline set (the dark ramp), in every direction and frame. Effects and UI are exempt.
 4. **Faction hue reservation** (terrain only, as ART_DIRECTION §2.2 says). No terrain colour falls in a reserved hue band (P1 gold, P2 teal, enemy grey-steel accents, power-up red, armour ramp) with HSV saturation ≥ 0.45. Effects are exempt: warm muzzle flashes are required by §4.
-5. **Bullet contrast.** The bullet core colour has a luminance contrast ratio of **≥ 4.5 : 1** (WCAG formula) against every ground, terrain and water variant. It is also the highest ratio of any sprite colour on the field (ART_DIRECTION §2.3).
+5. **Bullet readability** (superseded by C1, §18.1). The projectile is a bright core inside a dark outline. The **complete silhouette** is tested against representative terrain patches, shader-off and shader-on; no single core colour has to reach 4.5 : 1 against every terrain colour.
 6. **Silhouette distinctness** across the **five** tank designs: Lancer (P1 and P2 share it), Basic, Fast, Power and Armor. The pairwise IoU of the opaque masks, in the same direction, is **≤ 0.80** for every pair.
 7. **Directional consistency.** For each design, each direction's mask equals the mask of the up direction rotated, within **≤ 4 differing pixels**. Shading follows the single top-left light in all four directions; this is checked on the review sheet, with a mean-luminance gradient test along the light axis.
 8. Partial destruction: the cell-accurate render check matches `w.cells` exactly at every checkpoint (§13.3).
@@ -364,10 +364,10 @@ Scored by the owner per round on a short rubric (pass / needs work), at 1× nati
 
 LÖVE 11.5 has no GPU timers, so the metrics are CPU-side and frame-pacing ones.
 
-Proposed budgets (Decision G3-D7):
+Budgets (Decision G3-D7, approved with the adjustments of C7, §18.7):
 - **Missed vsyncs:** a frame interval longer than 1.5 × the refresh interval counts as missed. At most 0.1 % missed over the stress run with vsync on, at 1080p and 1440p, with all effects on. The 60 Hz simulation never drops a tick (the accumulator never clamps).
 - **CPU time:** update p95 ≤ 2 ms and draw (command submission) p95 ≤ 4 ms. Draw calls ≤ 100 per frame, and canvas switches ≤ 12.
-- **Headroom:** a vsync-off run of the same script reports mean and p99 frame time, as GPU-bound headroom. Proposed target: mean ≥ 240 fps at 1440p with all effects on.
+- **Headroom:** a vsync-off run of the same script reports mean and p99 frame time, as GPU-bound headroom. Mean ≥ 240 fps at 1440p with all effects on is an **optimisation target, not a release blocker** (C7).
 - **Memory:** in steady state Lua memory does not grow (pool-based FX), and texture memory is reported.
 - **Soak:** 10 minutes in the showcase arena with no memory growth and no frame interval > 50 ms.
 - Measured with post off and on. On 120 Hz ProMotion the simulation stays at 60 Hz.
@@ -419,7 +419,7 @@ Sandbox performance numbers (llvmpipe) are recorded only as structural counts (d
 ## 15. Work order
 
 1. Contract updates before code: TECHNICAL_DESIGN §8 (pass graph, light canvas size, shader contracts, fallback), §10 (G3 test layers); ART_DIRECTION §3 (status notes only, no rule changes without approval).
-2. Asset pipeline: the `art/src` format, `tools/build_sprites.lua` (build, `--check`, `--sheet`), the palette and LUT, `check_assets` extensions, `make art-check`, and migration of the spike sources.
+2. Asset pipeline: the `art/src` format, `love tools/build_sprites` (build, `--check`, `--sheet`), the palette and LUT, `check_assets` extensions, `make art-check`, and migration of the spike sources.
 3. Rendering architecture with shader-off output: atlas, terrain view with masks and dirty updates, sprites, animation clock, FX pool, HUD skeleton; purity and cell-accurate tests.
 4. Hand-authored tanks and HQ first (Pipeline A, ART_DIRECTION §3a), self-checked against §11.1. Then the bounded Blender experiment on the two subjects (§8.2), if G3-D8 says go. Then **R1**: the owner sees the hand-authored set plus the blind A/B. Then the fix pass.
 5. Terrain, effects, HUD → **R2** → fix pass.
@@ -458,3 +458,130 @@ Sandbox performance numbers (llvmpipe) are recorded only as structural counts (d
 | Scope creep into G4/G5 (enemies, HQ, power-ups) | Skins on dummies only; HQ as decor; preview-only HUD widgets; out-of-scope table |
 | IP drift towards the reference look | ART_DIRECTION §5 checklist on every review sheet; no reference images in the repo or the pipeline |
 | AI-content disclosure | Provenance records the AI/Blender authorship of every asset; the Steam disclosure stays a G9 task |
+
+## 18. Owner approval and binding clarifications (2026-11-28)
+
+Independent review of this plan at `7cd1739`: **PASS with bounded clarifications.** The G2 closure and the PR #4 merge at `86660ad73bdb64b189373d260b91b85888f5cc64` were independently confirmed.
+
+**Owner decisions:** G3-D1 … G3-D12 are **approved**, with these notes:
+
+| ID | Owner note |
+|---|---|
+| D1 | `art/src/` and `art/palette.gpl` outside the shipped `assets/`. ART_DIRECTION §3 and §7 are updated to the new paths. |
+| D2 | Original HQ emblem as presentation-only decor. |
+| D3 | Showcase arena with its new golden, smoke expectation and F6 integration. |
+| D4 | Preview-only widgets for future gameplay systems. |
+| D5 | 320 × 180 light canvas and palette-ramp LUT. |
+| D6 | Capped bloom on by default, CRT off by default. |
+| D7 | Performance budgets as adjusted in C7. |
+| D8 | **GO** for the bounded Blender MCP experiment (§8.2). |
+| D9 | Track marks and screen shake deferred. |
+| D10 | Three art rounds, one fix pass per round, explicit owner decisions. |
+| D11 | Technical visual thresholds, with the readability clarification C1. |
+| D12 | `src/ui/hud.lua` with its dependency boundaries. |
+
+The clarifications below are part of the approved contract. Where they differ from §1–§17, **this section wins**.
+
+### 18.1 C1 — Readability and art metrics
+
+- Projectiles reach readability against both dark asphalt and bright ice through a **bright core and a dark outline**. No single core colour is required to reach 4.5 : 1 against every possible terrain colour.
+- The test checks the **complete projectile silhouette** (outline plus core, as rendered) against representative terrain patches: every asphalt variant, brick (intact and chipped), steel, every water frame, ice (with and without a glint), the forest edge band and a scorch decal. It runs on shader-off frames and on shader-on output. Per patch, the silhouette passes when the core-to-outline contrast is ≥ 7 : 1 and at least one of the two silhouette tones has a WCAG contrast of ≥ 4.5 : 1 against the patch's median luminance. These numbers are recorded with the R2 projectile art and may be tuned by the owner before R2 is accepted.
+- The silhouette IoU (≤ 0.80) and directional consistency (≤ 4 differing pixels) targets are retained. **Objective checks support, but never replace, subjective owner art approval.**
+- The HUD empty-space metric (§9) is **advisory**. Art quality and readability are never sacrificed merely to satisfy it; a deviation is reported with the HUD sheet for the owner to judge.
+
+### 18.2 C2 — Lighting and palette correctness
+
+**Graphics state.** `t.gammacorrect` stays `false` (the LÖVE default; `conf.lua` does not enable it), so no canvas or texture is sRGB-decoded, and shaders do no gamma conversion: 8-bit colour values are treated as data. Every canvas below is created with `dpiscale = 1`, filter `nearest`/`nearest`, no mipmaps and wrap `clamp`. Every image is loaded with `dpiscale = 1` and nearest filtering. `tools/check_dpi.lua` covers all of them.
+
+| Canvas | Size | Format | Contents | Blend mode when written |
+|---|---|---|---|---|
+| `terrain` | 312 × 312 | `rgba8` | Static terrain cache (§6, C4); palette-pure, opaque | `replace` |
+| `world` | 640 × 360 | `rgba8` | The unlit scene: background, terrain cache, animated terrain, decals, tanks, bullets, forest canopy and palette-pure particles. **Every pixel is an exact master-palette colour with alpha 255** | `alpha`, with sprite alpha ∈ {0, 255} and colour (1, 1, 1, 1), which reproduces the texel exactly |
+| `shade` | 640 × 360 | `r8` (`rgba8`, R channel only, where `r8` is not a supported canvas format) | Drop-shadow mask: value `k/255` darkens by `k` ramp steps (`k` ∈ {0, 1, 2}) | `lighten` (max) |
+| `light` | 320 × 180 | `rgba8` | R = light-level offset from light sprites; cleared to the ambient offset | `add` |
+| `emissive` | 160 × 90 | `rgba8` | The **only** bloom source: explicitly flagged emissive sprites (projectile cores, muzzle flashes, explosion cores, the HQ beacon). It is never derived from the world canvas, so bright terrain pixels never bloom | `add` |
+| `bloom_a`, `bloom_b` | 160 × 90, 80 × 45 | `rgba8` | Blur ping-pong | `replace` |
+| `screen.canvas` | 640 × 360 | `rgba8` | The final internal frame checked by the smoke | composite `replace`, bloom `add` (capped), HUD `alpha` |
+
+**Where lighting is applied: exactly once, in the composite pass.** The composite shader reads `world` (palette-index lookup), `shade` and `light` and writes `LUT[index, level]` into `screen.canvas` with blend mode `replace`. Nothing else ever applies light: the `light` canvas is never drawn with a `multiply` blend onto any canvas, and `world` reaches `screen.canvas` only through the composite pass (shader-on) or the plain blit (shader-off), never both in one frame. A stubbed-graphics test asserts one composite draw per frame and no `multiply` blend mode in the frame.
+
+**Level arithmetic.** The LUT has N = 8 rows; row 3 is neutral (the palette colour itself), rows 0–2 are darker steps (shade, ambient) and rows 4–7 brighter ones. `level = clamp(3 + light_offset − shade_steps, 0, 7)`, where `light_offset = floor(R × 255 / 32) − 4` from the nearest-sampled light texel, and no rows are interpolated. Each light texel covers 2 × 2 world pixels by design.
+
+**Palette validity before lookup.** Every colour in `world` is a valid palette colour before the lookup. Shadows, particles, smoke and other effects respect this contract:
+- **Shadows** go into the `shade` mask (shader-on). With post off they are drawn into `world` as a checkerboard of `void` pixels, so the shader-off frame stays palette-pure. Never both.
+- **Particles, debris and smoke** are opaque palette pixels. Translucency is expressed through ordered dither, never through alpha blending.
+- Anything that needs true translucency or additive glow goes to `emissive` (bloom) or to a pass that is separately specified and approved before use. Bloom is the only off-palette contribution, added after the composite.
+
+A real-app check reads back `world` at checkpoints and asserts every pixel is a palette colour.
+
+**Neutral-light identity on real canvases.** With the ambient offset neutral, no light sprites, an empty `shade` and bloom off, the composite output read back from `screen.canvas` equals `world` byte for byte. This runs in the real LÖVE app (sandbox Xvfb and the Mac), not only in a unit test.
+
+### 18.3 C3 — Forest concealment across all presentation passes
+
+- **Classification, every tick**, per presentation source (tank, bullet, muzzle flash, trail, particle emitter, persistent light): `hidden` if every destruction cell its pixel box overlaps is forest canopy; `partial` if some are; `visible` otherwise. It is computed on the CPU from `w.cells`, before the light, emissive and bloom passes.
+- **Hidden sources** contribute nothing above the canopy: no sprite above the forest layer, no projectile trail, no muzzle flash, no particles above the canopy (their particles are drawn only in the below-canopy layer), **no light sprite and no emissive (bloom) sprite**.
+- **Partial sources** draw their light and emissive sprites, but masked by a canopy stencil, so no canopy pixel receives light or bloom from them.
+- **Persistent effects** (explosion light and smoke, scorch, respawn) are re-classified at their own position every tick, never frozen at spawn time.
+- **Edge hints** stay fair: the canopy's see-through edge band may show a sprite, but the classification ignores the band's holes, so lighting never reveals more than the band does.
+- **No new visibility gameplay system.** Concealment stays presentation-only (G2-D5).
+- **Tests:** fully hidden and partially concealed tanks and bullets, entering the forest, leaving it, and a persistent effect that outlives its source. The shader-on real-app test asserts that the pixels around a hidden bullet or tank are identical whether or not the entity exists, in `screen.canvas` and in `light` and `emissive`.
+
+### 18.4 C4 — Terrain cache correctness
+
+- **Invalidation.** On `terrain_destroyed`, the dirty set is every destroyed cell plus every neighbour whose edge, chip, bevel, shore or decal mask depends on it: the full 8-neighbourhood (Chebyshev radius 1) of each destroyed cell. Steel expands to its whole 2 × 2 plate plus that plate's neighbourhood. The dirty region is redrawn completely (ground first, then terrain) under a scissor.
+- **Every valid surviving configuration** is handled: all 16 four-neighbour masks for brick (× every pattern phase), every steel plate neighbourhood, and every water shore mask. Each combination is tested against the mask table.
+- **The real-app render check** classifies a dedicated **classification frame**: the terrain cache, plus the animated water layer at that tick, plus the forest canopy, with no entities, decals, shadows, particles or lights. It classifies each 6 × 6 cell into ground, brick, steel, water, ice, forest or block and requires an exact match with `w.cells`, so it never relies on the final composite.
+- **Tests:** missed-event recovery (an event is deliberately dropped; the cells-hash check triggers a full rebuild and the render check passes) and arena switching (F6 through all arenas, the render check passes after each switch).
+
+### 18.5 C5 — Shader validation and fallbacks
+
+- A fallback is a **safety mechanism, not a way to pass shader-on acceptance**. Normal shader-on runs (smoke with post on, render checks, captures) assert that every requested pass **compiled and executed** in the frame: the post stack reports the passes it executed, and any fallback in a shader-on run is a failure.
+- **Fallback tests are separate and explicitly induced** through a debug-only fault flag that substitutes an invalid shader source for one named pass. They assert that the pass is disabled, the error is logged, and the frame equals the shader-off reference.
+- **Numerical tolerances, defined before any baseline is accepted:**
+  - identity cases (neutral light, all effects at zero): exact, Δ = 0;
+  - shader-on render regression on one platform: max per-channel |Δ| ≤ 2/255 and ≤ 0.5 % of pixels differing;
+  - native versus sandbox shader-on: max per-channel |Δ| ≤ 8/255 and ≤ 2 % of pixels differing;
+  - shader-off: palette-index identical (native may differ from the sandbox only by 1/255 palette rounding, the G1 precedent).
+  The owner may tighten these before the R3 baseline is accepted.
+- **Independent controls** for light, bloom, CRT and flash, as debug keys and CLI flags (`--lights=on|off`, `--bloom=on|off`, `--crt=on|off`, `--flash=full|reduced`). The reduced-flash accessibility mode clamps full-bright flash frames and halves the bloom cap.
+
+### 18.6 C6 — Reproducible visual evidence
+
+- **Before/after with G2** uses only the shared G1 and G2 arenas, with identical replay inputs and identical ticks: "before" from a worktree at `86660ad`, "after" from the G3 build. The new G3 arena is never opened with the old G2 app.
+- **Atlas rebuild** is verified by **decoded RGBA equality**, never by compressed PNG byte equality, and the generated **quad metadata** (names, rectangles, anchors, frame lists) is verified as well as the atlas pixels.
+- **Package check:** the built `.love` must contain every required runtime asset and shader, and must exclude `art/` sources, Blender files (`*.blend`, `art/blender/`) and other tool-only files.
+- **Smoke matrix:** all three arenas at every supported smoke size with post on; post off at least at one size per platform; both modes at native 1080p and 1440p review captures.
+
+### 18.7 C7 — Performance budgets
+
+Kept: deterministic 60 Hz simulation; stable 60 FPS rendering; 120 FPS on ProMotion as a target; update p95 ≤ 2 ms; draw submission p95 ≤ 4 ms; draw calls ≤ 100; canvas switches ≤ 12; controlled stress-run missed-vsync rate ≤ 0.1 %; a 10-minute soak.
+
+- ≥ 240 FPS uncapped at 1440p is an **optimisation target, not a hard release blocker**.
+- Reports state the actual refresh behaviour, the warm-up, the sample size and the measurement limitations.
+- CPU **submission** time is never called GPU execution time (LÖVE 11.5 has no GPU timers).
+- Retained memory is evaluated **after a controlled GC** (`collectgarbage("collect")` twice) at the start and end of the soak. Tolerance: Lua heap growth ≤ 256 KiB and texture memory unchanged.
+
+### 18.8 C8 — Presentation purity and the protected baseline
+
+- The protected G2 baseline is pinned to `86660ad73bdb64b189373d260b91b85888f5cc64`. Diff guards and before/after captures use this SHA, never only a moving `main`.
+- Presentation must not mutate the actual world state, the sim RNG or the event stream. The purity test serialises the world (cells, tanks, bullets, sim RNG state, counters, tick) and the drained events before and after every presentation update and draw.
+- **Derived renderer caches** (terrain canvas, animation state, FX pool, presentation RNG) live only in presentation state, never on the world table, and are distinguished from authoritative state in the code and in tests.
+- All **eight existing golden files stay byte-for-byte identical**, all approved tuning stays, and both existing smoke expectations (`tools/lib/smoke_expect.sh`) and the simulation expectations stay unchanged. The only golden addition is the approved showcase golden.
+
+### 18.9 Model assignments and limits
+
+- **Opus:** architecture, source-defined pixel art, asset integration, Blender MCP work, the rendering pipeline, animation and FX, HUD, tests and evidence.
+- **Fable 5.2:** dedicated GLSL implementation, palette-ramp lighting, bloom, composite, CRT, shader debugging and optimisation. **Opus reviews and validates all Fable output.**
+- If Fable or Blender MCP is unavailable, the limitation is reported truthfully. Models are never silently substituted, and experiments are never reported as done when they were not.
+
+### 18.10 Art rounds (mandatory owner gates) and execution
+
+| Round | Content |
+|---|---|
+| **R1** Hero assets | Player tanks; the four enemy archetype designs; four-direction consistency; track animations; the original HQ emblem; the bounded Blender MCP A/B experiment on Lancer and Bastion; native-size and enlarged review sheets; animation previews; originality and technical quality checks |
+| **R2** Environment, effects, HUD | Final-quality Classic terrain; partial destruction; water, ice and forest; explosions, debris, smoke, sparks and respawn effects; arcade HUD; a complete shader-off gameplay scene |
+| **R3** Final visual vertical slice | Lighting and bloom; the showcase scene; final polish; native visual review; performance and regression evidence |
+
+- Work stops for owner feedback at each round and **never proceeds automatically** to the next one. R2 starts only after R1's explicit owner approval.
+- **A technically passing but visually mediocre asset set is not accepted.**
+- Fast Track: `g3/visual-slice` from the verified merged G2 `main`; contract amendments and owner decisions recorded before implementation (this section); one Draft PR opened early, after the initial technical checks, and kept through all three rounds; no change to gameplay, simulation, tuning, existing arenas or existing golden fixtures; no external asset dependency without owner approval; no G4 gameplay, CI, BMAD or unrelated infrastructure. **G3 is not merged without explicit owner authorisation.**

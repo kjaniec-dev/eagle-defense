@@ -1,6 +1,6 @@
 # Eagle Defense — Art Direction v1.0
 
-Status: **APPROVED as working direction** (owner, 2026-11-26). **Concept A (24 px) approved** as the presentation resolution and concept direction (owner, G1 acceptance, 2026-11-27). This is not final production art; final art direction is confirmed after the G3 visual slice.
+Status: **APPROVED as working direction** (owner, 2026-11-26). Source and palette paths amended by G3-D1 (owner, 2026-11-28: `art/src/`, `art/palette.gpl`). **Concept A (24 px) approved** as the presentation resolution and concept direction (owner, G1 acceptance, 2026-11-27). This is not final production art; final art direction is confirmed after the G3 visual slice.
 
 ## 1. Target look
 
@@ -44,7 +44,7 @@ Sprite specification (validated in G3):
 | Bullets | 4×6 px with a 2–3 px trail |
 | HQ | 24×24 px (1 tile), with an intact state and a destroyed state |
 | Power-ups | 20×20 px icons on a pulsing plate |
-| Palette | Master palette of ≤ 48 colors (`assets/palette.gpl`); every environment uses a subset plus a tint |
+| Palette | Master palette of ≤ 48 colors (`art/palette.gpl`, a source file outside the shipped `assets/`; G3-D1, owner 2026-11-28); every environment uses a subset plus a tint. The runtime receives it through the built atlas data under `assets/sprites/` |
 | Fonts | Original bitmap font, or an OFL-licensed pixel font (tracked in provenance) |
 | Rendering | Nearest filtering, no sub-pixel sprite positions, no rotation or scale on gameplay sprites |
 
@@ -90,7 +90,7 @@ Muzzle flash, projectile trail, brick debris chunks, steel sparks, tank explosio
 
 **Pipeline A (default): source-defined pixel art in the repo.**
 
-- Sprites are authored as text-indexed pixel maps plus a palette (`assets/src/*.lua`). A tool (`tools/build_sprites.lua`) renders them to PNG atlases. The source is diffable and reviewable, and has clear provenance.
+- Sprites are authored as data-only, text-indexed pixel maps plus a palette (`art/src/**/*.lua` and `art/palette.gpl`, kept outside the shipped `assets/`; G3-D1, owner 2026-11-28). A headless LÖVE tool (`love tools/build_sprites`) renders them to PNG atlases plus quad tables under `assets/sprites/`. The source is diffable and reviewable, and has clear provenance. Blender experiment files live under `art/blender/` and are never shipped.
 - This is how the AI agent produces original art. The quality ceiling is good for tiles, effects and UI. Hero sprites (tanks, HQ) are the risk.
 
 **Pipeline B (owner option): a human pixel artist**, commissioned for hero sprites if the G3 slice shows Pipeline A falls short. The artist delivers `.aseprite` sources plus a written commercial license assignment.
