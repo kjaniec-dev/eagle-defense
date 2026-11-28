@@ -10,7 +10,7 @@
 #   - a shading pass (EEVEE, white diffuse, one sun lamp + dim ambient)
 # then downsamples each 8 x 8 block deterministically into a 24 x 24 grid of
 # (material, tone 1..5) and writes it as a data-only Lua table to
-# art/blender/out/<subject>.lua. The game-side tool
+# art/blender/ab-r1/<subject>.lua. The game-side tool
 # (love tools/build_sprites --ab) maps that grid onto the same palette
 # ramps as the hand-authored sprites, adds the 1 px outline and builds the
 # blind A/B review sheet. Hand corrections, if any, are recorded there.
@@ -423,10 +423,10 @@ def to_lua(name, grids):
 
 def run_all(repo):
     out = {}
-    os.makedirs(os.path.join(repo, "art", "blender", "out"), exist_ok=True)
+    os.makedirs(os.path.join(repo, "art", "blender", "ab-r1"), exist_ok=True)
     for name in ("lancer", "bastion"):
         grids = run_subject(repo, name)
-        path = os.path.join(repo, "art", "blender", "out", name + ".lua")
+        path = os.path.join(repo, "art", "blender", "ab-r1", name + ".lua")
         with open(path, "w") as f:
             f.write(to_lua(name, grids))
         out[name] = path

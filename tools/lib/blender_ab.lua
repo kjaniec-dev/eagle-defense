@@ -1,6 +1,6 @@
 -- G3 R1 Blender MCP experiment, game side (G3_PLAN §8.2). Pure Lua.
 --
--- Turns the quantised Blender renders (art/blender/out/<subject>.lua, written
+-- Turns the quantised Blender renders (art/blender/ab-r1/<subject>.lua, written
 -- by art/blender/tank_ab.py: per direction and frame a material grid and a
 -- tone grid) into palette-indexed sprites with the SAME material ramps as
 -- the hand-authored variant, adds the same 1 px outline, and measures both

@@ -40,7 +40,7 @@ return {
       dirs = true,
       frames = 3,
       h = 24,
-      kind = "role",
+      kind = "blender",
       rects = {
         s1 = {
           down = {

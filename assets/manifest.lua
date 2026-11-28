@@ -9,7 +9,7 @@ return {
     ["assets/sprites/units.png"] = {
       author = "AI agent (Claude, Anthropic), source-defined pixel art; owner art review G3 R1",
       license = "Proprietary game content (NOTICE.md)",
-      source = "art/src/units/*.lua, art/src/materials.lua, art/palette.gpl (G3-D1)",
+      source = "art/src/units/*.lua, art/src/materials.lua, art/palette.gpl, art/blender/out",
       tool = "love tools/build_sprites (deterministic; checked by make art-check)",
       placeholder = false,
     },

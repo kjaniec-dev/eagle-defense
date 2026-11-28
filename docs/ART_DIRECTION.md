@@ -78,7 +78,7 @@ Brick, steel, water, forest and ice have **the same shape language** in every en
 We share game *mechanics* with the reference games, but never their *look*:
 
 - No reproduction of the reference tank sprites, eagle emblem, brick/steel tile patterns, HUD layout (the grey right-hand panel with enemy icons), title logo or palette.
-- The HQ is an **original stylized eagle emblem**, for example a geometric eagle on a hexagonal plinth, designed from scratch.
+- The HQ is an **original stylized eagle emblem**: a geometric heraldic eagle on an **octagonal** plinth (owner decision after G3 R1; the spread wings do not fit a hexagon at 24 px), designed from scratch.
 - The HUD uses our own side-panel layout and iconography.
 - References are used only for *gameplay readability*. We never use reference sprites as tracing or palette sources.
 

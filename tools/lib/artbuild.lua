@@ -34,8 +34,9 @@ end
 
 -- Compiles one source into a list of images
 -- { name, variant, dir, frame, grid } in a fixed order, plus its entry for
--- the quad metadata (without positions).
-function M.compile_source(def, pal, mats)
+-- the quad metadata (without positions). `read` is needed only by "blender"
+-- sources, whose pixels come from a generated data file.
+function M.compile_source(def, pal, mats, read)
   local images = {}
   local info = {
     kind = def.kind,
@@ -67,6 +68,38 @@ function M.compile_source(def, pal, mats)
       for aname, p in pairs(def.anchors) do
         local per = {}
         for _, dir in ipairs(dirs) do
+          local x, y = spritec.rotate_point(p[1], p[2], def.w, def.h, dir)
+          per[dir] = { x, y }
+        end
+        info.anchors[aname] = per
+      end
+    end
+  elseif def.kind == "blender" then
+    -- Rendered in Blender (art/blender/*.py) and quantised to a material +
+    -- tone grid per variant (= hit stage), direction and frame; mapped here
+    -- onto the variant's palette ramps with the standard outline
+    -- (tools/lib/blender_ab.grid). The variant name selects the stage.
+    local blender_ab = require("tools.lib.blender_ab")
+    local data = decode(read, def.data)
+    local outline = spritec.idx(pal, def.outline or "void")
+    for _, vname in ipairs(def.variant_order) do
+      local slots = spritec.slots(def.variants[vname], mats)
+      local stage = data.stages[vname] or error(def.name .. ": no rendered stage " .. vname, 0)
+      info.variants[#info.variants + 1] = vname
+      for _, dir in ipairs(spritec.DIRS) do
+        for f = 0, info.frames - 1 do
+          local entry = stage[dir] and stage[dir][f + 1]
+            or error(("%s: no render for %s %s frame %d"):format(def.name, vname, dir, f), 0)
+          local g = blender_ab.grid(entry, slots, outline)
+          images[#images + 1] = { name = def.name, variant = vname, dir = dir, frame = f, grid = g }
+        end
+      end
+    end
+    if def.anchors then
+      info.anchors = {}
+      for aname, p in pairs(def.anchors) do
+        local per = {}
+        for _, dir in ipairs(spritec.DIRS) do
           local x, y = spritec.rotate_point(p[1], p[2], def.w, def.h, dir)
           per[dir] = { x, y }
         end
@@ -129,7 +162,7 @@ function M.build(read)
     local images, sprites, sources = {}, {}, {}
     for _, src in ipairs(a.sources) do
       local def = decode(read, "art/src/" .. src)
-      local imgs, info = M.compile_source(def, pal, mats)
+      local imgs, info = M.compile_source(def, pal, mats, read)
       info.source = "art/src/" .. src
       sprites[def.name] = info
       sources[#sources + 1] = info.source

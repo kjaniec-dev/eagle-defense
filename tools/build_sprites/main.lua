@@ -225,8 +225,7 @@ local function cmd_ab(dir)
   local rows, report = {}, {}
   local units = out.atlases.units.meta.sprites
   for _, subj in ipairs(blender_ab.SUBJECTS) do
-    local text =
-      assert(read("art/blender/out/" .. subj.name .. ".lua"), "run art/blender/tank_ab.py first")
+    local text = assert(read("art/blender/ab-r1/" .. subj.name .. ".lua"), "missing R1 A/B data")
     local data = assert(serialize.decode(text))
     local def = assert(serialize.decode(assert(read(units[subj.name].source))))
     local slots = spritec.slots(def.variants[subj.variant], mats)

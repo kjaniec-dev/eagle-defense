@@ -16,16 +16,22 @@ return {
     -- running gear, guns and fittings shared by every tank
     metal = { "ink", "asph4", "metal3", "metal4", "metal5" },
     darkmetal = { "void", "ink", "asph3", "metal3", "metal4" },
-    -- armour hit stages (dedicated ramp, GAME_DESIGN §4.4): 4 = fresh
+    -- armour hit stages (dedicated ramp, GAME_DESIGN §4.4): 4 = fresh.
+    -- Each stage shifts the ramp one luminance step darker (bright violet
+    -- plates -> charred near-black), so the stage reads by luminance and by
+    -- the structural damage of the model, not by hue alone (R1-05).
     armor4 = { "steel1", "violet1", "violet2", "steel4", "steel5" },
-    armor3 = { "void", "violet1", "violet1", "violet2", "steel4" },
-    armor2 = { "void", "steel1", "violet1", "steel3", "violet2" },
-    armor1 = { "void", "crimson", "steel2", "steel3", "orange" },
+    armor3 = { "ink", "steel1", "violet1", "violet2", "steel4" },
+    armor2 = { "void", "ink", "steel1", "violet1", "violet2" },
+    armor1 = { "void", "void", "ink", "steel1", "violet1" },
     -- small lamps, sensors and optics
     lampwarm = { "gold2", "orange", "gold4", "gold5", "white" },
     lampcool = { "steel2", "water4", "water5", "foam", "white" },
     lampred = { "crimson", "red", "orange", "gold5", "white" },
-    -- neutral emplacement (the G1 turret dummy) and the HQ plinth
+    -- lighter neutral grey (no faction hue) for the emplacement pad and
+    -- mount, so its dark metal barrel and traverse ring read against it
+    neutral = { "asph4", "metal3", "metal4", "metal5", "white" },
+    -- the HQ plinth
     slate = { "ink", "steel1", "steel2", "steel3", "steel4" },
     ivory = { "steel2", "steel3", "steel4", "steel5", "white" },
   },

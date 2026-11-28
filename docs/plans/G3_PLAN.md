@@ -85,10 +85,10 @@ All sizes in canvas pixels. Light from the top-left; drop shadows 1 px down-righ
 | Basic enemy | 4 × 3 | Cool grey-steel; new design (the spike had no Basic) |
 | Fast enemy "Wasp" | 4 × 3 (wheels) | From the spike, improved per §3a |
 | Power enemy "Hammer" | 4 × 3 | Long gun silhouette |
-| Armor enemy "Bastion" | 4 × 3 × 4 hit stages | Dedicated armour ramp; stages are palette variants |
+| Armor enemy "Bastion" | 4 × 3 × 4 hit stages | Dedicated armour ramp; stages differ structurally (Blender model damage) and in luminance (§18.11) |
 | Turret dummy | 4 directions | Presentation of the existing G1 turret entity |
 | Target dummy | 1–4 | Presentation of the existing G1 target entity |
-| HQ eagle emblem | intact, destroyed | 24 × 24 px on a hexagonal plinth, original (§8.3) |
+| HQ eagle emblem | intact, destroyed | 24 × 24 px on an octagonal plinth (owner decision, §18.11), original (§8.3) |
 | Brick | per-cell 6 × 6 texture tiles in 4 phase variants, plus edge/chip overlays by neighbour mask | §6 |
 | Steel | 12 × 12 plate (2 × 2 cells, the steel destruction unit) + edge bevels by mask | §6 |
 | Water | 24 × 24, 4–6 animation frames + shore overlays by mask | Animated by the presentation clock (§7.3) |
@@ -585,3 +585,23 @@ Kept: deterministic 60 Hz simulation; stable 60 FPS rendering; 120 FPS on ProMot
 - Work stops for owner feedback at each round and **never proceeds automatically** to the next one. R2 starts only after R1's explicit owner approval.
 - **A technically passing but visually mediocre asset set is not accepted.**
 - Fast Track: `g3/visual-slice` from the verified merged G2 `main`; contract amendments and owner decisions recorded before implementation (this section); one Draft PR opened early, after the initial technical checks, and kept through all three rounds; no change to gameplay, simulation, tuning, existing arenas or existing golden fixtures; no external asset dependency without owner approval; no G4 gameplay, CI, BMAD or unrelated infrastructure. **G3 is not merged without explicit owner authorisation.**
+
+### 18.11 R1 independent review, owner decisions and fix pass (2026-11-28)
+
+The independent review of R1 (Draft PR #5 at `594b58a`) accepted the technical architecture and the art direction and asked for one focused polish pass before R2. The owner approved the review and recorded these **binding decisions** before the fix pass:
+
+| Decision | Ruling |
+|---|---|
+| Lancer blind A/B | **X**. The key (opened only after the choice) maps X to the **hand-authored** Lancer, which keeps shipping. |
+| Bastion blind A/B | **X**. The key maps X to the **Blender** candidate. Bastion therefore ships from the Blender pipeline. This adoption follows the owner's explicit preference, which takes precedence for this asset; it does **not** claim that the §8.2 criteria were won (criterion 1 was a tie at 0/0 shading violations, criterion 2 a near tie). |
+| HQ plinth | **Octagonal** (the spread wings do not fit a hexagon at 24 px). The art contract is amended: ART_DIRECTION §5 and §5 of this plan now name an octagonal plinth. |
+| Art corrections R1-01..R1-07 | Approved (Lancer proportions/barrel/brake; Sentinel turret, hatch, panels; Wasp bonnet/cab/arches/engine; Hammer heavier gun and rear turret; Bastion segmented skirts and structural + luminance hit stages; asymmetric destroyed HQ with emblem fragments; emplacement barrel, mount and base). The training target is kept. |
+| Technical corrections T1..T3 | Approved: T1 the §7.5 static render-purity check with positive and negative tests; T2 correctly named and automatically verified 640 × 360 canvas and 1920 × 1080 window captures; T3 IoU ≤ 0.80 stays the target, no silhouette is distorted only for the metric, any exception needs explicit owner approval with visual comparisons, and validation is never silently relaxed. |
+
+Consequences for the pipeline (amending §8.2 for Bastion only):
+- `art/src/units/bastion.lua` is a source of kind `blender`: it names the generated data file `art/blender/out/bastion.lua` (material + tone grids per hit stage, direction and track frame, written by `art/blender/bastion.py` through the Blender MCP) and the palette ramps per stage. `tools/lib/artbuild.lua` maps the grids onto the ramps and adds the standard outline; every §11.1 art rule applies unchanged. Blender stays a source tool only: the build, the runtime and the `.love` never need it.
+- The Bastion model is the A/B model with **segmented skirts** (three plates per side on a dark rail). Its hit stages differ **structurally** in the model (plates torn off or hanging, a dent, scorch, the left applique blown off, a crack across the turret roof) and in **luminance** (the armour ramp darkens one step per stage); the silhouette is the same in every stage.
+- Tones are quantised with deterministic 1D k-means per material (cuts between clusters), not plain quantiles, so a flat roof cannot flicker between two tones (the "noise" seen in the A/B candidate). The hull has a lower albedo than the turret in the shading pass so the flat turret roof separates from the flat deck.
+- The R1 A/B data is preserved unchanged in `art/blender/ab-r1/`; the blind sheets and the key stay in `docs/art/g3-r1/` as the record.
+- No threshold was relaxed in the fix pass; the worst pairwise IoU after it is 0.784 (§11.1.6 limit 0.80).
+

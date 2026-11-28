@@ -239,6 +239,158 @@ describe("artbuild on the committed sources", function()
   end)
 end)
 
+describe("G3 R1 fix pass (independent review R1-05, R1-06)", function()
+  local out = artbuild.build(read)
+  local pal = out.palette
+
+  local function images(name, variant, dir)
+    local l = {}
+    for _, im in ipairs(out.atlases.units.images) do
+      if im.name == name and im.variant == variant and (not dir or im.dir == dir) then
+        l[#l + 1] = im
+      end
+    end
+    return l
+  end
+
+  local function lum(i)
+    local c = pal.colors[i]
+    return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+  end
+
+  it("ships Bastion from the Blender source (owner's blind A/B choice X)", function()
+    local info = out.atlases.units.meta.sprites.bastion
+    assert.are.equal("blender", info.kind)
+    local def = assert(serialize.decode(assert(read(info.source))))
+    assert.are.equal("art/blender/out/bastion.lua", def.data)
+    local data = assert(serialize.decode(assert(read(def.data))))
+    for _, v in ipairs(info.variants) do
+      for _, dir in ipairs(spritec.DIRS) do
+        assert.are.equal(3, #data.stages[v][dir], v .. "/" .. dir)
+        assert.are.equal(3, #images("bastion", v, dir))
+      end
+    end
+  end)
+
+  it("Bastion hit stages differ structurally, not only by palette", function()
+    local def = assert(serialize.decode(assert(read("art/src/units/bastion.lua"))))
+    local data = assert(serialize.decode(assert(read(def.data))))
+    local order = def.variant_order
+    for i = 2, #order do
+      local a, b = data.stages[order[i - 1]].up[1], data.stages[order[i]].up[1]
+      local changed = 0
+      for y = 1, 24 do
+        for x = 1, 24 do
+          if
+            a.mat[y]:sub(x, x) ~= b.mat[y]:sub(x, x) or a.tone[y]:sub(x, x) ~= b.tone[y]:sub(x, x)
+          then
+            changed = changed + 1
+          end
+        end
+      end
+      -- the rendered geometry itself changes (plates torn off, hanging,
+      -- dents, scorch, crack), independently of the armour ramp
+      assert.is_true(changed >= 6, order[i] .. ": only " .. changed .. " rendered cells changed")
+    end
+  end)
+
+  it("Bastion armour gets darker stage by stage (luminance cue)", function()
+    -- measured on the armour pixels (material 'r' in the rendered data) in
+    -- every direction and frame; the hull and turret keep their tones
+    local def = assert(serialize.decode(assert(read("art/src/units/bastion.lua"))))
+    local data = assert(serialize.decode(assert(read(def.data))))
+    local prev
+    for _, v in ipairs({ "s4", "s3", "s2", "s1" }) do
+      local total, n = 0, 0
+      for _, dir in ipairs(spritec.DIRS) do
+        for f, im in ipairs(images("bastion", v, dir)) do
+          local mat = data.stages[v][dir][f].mat
+          for y = 0, 23 do
+            for x = 0, 23 do
+              local p = im.grid.px[y * 24 + x + 1]
+              if p ~= 0 and mat[y + 1]:sub(x + 1, x + 1) == "r" then
+                total, n = total + lum(p), n + 1
+              end
+            end
+          end
+        end
+      end
+      local mean = total / n
+      if prev then
+        assert.is_true(
+          mean < prev - 5,
+          ("%s armour luminance %.1f not below %.1f"):format(v, mean, prev)
+        )
+      end
+      prev = mean
+    end
+  end)
+
+  it("refuses a Blender source whose data lacks a declared stage", function()
+    local def = assert(serialize.decode(assert(read("art/src/units/bastion.lua"))))
+    local data = assert(serialize.decode(assert(read(def.data))))
+    data.stages.s1 = nil
+    local fake = function(path)
+      if path == def.data then
+        return serialize.encode(data)
+      end
+      return read(path)
+    end
+    assert.has_error(function()
+      artbuild.compile_source(def, out.palette, out.materials, fake)
+    end, "bastion: no rendered stage s1")
+  end)
+
+  it("keeps the Bastion silhouette identical across hit stages", function()
+    for _, dir in ipairs(spritec.DIRS) do
+      local base = images("bastion", "s4", dir)[1].grid
+      for _, v in ipairs({ "s3", "s2", "s1" }) do
+        assert.are.equal(
+          0,
+          artrules.mask_diff(base, images("bastion", v, dir)[1].grid),
+          v .. "/" .. dir
+        )
+      end
+    end
+  end)
+
+  it("the destroyed HQ is asymmetric and clearly differs from the intact HQ", function()
+    local intact = images("hq", "intact")[1].grid
+    local ruin = images("hq", "destroyed")[1].grid
+    local asym, diff = 0, 0
+    for y = 0, 23 do
+      for x = 0, 23 do
+        local v = ruin.px[y * 24 + x + 1]
+        if v ~= ruin.px[y * 24 + (23 - x) + 1] then
+          asym = asym + 1
+        end
+        if v ~= intact.px[y * 24 + x + 1] then
+          diff = diff + 1
+        end
+      end
+    end
+    -- mirrored cracks (R1) gave 0 asymmetric pixels
+    assert.is_true(asym >= 100, "only " .. asym .. " asymmetric pixels")
+    assert.is_true(diff >= 200, "only " .. diff .. " pixels differ from the intact HQ")
+    -- recognisable emblem fragments survive: white wing, amber beak, crimson shield
+    local has = {}
+    for i = 1, 24 * 24 do
+      if ruin.px[i] ~= 0 then
+        has[pal.colors[ruin.px[i]].name] = true
+      end
+    end
+    assert.is_true(has.white and has.gold4 and has.crimson)
+  end)
+
+  it("keeps the R1 blind A/B record reproducible (data preserved)", function()
+    for _, n in ipairs({ "lancer", "bastion" }) do
+      local d = assert(serialize.decode(assert(read("art/blender/ab-r1/" .. n .. ".lua"))))
+      assert.are.equal(n, d.name)
+      assert.is_table(d.frames.up)
+    end
+  end)
+end)
+
 describe("artrules detects violations (non-vacuous)", function()
   local function fresh()
     return artbuild.build(read)
@@ -405,7 +557,8 @@ describe("Blender A/B (G3_PLAN §8.2)", function()
 
   it("maps the quantised renders onto the hand-authored ramps with an outline", function()
     for _, subj in ipairs(blender_ab.SUBJECTS) do
-      local data = assert(serialize.decode(assert(read("art/blender/out/" .. subj.name .. ".lua"))))
+      local data =
+        assert(serialize.decode(assert(read("art/blender/ab-r1/" .. subj.name .. ".lua"))))
       local info = out.atlases.units.meta.sprites[subj.name]
       local def = assert(serialize.decode(assert(read(info.source))))
       local slots = spritec.slots(def.variants[subj.variant], out.materials)
