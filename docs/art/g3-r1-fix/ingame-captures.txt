@@ -1,0 +1,48 @@
+# Eagle Defense in-game review captures
+label: SANDBOX evidence (Linux, Xvfb, software GL llvmpipe); not native
+generated_by: tools/review_captures.sh (make review-captures)
+commit: 41a573a820705e626d14e5c2ffb85fc9cf21199b
+run: real app, --smoke=120 --window=1920x1080, xvfb-run -s "-screen 0 1920x1080x24"
+verified: names = PNG IHDR = decoded size; SMOKE OK line; window = exact nearest-neighbour integer upscale of the canvas (tools/review_verify)
+
+[ingame-g1_arena-canvas-640x360-sandbox.png]
+kind: canvas (internal game canvas, Canvas:newImageData at tick 120)
+dims: 640x360
+sha256: 9974dbaf238c8800790d1aefd3edb9d7720fbe575521de71fd83cb37ddd60d3c
+scale: 1 (internal resolution)
+offset: 0,0
+smoke: SMOKE OK ticks=120 state=arena p1=1408,2688 p2=1664,2652 hash=581f15d4 arena=g1_arena logical=1920x1080 physical=1920x1080 dpi=1.00 screenshot=1920x1080 mode=integer canvas=640x360 canvas_dpi=1.00 scale=3 offset=0,0 pixels_checked=2073600 expected_checked=2073600 mismatches=0 letterbox_checked=0 expected_letterbox=0 letterbox_bad=0 problems=none out=<repo>/build/review-captures/smoke/smoke.png renderer=OpenGL / 4.5 (Core Profile) Mesa 26.0.8-1ubuntu0.3 / Mesa / llvmpipe (LLVM 21.1.8, 128 bits) os=Linux
+renderer: OpenGL / 4.5 (Core Profile) Mesa 26.0.8-1ubuntu0.3 / Mesa / llvmpipe (LLVM 21.1.8, 128 bits)
+label: SANDBOX evidence (Linux, Xvfb, software GL llvmpipe); not native
+
+[ingame-g1_arena-window-1920x1080-sandbox.png]
+kind: window (presented backbuffer, love.graphics.captureScreenshot at tick 120)
+dims: 1920x1080
+sha256: a6c763b3cbc5688ba129a53ddc3083800a681884c3f66ff8943680dc74723d9d
+scale: 3 (integer nearest-neighbour of ingame-g1_arena-canvas-640x360-sandbox.png)
+offset: 0,0
+upscale_check: REVIEW OK arena=g1_arena canvas=640x360 window=1920x1080 scale=3 offset=0,0 pixels_checked=2073600 mismatches=0 letterbox_checked=0 letterbox_bad=0
+smoke: SMOKE OK ticks=120 state=arena p1=1408,2688 p2=1664,2652 hash=581f15d4 arena=g1_arena logical=1920x1080 physical=1920x1080 dpi=1.00 screenshot=1920x1080 mode=integer canvas=640x360 canvas_dpi=1.00 scale=3 offset=0,0 pixels_checked=2073600 expected_checked=2073600 mismatches=0 letterbox_checked=0 expected_letterbox=0 letterbox_bad=0 problems=none out=<repo>/build/review-captures/smoke/smoke.png renderer=OpenGL / 4.5 (Core Profile) Mesa 26.0.8-1ubuntu0.3 / Mesa / llvmpipe (LLVM 21.1.8, 128 bits) os=Linux
+renderer: OpenGL / 4.5 (Core Profile) Mesa 26.0.8-1ubuntu0.3 / Mesa / llvmpipe (LLVM 21.1.8, 128 bits)
+label: SANDBOX evidence (Linux, Xvfb, software GL llvmpipe); not native
+
+[ingame-g2_terrain-canvas-640x360-sandbox.png]
+kind: canvas (internal game canvas, Canvas:newImageData at tick 120)
+dims: 640x360
+sha256: 4116036c1c5be2b7c6eb818970d0196772028000f6607edf004da5e50bc88c0e
+scale: 1 (internal resolution)
+offset: 0,0
+smoke: SMOKE OK ticks=120 state=arena p1=512,2688 p2=2304,3072 hash=ac2a42a0 arena=g2_terrain logical=1920x1080 physical=1920x1080 dpi=1.00 screenshot=1920x1080 mode=integer canvas=640x360 canvas_dpi=1.00 scale=3 offset=0,0 pixels_checked=2073600 expected_checked=2073600 mismatches=0 letterbox_checked=0 expected_letterbox=0 letterbox_bad=0 problems=none out=<repo>/build/review-captures/smoke/smoke-g2_terrain.png renderer=OpenGL / 4.5 (Core Profile) Mesa 26.0.8-1ubuntu0.3 / Mesa / llvmpipe (LLVM 21.1.8, 128 bits) os=Linux
+renderer: OpenGL / 4.5 (Core Profile) Mesa 26.0.8-1ubuntu0.3 / Mesa / llvmpipe (LLVM 21.1.8, 128 bits)
+label: SANDBOX evidence (Linux, Xvfb, software GL llvmpipe); not native
+
+[ingame-g2_terrain-window-1920x1080-sandbox.png]
+kind: window (presented backbuffer, love.graphics.captureScreenshot at tick 120)
+dims: 1920x1080
+sha256: 9d6b15831ef6f37aaf2babdcb04c6899cb0f550383a7a09e712adee1d7330fe9
+scale: 3 (integer nearest-neighbour of ingame-g2_terrain-canvas-640x360-sandbox.png)
+offset: 0,0
+upscale_check: REVIEW OK arena=g2_terrain canvas=640x360 window=1920x1080 scale=3 offset=0,0 pixels_checked=2073600 mismatches=0 letterbox_checked=0 letterbox_bad=0
+smoke: SMOKE OK ticks=120 state=arena p1=512,2688 p2=2304,3072 hash=ac2a42a0 arena=g2_terrain logical=1920x1080 physical=1920x1080 dpi=1.00 screenshot=1920x1080 mode=integer canvas=640x360 canvas_dpi=1.00 scale=3 offset=0,0 pixels_checked=2073600 expected_checked=2073600 mismatches=0 letterbox_checked=0 expected_letterbox=0 letterbox_bad=0 problems=none out=<repo>/build/review-captures/smoke/smoke-g2_terrain.png renderer=OpenGL / 4.5 (Core Profile) Mesa 26.0.8-1ubuntu0.3 / Mesa / llvmpipe (LLVM 21.1.8, 128 bits) os=Linux
+renderer: OpenGL / 4.5 (Core Profile) Mesa 26.0.8-1ubuntu0.3 / Mesa / llvmpipe (LLVM 21.1.8, 128 bits)
+label: SANDBOX evidence (Linux, Xvfb, software GL llvmpipe); not native

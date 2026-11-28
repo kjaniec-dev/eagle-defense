@@ -1,5 +1,7 @@
 # G3 art round R1 — hero assets (review material)
 
+> **Superseded by the R1 fix pass:** see [`../g3-r1-fix/README.md`](../g3-r1-fix/README.md). This folder is kept unchanged as the R1 record (only the two mislabelled capture names were corrected). The owner chose X/X in the blind A/B below: Lancer X = hand-authored, **Bastion X = Blender** (G3_PLAN §18.11).
+
 **Status:** ready for owner art review (G3_PLAN §11.3, §18.10). These are review sheets, not shipped files. The shipped atlas is `assets/sprites/units.png` + `units.lua`, built from `art/src/` by `love tools/build_sprites`. R2 does not start before the owner explicitly approves R1.
 
 All images are **sandbox evidence**: CPU-rendered PNGs, built on Linux. They have not been checked on a real display. The owner's review at 1× and 3×/4× on a real display is the art gate (ART_DIRECTION §7.3).
@@ -34,12 +36,13 @@ Every tank is 24 × 24 px including its 1 px outline. All shading is resolved ag
 | `blender-render-*-8x.png` | Two of the raw 8× Blender shading renders (reference only) |
 | `ingame-*-canvas-640x360-sandbox.png` | The real app (`make smoke`, tick 120) with the R1 sprites in play over the G2 **placeholder** terrain and HUD. These are **640×360 internal canvas captures**, not window captures: they were first committed as `ingame-*-1920x1080-sandbox.png`, which was wrong (the run used a 1920×1080 window at 3× integer scale, but the files are the canvas). Content unchanged. Sandbox capture (Xvfb, llvmpipe); the smoke verified the window pixel-perfect. Verified canvas + window pairs come from `make review-captures` (`tools/review_captures.sh`) |
 
-Regenerate (byte-identical; checked in the sandbox):
+Regenerate (byte-identical; checked in the sandbox). **Only at commit `594b58a`**: at a later HEAD these commands draw the revised art and would overwrite this R1 record (the fix pass writes to `docs/art/g3-r1-fix/`):
 
 ```sh
+git checkout 594b58a
 love tools/build_sprites --sheet docs/art/g3-r1
 love tools/build_sprites --preview docs/art/g3-r1/preview
-love tools/build_sprites --ab docs/art/g3-r1      # needs art/blender/out/*.lua
+love tools/build_sprites --ab docs/art/g3-r1      # needs art/blender/out/*.lua (art/blender/ab-r1/ after R1)
 ```
 
 ## Technical art validation (`make art-check`, part of `make check`)
