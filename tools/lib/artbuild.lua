@@ -1,0 +1,188 @@
+-- Deterministic atlas builder for source-defined pixel art (G3-D1).
+--
+-- Pure Lua (no `love`): `read(path)` returns the text of a repo-relative
+-- file. The sources under art/ are data-only and are decoded with
+-- src/core/serialize.decode, never executed. The result is, per atlas, a
+-- palette-indexed grid plus the quad metadata that the runtime loads from
+-- assets/sprites/<atlas>.lua. tools/build_sprites (LÖVE) turns the grid into
+-- the PNG and compares decoded RGBA with the committed atlas (--check).
+
+local serialize = require("src.core.serialize")
+local spritec = require("tools.lib.spritec")
+
+local M = {}
+
+M.FORMAT = 1
+M.GAP = 1 -- transparent pixels between packed sprites
+M.ALIGN = 8 -- atlas height is rounded up to a multiple of this
+
+local function decode(read, path)
+  local text = read(path)
+  if not text then
+    error("artbuild: cannot read " .. path, 0)
+  end
+  local v, err = serialize.decode(text)
+  if not v then
+    error("artbuild: " .. path .. ": " .. tostring(err), 0)
+  end
+  return v
+end
+
+function M.load_palette(read)
+  return spritec.parse_gpl(assert(read("art/palette.gpl"), "art/palette.gpl missing"))
+end
+
+-- Compiles one source into a list of images
+-- { name, variant, dir, frame, grid } in a fixed order, plus its entry for
+-- the quad metadata (without positions).
+function M.compile_source(def, pal, mats)
+  local images = {}
+  local info = {
+    kind = def.kind,
+    class = def.class,
+    w = def.w,
+    h = def.h,
+    frames = def.frames or 1,
+    dirs = def.dirs ~= false,
+    variants = {},
+  }
+  if def.kind == "role" then
+    local outline = spritec.idx(pal, def.outline or "void")
+    local dirs = info.dirs and spritec.DIRS or { "up" }
+    for _, vname in ipairs(def.variant_order) do
+      local slots = spritec.slots(def.variants[vname], mats)
+      info.variants[#info.variants + 1] = vname
+      for _, dir in ipairs(dirs) do
+        for f = 0, info.frames - 1 do
+          local g = spritec.compile_role(def, slots, outline, dir, f)
+          if g.w ~= def.w and g.w ~= def.h then
+            error(("%s: compiled size %dx%d"):format(def.name, g.w, g.h), 0)
+          end
+          images[#images + 1] = { name = def.name, variant = vname, dir = dir, frame = f, grid = g }
+        end
+      end
+    end
+    if def.anchors then
+      info.anchors = {}
+      for aname, p in pairs(def.anchors) do
+        local per = {}
+        for _, dir in ipairs(dirs) do
+          local x, y = spritec.rotate_point(p[1], p[2], def.w, def.h, dir)
+          per[dir] = { x, y }
+        end
+        info.anchors[aname] = per
+      end
+    end
+  elseif def.kind == "direct" then
+    info.dirs = false
+    for _, vname in ipairs(def.variant_order) do
+      local img = def.variants[vname]
+      local layers = img.layers or { img }
+      local g = spritec.new_grid(def.w, def.h, 0)
+      for _, layer in ipairs(layers) do
+        local s = spritec.compile_direct(layer, pal)
+        spritec.blit(g, s, layer.at and layer.at[1] or 0, layer.at and layer.at[2] or 0)
+      end
+      info.variants[#info.variants + 1] = vname
+      images[#images + 1] = { name = def.name, variant = vname, dir = "up", frame = 0, grid = g }
+    end
+    if def.anchors then
+      info.anchors = {}
+      for aname, p in pairs(def.anchors) do
+        info.anchors[aname] = { up = { p[1], p[2] } }
+      end
+    end
+  else
+    error("artbuild: unknown source kind " .. tostring(def.kind), 0)
+  end
+  return images, info
+end
+
+-- Shelf packer: images in order, left to right, `width` px wide rows.
+local function pack(images, width)
+  local x, y, row_h = 0, 0, 0
+  for _, im in ipairs(images) do
+    local w, h = im.grid.w, im.grid.h
+    if x > 0 and x + w > width then
+      x, y, row_h = 0, y + row_h + M.GAP, 0
+    end
+    im.x, im.y = x, y
+    x = x + w + M.GAP
+    if h > row_h then
+      row_h = h
+    end
+  end
+  local height = y + row_h
+  height = math.ceil(height / M.ALIGN) * M.ALIGN
+  return height
+end
+
+-- Builds every atlas listed in art/src/atlases.lua. Returns
+-- { palette, atlases = { [name] = { grid, meta, images } }, order = { names } }.
+function M.build(read)
+  local pal = M.load_palette(read)
+  local mats = spritec.materials(decode(read, "art/src/materials.lua"), pal)
+  local spec = decode(read, "art/src/atlases.lua")
+  local out = { palette = pal, materials = mats, atlases = {}, order = {} }
+  for _, aname in ipairs(spec.order) do
+    local a = spec.atlases[aname]
+    local images, sprites, sources = {}, {}, {}
+    for _, src in ipairs(a.sources) do
+      local def = decode(read, "art/src/" .. src)
+      local imgs, info = M.compile_source(def, pal, mats)
+      info.source = "art/src/" .. src
+      sprites[def.name] = info
+      sources[#sources + 1] = info.source
+      for _, im in ipairs(imgs) do
+        images[#images + 1] = im
+      end
+    end
+    local height = pack(images, a.width)
+    local grid = spritec.new_grid(a.width, height, 0)
+    for _, im in ipairs(images) do
+      spritec.blit(grid, im.grid, im.x, im.y)
+      local info = sprites[im.name]
+      info.rects = info.rects or {}
+      local vt = info.rects[im.variant] or {}
+      info.rects[im.variant] = vt
+      local dt = vt[im.dir] or {}
+      vt[im.dir] = dt
+      dt[im.frame + 1] = { im.x, im.y }
+    end
+    local meta = {
+      format = M.FORMAT,
+      image = "assets/sprites/" .. aname .. ".png",
+      width = a.width,
+      height = height,
+      sources = sources,
+      sprites = sprites,
+    }
+    out.atlases[aname] = { grid = grid, meta = meta, images = images }
+    out.order[#out.order + 1] = aname
+  end
+  return out
+end
+
+-- Text of assets/sprites/<atlas>.lua (canonical, data-only).
+function M.meta_text(meta)
+  return "-- GENERATED by `love tools/build_sprites` from art/src (G3-D1). Do not edit.\n"
+    .. "-- Data only: loaded with src/core/serialize.decode.\n"
+    .. serialize.encode(meta)
+end
+
+-- RGBA bytes of a palette-indexed grid (index 0 = transparent black).
+function M.rgba(grid, pal)
+  local out = {}
+  for i = 1, grid.w * grid.h do
+    local v = grid.px[i]
+    if v == 0 then
+      out[i] = { 0, 0, 0, 0 }
+    else
+      local c = pal.colors[v]
+      out[i] = { c.r, c.g, c.b, 255 }
+    end
+  end
+  return out
+end
+
+return M

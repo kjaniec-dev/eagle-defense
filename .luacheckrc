@@ -22,3 +22,7 @@ files["main.lua"] = { globals = { "love" } }
 files["tools/hidpi_sim/"] = { std = "luajit+love", globals = { "love" } }
 -- G1 mockup renderer: a headless LÖVE app directory (CPU-only, no window).
 files["tools/mockup/"] = { std = "luajit+love", globals = { "love" } }
+-- G3 asset builder: a headless LÖVE app directory (CPU-only, no window).
+files["tools/build_sprites/"] = { std = "luajit+love", globals = { "love" } }
+-- G3 art sources: data-only tables (long pixel rows).
+files["art/"] = { max_line_length = false }

@@ -1,0 +1,240 @@
+-- G3 asset builder (G3-D1, G3_PLAN §8.1, clarification C6). Run from the
+-- repo root:
+--
+--   love tools/build_sprites                 rebuild assets/sprites/* from art/
+--   love tools/build_sprites --check         rebuild in memory; compare DECODED
+--                                            RGBA and the quad metadata with the
+--                                            committed files; apply the art rules
+--   love tools/build_sprites --sheet <dir>   review sheets (1x, 3x, 6x)
+--   love tools/build_sprites --preview <dir> animation previews (APNG + strips)
+--
+-- The build logic is pure Lua (tools/lib/artbuild.lua, spritec.lua,
+-- artrules.lua, artsheet.lua); this file only does PNG encoding/decoding
+-- and file I/O. Exit status 0 = OK, 1 = failure.
+
+local ROOT = love.filesystem.getWorkingDirectory()
+package.path = ROOT .. "/?.lua;" .. ROOT .. "/?/init.lua;" .. package.path
+
+local artbuild = require("tools.lib.artbuild")
+local artrules = require("tools.lib.artrules")
+local serialize = require("src.core.serialize")
+
+local function read(path)
+  local f = io.open(ROOT .. "/" .. path, "rb")
+  if not f then
+    return nil
+  end
+  local s = f:read("*a")
+  f:close()
+  return s
+end
+
+local function write(path, bytes)
+  local f = assert(io.open(ROOT .. "/" .. path, "wb"))
+  f:write(bytes)
+  f:close()
+end
+
+-- Palette-indexed grid -> ImageData (RGBA8). `zoom` is an integer upscale.
+local function to_imagedata(grid, pal, zoom, bg)
+  zoom = zoom or 1
+  local img = love.image.newImageData(grid.w * zoom, grid.h * zoom, "rgba8")
+  local colors = pal.colors
+  img:mapPixel(function(x, y)
+    local v = grid.px[math.floor(y / zoom) * grid.w + math.floor(x / zoom) + 1]
+    if v == 0 then
+      if bg then
+        return bg[1], bg[2], bg[3], 1
+      end
+      return 0, 0, 0, 0
+    end
+    local c = colors[v]
+    return c.r / 255, c.g / 255, c.b / 255, 1
+  end)
+  return img
+end
+
+local function png_bytes(img)
+  return img:encode("png"):getString()
+end
+
+local function rgba_hash(img)
+  return love.data.encode("string", "hex", love.data.hash("sha256", img:getString()))
+end
+
+-- Decoded comparison of a committed PNG with the in-memory grid.
+local function compare_png(path, grid, pal)
+  local bytes = read(path)
+  if not bytes then
+    return { path .. ": missing (run `love tools/build_sprites`)" }
+  end
+  local ok, img = pcall(love.image.newImageData, love.filesystem.newFileData(bytes, path))
+  if not ok then
+    return { path .. ": cannot decode PNG: " .. tostring(img) }
+  end
+  if img:getWidth() ~= grid.w or img:getHeight() ~= grid.h then
+    return {
+      ("%s: size %dx%d, rebuilt %dx%d"):format(
+        path,
+        img:getWidth(),
+        img:getHeight(),
+        grid.w,
+        grid.h
+      ),
+    }
+  end
+  local expect = to_imagedata(grid, pal)
+  local diff, first = 0, nil
+  for y = 0, grid.h - 1 do
+    for x = 0, grid.w - 1 do
+      local r1, g1, b1, a1 = img:getPixel(x, y)
+      local r2, g2, b2, a2 = expect:getPixel(x, y)
+      local q = function(v)
+        return math.floor(v * 255 + 0.5)
+      end
+      if q(r1) ~= q(r2) or q(g1) ~= q(g2) or q(b1) ~= q(b2) or q(a1) ~= q(a2) then
+        diff = diff + 1
+        first = first or ("(%d,%d)"):format(x, y)
+      end
+    end
+  end
+  if diff > 0 then
+    return {
+      ("%s: %d decoded RGBA pixel(s) differ from the rebuild, first at %s"):format(
+        path,
+        diff,
+        first
+      ),
+    }
+  end
+  return {}, rgba_hash(img)
+end
+
+local function cmd_build()
+  local out = artbuild.build(read)
+  for _, name in ipairs(out.order) do
+    local a = out.atlases[name]
+    local img = to_imagedata(a.grid, out.palette)
+    write("assets/sprites/" .. name .. ".png", png_bytes(img))
+    write("assets/sprites/" .. name .. ".lua", artbuild.meta_text(a.meta))
+    print(
+      ("build_sprites: %s %dx%d, %d images, rgba sha256 %s"):format(
+        name,
+        a.grid.w,
+        a.grid.h,
+        #a.images,
+        rgba_hash(img)
+      )
+    )
+  end
+  return 0
+end
+
+local function cmd_check()
+  local out = artbuild.build(read)
+  local problems = {}
+  local function add(list)
+    for _, p in ipairs(list) do
+      problems[#problems + 1] = p
+    end
+  end
+  for _, name in ipairs(out.order) do
+    local a = out.atlases[name]
+    local png = "assets/sprites/" .. name .. ".png"
+    local list, hash = compare_png(png, a.grid, out.palette)
+    add(list)
+    -- quad metadata: decoded and re-encoded canonically, so formatting or
+    -- comment edits do not matter but every value does
+    local meta_path = "assets/sprites/" .. name .. ".lua"
+    local text = read(meta_path)
+    local committed = text and serialize.decode(text)
+    if not committed then
+      add({ meta_path .. ": missing or not decodable" })
+    elseif serialize.encode(committed) ~= serialize.encode(a.meta) then
+      add({ meta_path .. ": quad metadata differs from the rebuild" })
+    end
+    if hash then
+      print(
+        ("art-check: %s decoded RGBA identical (sha256 %s), metadata identical"):format(name, hash)
+      )
+    end
+  end
+  local report = artrules.check(out)
+  add(report.problems)
+  for _, line in ipairs(report.lines) do
+    print("art-check: " .. line)
+  end
+  if #problems > 0 then
+    for _, p in ipairs(problems) do
+      io.stderr:write("art-check: FAIL ", p, "\n")
+    end
+    io.stderr:write(("art-check: %d problem(s)\n"):format(#problems))
+    return 1
+  end
+  print("art-check: OK")
+  return 0
+end
+
+local function cmd_sheet(dir)
+  local artsheet = require("tools.lib.artsheet")
+  local out = artbuild.build(read)
+  for _, s in ipairs(artsheet.sheets(out)) do
+    for _, zoom in ipairs(s.zooms) do
+      local path = ("%s/%s-%dx.png"):format(dir, s.name, zoom)
+      local f = assert(io.open(path, "wb"))
+      f:write(png_bytes(to_imagedata(s.grid, out.palette, zoom)))
+      f:close()
+      print("sheet: " .. path)
+    end
+  end
+  return 0
+end
+
+local function cmd_preview(dir)
+  local artsheet = require("tools.lib.artsheet")
+  local apng = require("tools.lib.apng")
+  local out = artbuild.build(read)
+  for _, anim in ipairs(artsheet.animations(out)) do
+    local frames = {}
+    for i, g in ipairs(anim.frames) do
+      frames[i] = png_bytes(to_imagedata(g, out.palette, anim.zoom))
+    end
+    local path = ("%s/%s.apng.png"):format(dir, anim.name)
+    local f = assert(io.open(path, "wb"))
+    f:write(apng.assemble(frames, anim.delay_num, anim.delay_den))
+    f:close()
+    print("preview: " .. path)
+    local strip = artsheet.strip(anim)
+    local spath = ("%s/%s-strip.png"):format(dir, anim.name)
+    local sf = assert(io.open(spath, "wb"))
+    sf:write(png_bytes(to_imagedata(strip, out.palette, anim.zoom)))
+    sf:close()
+    print("preview: " .. spath)
+  end
+  return 0
+end
+
+function love.run()
+  local args = love.arg.parseGameArguments(arg)
+  local status = 1
+  local ok, err = pcall(function()
+    if args[1] == "--check" then
+      status = cmd_check()
+    elseif args[1] == "--sheet" then
+      status = cmd_sheet(assert(args[2], "usage: --sheet <dir>"))
+    elseif args[1] == "--preview" then
+      status = cmd_preview(assert(args[2], "usage: --preview <dir>"))
+    elseif args[1] == nil then
+      status = cmd_build()
+    else
+      error("unknown argument " .. tostring(args[1]))
+    end
+  end)
+  if not ok then
+    io.stderr:write("build_sprites: ", tostring(err), "\n")
+    status = 1
+  end
+  return function()
+    return status
+  end
+end
