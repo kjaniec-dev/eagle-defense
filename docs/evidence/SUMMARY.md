@@ -1,6 +1,6 @@
 # G2 — battlefield, terrain and destruction: evidence summary
 
-Branch `g2/battlefield`, from `main` `6e03a2f` (G1 merged), delivered as Draft PR #4. Plan: `docs/plans/G2_PLAN.md` v1.1, approved by the owner on 2026-11-28 with decisions G2-D1 … G2-D7 and clarifications C1–C6 (§19). Earlier summaries: `docs/evidence/G0.md`, `docs/evidence/PR2.md`, `docs/evidence/G1.md`.
+Branch `g2/battlefield`, from `main` `6e03a2f` (G1 merged), delivered as PR #4. **G2 accepted by the owner on 2026-11-28** at the reviewed HEAD `d61a370`; the closure commits after it change only documentation, evidence metadata and the approved ice provenance tag (§ G2 closure). Plan: `docs/plans/G2_PLAN.md` v1.1, approved by the owner on 2026-11-28 with decisions G2-D1 … G2-D7 and clarifications C1–C6 (§19). Earlier summaries: `docs/evidence/G0.md`, `docs/evidence/PR2.md`, `docs/evidence/G1.md`.
 
 | Item | Evidence class | Status |
 |---|---|---|
@@ -11,9 +11,14 @@ Branch `g2/battlefield`, from `main` `6e03a2f` (G1 merged), delivered as Draft P
 | Owner brick tuning 4 × 2 with the fixed 2-cell steel strip (`eeac1f5`) | sandbox | **PASS** (see below) |
 | G2 mutation check | sandbox | **PASS** 40/40 detected at `eeac1f5` (`docs/evidence/G2-mutations.md`) |
 | Brick feel | **native** (owner playtest) | **SIGNED OFF** by the owner: 4 × 2, `TUNED (owner, 2026-11-28)` |
-| Native `make check`, smoke at 800x600 / 1024x640 / 1280x720, manual checklist (incl. ice tuning) on the committed build | **native** (owner) | **NOT RUN** (checklist: `docs/acceptance/G2-macos.md`) |
+| Ice feel | **native** (owner) | **SIGNED OFF** by the owner: 192 u, `TUNED (owner, 2026-11-28)` |
+| Native `make check` at `d61a370` (430 tests, goldens, smoke 6/6 at 800x600 / 1024x640 / 1280x720 for both arenas) | **native** (owner, Apple M3 Pro, DPI 2.00) | **PASS**, `make check exit=0` (`docs/evidence/G2-native-macos.md`) |
+| hidpi-sim on the Mac | SIMULATED HiDPI on a real DPI-2 window | **PASS** 8/8 (not native fractional-DPI testing) |
+| Native manual checklist | **native** (owner) | **PASS** 9/9, owner-reported (`docs/acceptance/G2-macos.md`) |
+| Owner's native level-3 F8 recordings (2) | sandbox replay of native files | **VERIFIED**: both replay identically at `a57a5e0` and `d61a370` under their recorded F5 debug tuning (see G2 closure) |
 | Internal pre-review (independent Opus reviewer, read-only) | review | **PASS**, no blockers; 2 should-fix + 1 nit fixed (see below) |
-| Independent review of `fc0fedf` | independent review | Architecture, batching, ice, replay identity and G1 compatibility **accepted**; two P2 findings **fixed** in `b30e173` (see below). Final review **PENDING** |
+| Independent review of `fc0fedf` | independent review | Architecture, batching, ice, replay identity and G1 compatibility **accepted**; two P2 findings **fixed** in `b30e173` (see below) |
+| Final independent review of `d61a370` | independent review | **PASS** |
 
 ## Contract amendments (recorded before any code, `5b85b8d`)
 - TECHNICAL_DESIGN §5: destruction in the spawn phase and in step (d), each resolved as a batch against the batch-start terrain; ice in the movement phase; the hash extension rule; the world `player_level`.
@@ -146,7 +151,16 @@ After native manual playtesting the owner approved `brick_strip_cells = 4` and `
 - **Named behavior:** `terrain_replay_spec` now checks brick events ≤ 8 cells (the first > 2), and steel events of 4 or 8 cells at most 1 tile wide.
 - **Mutation proof:** 6 new mutations (T-1 … T-6, rows 35–40): steel strip following the brick width, the walk passing steel it does not remove, brick width or depth ignoring tuning, the approved width reverted, the steel strip widened. All detected; the full set is 40/40 at `eeac1f5`.
 
-## Not verified here
-- Nothing native has been run. Native rendering, smoke at the macOS sizes, feel (brick strip, ice distance), smoothness while destroying terrain, and F8 saves on the Mac are all for the owner (`docs/acceptance/G2-macos.md`).
-- `ice_slide_distance` stays **UNV** until the owner signs it off natively. The brick strip (4 × 2) was signed off by the owner after native playtesting; the native checklist on the committed build is still to be run.
+## G2 closure (2026-11-28)
+- **Reviewed implementation:** `d61a3704e80f9c9782c7d535203233aa09e9d474`. Independent technical review PASS; owner native automated acceptance PASS; owner native manual acceptance 9/9 PASS.
+- **Ice provenance.** `ice_slide_distance = 192` is now `TUNED (owner, 2026-11-28)` in `config/tuning.lua`. The provenance tag is not part of the tuning id, so the id stays `949c2b01`; all eight golden fixtures are unchanged (no regeneration) and both smoke hashes are unchanged (`581f15d4`, `ac2a42a0`). The provenance pin in `tests/sim/terrain_spec.lua` and a comment in `tests/sim/ice_spec.lua` follow the tag; no assertion was weakened.
+- **Changes after the reviewed HEAD:** documentation, evidence metadata, and the approved ice provenance tag (with its test pin) only. No change to `src/`, `levels/`, `tools/`, golden fixtures or any tuning value.
+- **Native artifacts** are preserved in `native-evidence/g2-final-native-acceptance-d61a370-2026-11-28/` with checksums in `docs/evidence/G2-native-macos.md`: the full native `make check` log (`make check exit=0`), the 6 native smoke runs, the hidpi-sim run, the owner's two F8 recordings and their sandbox verification.
+- **F8 recordings.** Both were saved at 15:09 with the F5 editor active (`debug_tuned = true`, tuning id `0eb75191` = committed values + brick 4 × 2 + ice 192 + `bullet_size` 34 + `fast_bullet_level` 3, the only match in the F5-reachable search space). Under that tuning both verify (every checkpoint, every-tick invariants) on the recording-time code `a57a5e0` and on `d61a370`; each destroys 48 brick and 48 steel cells at level 3. They are not recordings under the committed tuning; determinism under the committed tuning is shown natively by the golden replays and both smoke hashes.
+- **Cross-platform canvases:** native (Metal) and sandbox (llvmpipe) smoke canvases have identical pixel-index data for both arenas; 5 palette entries differ by 1/255, as in G1.
+
+## Not verified
+- Native fractional-DPI displays: only the SIMULATED harness ran (on a real DPI-2 window).
+- Gamepads were not part of the G2 checklist.
+- The macOS version, LÖVE version and refresh rate were not reported for the native run.
 - The "impact line nearest the shooter" rule only matters for a box spanning two lines with blocking cells in both. That can happen neither in flight nor at the muzzle: the muzzle's trailing line is inside the shooter's own cells, which never block tanks. It is therefore tested on the pure function, and through the muzzle case where only the far line holds brick.
