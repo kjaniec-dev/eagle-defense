@@ -32,7 +32,7 @@ Every tank is 24 × 24 px including its 1 px outline. All shading is resolved ag
 | `ab-blind-1x.png`, `-3x.png`, `-6x.png` | **Blind** Blender A/B (below) |
 | `AB-KEY-open-after-choosing.txt` | The A/B key and metrics. **Open it only after choosing X or Y per row** |
 | `blender-render-*-8x.png` | Two of the raw 8× Blender shading renders (reference only) |
-| `ingame-*-1920x1080-sandbox.png` | The real app (`make smoke`, tick 120, 3× integer scale) with the R1 sprites in play over the G2 **placeholder** terrain and HUD. Sandbox capture (Xvfb, llvmpipe); the smoke verified it pixel-perfect |
+| `ingame-*-canvas-640x360-sandbox.png` | The real app (`make smoke`, tick 120) with the R1 sprites in play over the G2 **placeholder** terrain and HUD. These are **640×360 internal canvas captures**, not window captures: they were first committed as `ingame-*-1920x1080-sandbox.png`, which was wrong (the run used a 1920×1080 window at 3× integer scale, but the files are the canvas). Content unchanged. Sandbox capture (Xvfb, llvmpipe); the smoke verified the window pixel-perfect. Verified canvas + window pairs come from `make review-captures` (`tools/review_captures.sh`) |
 
 Regenerate (byte-identical; checked in the sandbox):
 

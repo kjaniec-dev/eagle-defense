@@ -24,7 +24,7 @@ export LUA_CPATH := $(ROCKS)/lib/lua/5.1/?.so;;
 LUA_SOURCES := main.lua conf.lua src config tests tools art assets/manifest.lua
 
 .PHONY: help bootstrap toolchain require-toolchain fmt fmt-check lint test validate art-check art-build \
-	art-sheets smoke hidpi-sim love \
+	art-sheets smoke hidpi-sim review-captures love \
 	love-dev run check evidence evidence-dev mockups busted-version luacheck-version stylua-version clean
 
 help:
@@ -40,6 +40,7 @@ help:
 	@echo "art-sheets review sheets and animation previews -> build/art/ (LÖVE, CPU only)"
 	@echo "smoke      headless LÖVE run (Xvfb) with PNG capture"
 	@echo "hidpi-sim  SIMULATED HiDPI regression harness (integer + fit, DPI 1/1.25/1.5/2)"
+	@echo "review-captures  verified canvas + window in-game captures -> REVIEW_OUT (default build/review-captures; sandbox only)"
 	@echo "love       build dist/eagle-defense.love from the committed HEAD (+ .sha256, .commit)"
 	@echo "love-dev   build dist/eagle-defense.love from the working tree (marked -dirty)"
 	@echo "check      fmt-check lint test validate art-check smoke hidpi-sim"
@@ -105,6 +106,12 @@ smoke:
 
 hidpi-sim:
 	./tools/hidpi_sim.sh $(BUILD)/hidpi-sim
+
+# Verified in-game review captures (canvas + window per arena, metadata).
+# SANDBOX evidence only (Linux, Xvfb, llvmpipe). Not part of `make check`.
+REVIEW_OUT ?= $(BUILD)/review-captures
+review-captures:
+	./tools/review_captures.sh $(REVIEW_OUT)
 
 love:
 	./tools/build_love.sh --commit

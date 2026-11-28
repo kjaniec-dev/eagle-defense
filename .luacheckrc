@@ -26,5 +26,7 @@ files["tools/hidpi_sim/"] = { std = "luajit+love", globals = { "love" } }
 files["tools/mockup/"] = { std = "luajit+love", globals = { "love" } }
 -- G3 asset builder: a headless LÖVE app directory (CPU-only, no window).
 files["tools/build_sprites/"] = { std = "luajit+love", globals = { "love" } }
+-- Review-capture verifier: a headless LÖVE app directory (PNG decode only).
+files["tools/review_verify/"] = { std = "luajit+love", globals = { "love" } }
 -- G3 art sources: data-only tables (long pixel rows).
 files["art/"] = { max_line_length = false }
