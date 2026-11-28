@@ -1,0 +1,460 @@
+# G3 — Visual vertical slice: implementation plan (v1, DRAFT for independent review)
+
+Status: **DRAFT, for independent review.** Not approved. No G3 implementation starts before the owner approves this plan, including the decisions in §16. G4 is not started.
+
+This draft already includes an internal pre-review by an independent, read-only Opus reviewer. Its 4 blockers and 14 should-fix items are resolved in the text: the golden diff guard, forest concealment under lighting and bloom, the turret skin, the HUD module location, measurable thresholds, a tick-only presentation clock, a non-vacuous purity test, pixel checks under LÖVE, art sources kept out of the shipped `assets/`, capture sizes on Retina and Xvfb, the render check on the terrain layer, post-FX inside the smoke-checked canvas, the palette-LUT method, an animated terrain layer, measurable performance metrics, the "before" renderer, and the rule scopes from ART_DIRECTION.
+
+Preconditions:
+1. G2 is accepted and merged into `main` (PR #4, 2026-11-28).
+2. The owner approves this plan, including §16.
+
+Plan branch: `g3/plan` from `main` (no PR, as for G1 and G2). Implementation branch after approval: `g3/visual-slice` from `main`, delivered as one Draft PR. Fast Track workflow: plan, approval, autonomous implementation, `make check`, Draft PR, evidence package, independent review, fixes, native acceptance, **owner art approval**, merge **only on explicit owner authorization**. No CI, no BMAD, no unrelated infrastructure work.
+
+Sources: ART_DIRECTION §1–§8 (especially §2 readability, §3 technical spec, §3a G1 art-review requirements, §5 IP distance, §6 effects, §7 pipelines and gates); TECHNICAL_DESIGN §2 (resolution, units, pixel density invariant), §4 (module boundaries), §8 (render and shader architecture), §10 (testing), §13 (native acceptance); GAME_DESIGN §4.3 (terrain), §4.4 (enemy archetypes), §8 (events), §10 (invariants); ROADMAP G3; `docs/art/mockups/README.md` (the G1 concept A spike).
+
+## 1. Goal
+
+G3 is the first commercial-quality visual milestone. It turns the accepted G1/G2 gameplay into a **visual vertical slice** of the Classic environment: final-quality tanks, terrain, HQ emblem, effects, lighting, bloom and HUD, rendered pixel-perfect at the approved resolution, with an explicit, bounded owner art-approval gate. The gameplay, the tuning and the deterministic simulation do not change.
+
+## 2. Approved presentation (fixed inputs, not reopened)
+
+| Item | Value | Source |
+|---|---|---|
+| Concept | **A** | owner, G1 acceptance 2026-11-27 |
+| Internal canvas | **640 × 360**, integer-scaled (fit mode optional) | ART_DIRECTION §3, TECHNICAL_DESIGN §2 |
+| Tile | **24 px** | same |
+| Battlefield | **13 × 13 tiles = 312 × 312 px** at canvas (164, 24) | `config/presentation.lua` |
+| Destruction cell | **¼ tile = 6 × 6 px** (52 × 52 cells) | same |
+| Units | 1 tile = 256 u; `px = floor(u × 24 / 256)` in `src/render` only | TECHNICAL_DESIGN §2 |
+| Pixel density | 1 texel per internal pixel for every internal canvas and font (incl. the new light, bloom and HUD canvases) | TECHNICAL_DESIGN §2 (PR #2 invariant) |
+
+The 32 px concept B is not pursued.
+
+## 3. Scope
+
+**In scope (Classic environment only):**
+- Original, highly detailed tank sprites with distinct silhouettes: the two player tanks (P1 gold, P2 teal) and visuals for the four enemy archetypes (Basic, Fast, Power, Armor, incl. the armor hit-stage ramp as sprite variants). Four directions each, animated tracks (2–3 frames).
+- Final tiles: brick, steel, water, forest, ice and ground (asphalt), with correct **partial-cell destruction rendering** at 6 × 6 px.
+- The original eagle HQ emblem (intact and destroyed sprites), **as art only** (§8.3). No HQ gameplay.
+- Water animation, ice highlights and the subtle forest edge hint (ART_DIRECTION §2.5).
+- Effects: muzzle flash, projectile sprite and trail, impacts (brick debris, steel sparks, bound spark), bullet-cancel flash, tank explosion (flash, fireball, smoke, debris, scorch decal), respawn appearance.
+- Restrained dynamic lighting (light sprites), drop shadows, capped bloom; an optional CRT pass (default off).
+- A polished arcade HUD in the side panels (§9).
+- One consistent visual language: master palette (≤ 48 colours), a single light direction (top-left; shadows down-right), shared shape language.
+- The asset pipeline (sources, builder, validators, provenance), the rendering architecture, the shader contracts and fallbacks, the evidence tooling (screenshots, comparisons, animation previews, performance capture) and the art-approval process.
+- A showcase arena for the representative gameplay scene (§8.4), using only existing sim features.
+
+**Out of scope (milestone boundaries):**
+
+| Item | Milestone |
+|---|---|
+| Enemy AI, enemy spawning and waves (enemies appear only as skins on existing arena dummies, §8.4) | G4 |
+| HQ entity, HQ destruction sequence, stage clear, game over | G4 |
+| Power-ups and their effects (shield shimmer, freeze tint, shovel transition, carrier flash in play) | G5 (sprites may be sketched on the review sheet only if time allows; not a G3 exit criterion) |
+| Lives, score logic | G5 (the HUD shows only data that exists, §9) |
+| Friendly-fire stun visuals | G6 |
+| The other four environments, campaign levels | G7 |
+| Audio (SFX, music) | G7 |
+| Menus, settings screen and persistence of visual options | G8 (G3 toggles are debug keys and CLI flags) |
+| Track marks, screen shake | not in G3 unless the owner asks (§16, G3-D9) |
+| Any change to `src/sim`, `src/core`, `config/tuning.lua`, existing level files or golden fixtures | never in G3 |
+
+## 4. Preserved guarantees (hard constraints)
+
+1. **Simulation untouched.** No diff in `src/sim/`, `src/core/`, `config/tuning.lua`, `config/arenas/`, `levels/arenas/g2_terrain.lua`, or any of the eight existing golden fixtures. The diff guard is part of the evidence. These must all be empty:
+   - `git diff --stat main -- src/sim src/core config/tuning.lua config/arenas levels/arenas/g2_terrain.lua`
+   - `git diff --stat --diff-filter=MDR main -- tests/fixtures/replays`
+
+   The second guard means existing goldens are never modified, deleted or renamed. The only allowed addition there is the new showcase golden (§8.4).
+2. **Approved tuning** stays: `player_speed 7`, `bullet_speed_normal 17`, `bullet_speed_fast 34`, `brick_strip_cells 4`, `brick_strip_depth 2`, `ice_slide_distance 192`; tuning id `949c2b01`.
+3. **Goldens and smoke:** all eight golden fixtures are byte-identical and verify; smoke sim outcomes stay `p1=1408,2688 p2=1664,2652 hash=581f15d4` (G1 arena) and `p1=512,2688 p2=2304,3072 hash=ac2a42a0` (terrain arena). The smoke's pixel checks keep running at every size.
+4. **Presentation never mutates sim state.** Render, VFX and lighting read the world and consume drained events only (§7.5 tests).
+5. **Boundaries:** `src/core` and `src/sim` stay pure; `tools/check_boundaries.lua` unchanged in strength.
+6. **Pixel-perfect output:** integer scaling, nearest filtering, no sub-pixel sprite positions, no rotation or scale on gameplay sprites (ART_DIRECTION §3), the DPI invariant for every new canvas (`tools/check_dpi.lua`).
+7. **IP distance (ART_DIRECTION §5):** no reference sprites, eagle, tile patterns, HUD layout, logo or palette; references only for readability.
+8. **No new runtime dependency.** Blender is never a runtime or build dependency of the game (G1-D5). No external asset without owner approval.
+
+## 5. Visual content inventory
+
+All sizes in canvas pixels. Light from the top-left; drop shadows 1 px down-right (2 px for tanks), dark outline 1 px facing the background (ART_DIRECTION §2.1).
+
+| Asset | Frames / variants | Notes |
+|---|---|---|
+| P1 tank "Lancer" (gold) | 4 directions × 3 track frames | Reserved warm gold hue |
+| P2 tank "Lancer" (teal) | 4 × 3 | Same silhouette as P1, own palette (palette swap allowed, hand-checked) |
+| Basic enemy | 4 × 3 | Cool grey-steel; new design (the spike had no Basic) |
+| Fast enemy "Wasp" | 4 × 3 (wheels) | From the spike, improved per §3a |
+| Power enemy "Hammer" | 4 × 3 | Long gun silhouette |
+| Armor enemy "Bastion" | 4 × 3 × 4 hit stages | Dedicated armour ramp; stages are palette variants |
+| Turret dummy | 4 directions | Presentation of the existing G1 turret entity |
+| Target dummy | 1–4 | Presentation of the existing G1 target entity |
+| HQ eagle emblem | intact, destroyed | 24 × 24 px on a hexagonal plinth, original (§8.3) |
+| Brick | per-cell 6 × 6 texture tiles in 4 phase variants, plus edge/chip overlays by neighbour mask | §6 |
+| Steel | 12 × 12 plate (2 × 2 cells, the steel destruction unit) + edge bevels by mask | §6 |
+| Water | 24 × 24, 4–6 animation frames + shore overlays by mask | Animated by the presentation clock (§7.3) |
+| Forest | 24 × 24 canopy in ≥ 3 variants + edge-hint overlays by mask | Less repetitive (§3a.4) |
+| Ice | 24 × 24 in ≥ 2 variants + highlight glints (animated, sparse) | |
+| Ground (asphalt) | 24 × 24 in ≥ 4 variants + sparse decals | Hash-selected per tile, deterministic |
+| X test block | 24 × 24 | Neutral industrial block, distinct from steel |
+| Bullet | 4 × 6 per direction (normal, fast/power tint) + 2–3 px trail | Highest value contrast (§2.3). The sim box is 32 u = 3 × 3 px. The sprite is centred on the box centre (long axis along travel) and the trail drawn behind. Only presentation; hits stay sim-side |
+| Muzzle flash | 2–3 frames per direction | |
+| Impacts | brick debris (4–6 chunk sprites), steel sparks, bound spark, cancel flash | |
+| Explosion | flash, 6–8 fireball frames, smoke puffs, debris, scorch decal | Played when a player tank is hit (it respawns next tick, G1-D2); particle cap per explosion |
+| Dummy hit | hit flash, impact sparks | Dummies are never destroyed (GAME_DESIGN §11) |
+| Respawn | 6–8 frame materialise effect | For the existing `tank_respawn` event (`respawn_blocked` shows a pulsing spawn outline) |
+| Light sprites | muzzle, projectile, impact, explosion, HQ beacon | Light canvas (§10) |
+| HUD | panel frames, badges, portrait windows, digits, icons, bitmap font | §9 |
+| Font | original bitmap font (from the spike's `tools/mockup/lib/font.lua`), or an OFL pixel font with owner approval | ART_DIRECTION §3 |
+
+Palette: the master palette `art/palette.gpl` (≤ 48 colours, seeded from `docs/art/mockups/palette.gpl`); the runtime gets it through the built atlas data. ART_DIRECTION §3 names `assets/palette.gpl`. Moving it to `art/` keeps it out of the shipped package, and this path change is part of G3-D1. Every sprite pixel is a palette index; the faction hues are reserved (ART_DIRECTION §2.2).
+
+## 6. Partial-cell destruction rendering
+
+The sim exposes `w.cells` (52 × 52 terrain codes). Rendering must show exactly that state, cell for cell:
+
+- **Brick** is drawn per 6 × 6 cell from a brick texture whose pattern phase is derived from the cell's absolute position (so the mortar pattern stays continuous across intact cells and never "re-tiles" after destruction).
+- **Edges:** each brick cell picks a chipped-edge overlay from its 4-neighbour mask (which neighbours are no longer brick), so freshly opened cells show broken brick faces and rubble instead of a clean square cut. A deterministic per-cell hash picks among variants.
+- **Steel** is drawn in 12 × 12 plates aligned to the 2 × 2 steel destruction unit; remaining plates get bevel overlays by mask.
+- **Ground under destroyed cells** is the normal ground plus a rubble/scorch decal for a fixed time after `terrain_destroyed` (presentation state).
+- **Static cache:** the static terrain (ground, brick, steel, the X block, ice and forest base) is drawn into a field-sized terrain canvas (312 × 312, DPI 1).
+  - It is redrawn per dirty cell when `terrain_destroyed` arrives.
+  - It is rebuilt in full on arena load and whenever a cells hash differs from the last drawn one, so a missed event cannot leave stale pixels.
+- **Animated layer:** water frames, shore foam and ice glints are drawn each frame through one SpriteBatch over the static cache, because they animate. Their draw calls count toward the budget (§7.4).
+- **Decals** (rubble, scorch) are a separate layer with a palette group of their own, distinct from brick.
+- **Proof (§13.3):** a cell-accurate render check reads back the **terrain canvas** in the real app, not the composite, because tanks, shadows, decals, forest and particles cover cells there.
+  - It classifies every 6 × 6 cell by its palette signature.
+  - The classification must match `w.cells` exactly at scripted checkpoints.
+  - A separate check verifies that the composite draws the terrain canvas at (164, 24) unscaled.
+
+## 7. Rendering architecture
+
+### 7.1 Modules (all under `src/render/` unless noted; `src/app` wires them)
+
+| Module | Role |
+|---|---|
+| `render/atlas.lua` | Loads the built atlases and quad tables (`assets/sprites/*.png` + `*.lua` data from the builder); nearest filtering; no mipmaps |
+| `render/palette.lua` | Palette indices, ramps and the light LUT data (shared with the builder) |
+| `render/terrain_view.lua` | Terrain canvas, per-cell drawing, masks, dirty updates (§6); SpriteBatch for tiles |
+| `render/sprites.lua` | Tanks, bullets, dummies, HQ decor; direction and frame selection |
+| `render/anim.lua` | The presentation clock and per-entity animation state (track phase from distance moved, flash timers) |
+| `render/fx.lua` | Event consumer → preallocated particle pool and decals; own seeded RNG (`core/rng`, presentation instance) |
+| `render/lights.lua` | Light sprites into the light canvas |
+| `render/post.lua` | The post stack (light multiply, bloom, composite, CRT) with per-pass toggles and the fallback chain (§10) |
+| `src/ui/hud.lua` | The side-panel HUD drawn after post-FX. It lives in `src/ui/`, where TECHNICAL_DESIGN §4 places the HUD, and follows the `render` dependency rules: `core`, read-only sim state, `love` |
+| `render/frame.lua` | The ordered pass graph for one frame (replaces the body of `arena_view.draw`; layer order of G2 kept) |
+| `config/presentation.lua` | Geometry (unchanged keys) plus visual toggles, caps and the per-arena presentation data (dummy skins, decor) |
+
+`arena_view.lua`, `layout.lua` and the debug overlay stay; `layout.build` remains the single place that maps units to pixels.
+
+### 7.2 Frame order
+
+```text
+terrain canvas (cached) ─┐
+world canvas 640x360:    ground → terrain → decals → shadows → tanks/dummies/HQ decor → bullets
+                         → forest (above tanks and bullets; edge hints) → particles (above forest only where allowed)
+light canvas (§10)       light sprites → multiplied onto the world canvas
+bloom (opt.)             threshold → ¼ and ⅛ blur passes → additive, capped
+HUD canvas 640x360       drawn after post-FX, so effects never obscure the HUD (ART_DIRECTION §2.4)
+present                  integer upscale (nearest) or fit (prescale + one linear pass) → optional CRT at screen resolution
+```
+
+The G2 render-layer order (ground, tanks, bullets, forest, effects, HUD) and its tests stay valid; G3 adds passes between them, never reorders them. Forest stays above tanks and bullets (G2-D5).
+
+**Forest concealment covers every pass.** A tank or bullet whose box lies under forest canopy emits:
+- no particle drawn above the canopy;
+- no muzzle flash above it;
+- no light sprite and no bloom contribution.
+
+The suppression is decided on the CPU from the sim cells, before the light and bloom passes, so neither the light canvas nor bloom can reveal a hidden tank or bullet. A shader-on test (§13) checks that the pixels of a hidden bullet's surroundings are identical whether or not the bullet exists.
+
+### 7.3 Presentation clock and determinism of presentation
+
+- Animation time is the **sim tick only**. Nothing that changes pixels depends on a frame counter, `os.time` or the wall clock. Water, ice glints, track frames and particle lifetimes are functions of ticks. This keeps the canvas byte-identical across runs, which `tools/hidpi_sim.sh` already requires.
+- Presentation state (animation, FX, decals, lights) is advanced **in `state:tick`**, once per simulated tick, from that tick's drained events (`src/app/states/arena.lua`, where `update_fx` already runs). Several ticks can run in one frame. `draw` is a pure function of the presentation state and the world.
+- Particles and variant choices use a **presentation RNG** seeded per arena load; it never touches the sim RNG.
+- Consequence: for a given replay, tick, presentation seed and toggle set, the internal canvas is deterministic on one platform. This makes before/after screenshots, animation previews and render regression checks reproducible.
+- Track animation advances by distance moved under input (from the tank's position delta between ticks), so a tank blocked at contact does not animate its tracks. During an ice slide (read from the tank's slide state, read-only) the tracks hold their frame, a visible skid cue.
+
+### 7.4 Performance architecture
+
+- Tiles via SpriteBatch into the cached terrain canvas; one atlas per category; draw calls ≤ 100 per frame (TECHNICAL_DESIGN §8); canvas switches bounded and counted.
+- Particles in a fixed-size preallocated pool (no per-frame table allocation); caps per explosion and globally.
+- Measured with `love.graphics.getStats()` (draw calls, canvas switches, shader switches, texture memory) and `collectgarbage("count")` deltas in a `--perf` capture mode (§12.4).
+
+### 7.5 Purity of presentation (enforced)
+
+- FX, animation and lights consume the drained event list and read the world. They never write it.
+- **Test (not a proxy).** A read-only `__index` proxy would be vacuous in LuaJIT, because `ipairs`, `#` and `pairs` see an empty table. Instead, the test runs all eight golden replays with the full presentation pipeline (tick updates plus `draw` through a stubbed `love.graphics`) attached, and asserts three things:
+  - a deep canonical serialisation of the whole world (cells, tanks, bullets, RNG state, counters) is byte-identical before and after every presentation update and every draw;
+  - the checkpoint hashes equal the pure run;
+  - the stub recorded draw calls for tanks, bullets and terrain, so the pipeline really looked at the world.
+- `tools/check_boundaries.lua` is unchanged; a new static check forbids `src/render` from requiring sim mutators (`sim.step`, `world.*` setters).
+
+## 8. Asset production
+
+### 8.1 Pipeline A (default): source-defined pixel art
+
+- **Sources live in `art/src/` at the repo root**, outside `assets/`.
+  - `tools/build_love.sh` packs all of `assets/`, so sources and Blender files must stay out of it.
+  - They are **data-only** Lua table literals (palette-indexed pixel rows, frame lists, anchor points), read with the non-executing `core/serialize.decode`, as the level loader does.
+  - The G1 spike sources in `tools/mockup/art/` are the starting point. They are migrated, not copied blindly, and improved per §3a.
+  - The palette source is `art/palette.gpl`, seeded from `docs/art/mockups/palette.gpl`.
+- **`assets/` contains only shipped files.** `tools/build_sprites.lua`, a headless LÖVE tool like `tools/mockup`, renders the sources into atlases `assets/sprites/<atlas>.png`, plus quad tables `assets/sprites/<atlas>.lua` (data-only).
+  - Every shipped file has its `assets/manifest.lua` and `assets/PROVENANCE.md` entry.
+  - PROVENANCE also names each atlas's source files under `art/`.
+- **Pixel checks run under LÖVE.** `make validate` is plain LuaJIT and cannot decode PNGs. A new `make art-check` step (in `make check`, needs `love` like the smoke) runs `tools/build_sprites.lua --check` headless:
+  - it rebuilds every atlas in memory and compares **decoded RGBA hashes** with the committed atlases. PNG bytes are not compared, because zlib builds can differ;
+  - then it applies the pixel rules of §11.1 to the decoded data.
+  - `tools/check_assets.lua` (plain LuaJIT, in `make validate`) keeps the manifest, provenance, placeholder and file-name rules.
+- **Review sheets:** `tools/build_sprites.lua --sheet` renders zoomed contact sheets (1×, 3×, 6×) of every asset, with all directions and frames, on light and dark backgrounds and on every terrain.
+
+### 8.2 Bounded Blender MCP experiment (G1-D5, optional)
+
+**Purpose:** find out whether a 3D-assisted workflow measurably improves **tank silhouettes, directional consistency and lighting** over hand-authored pixel maps. Nothing else is attempted in Blender.
+
+**Bounds:**
+- Subjects: at most two tanks: the player "Lancer" and one enemy archetype (Armor "Bastion", the hardest silhouette).
+- Time box: one working session, at most ~1 day of agent time, including one owner look.
+- Method: low-poly models built from scratch through the Blender MCP; fixed orthographic top-down camera; one fixed key light from the top-left for all four directions (the model rotates, the light does not); render at 8× (192 × 192) with flat/toon shading; downsample and quantise to the master palette with a deterministic script; then **hand-correct into Pipeline A sources**. The committed asset is always the text pixel map; the Blender render is reference material.
+- Provenance: `.blend` files and render/quantise scripts are kept under `art/blender/`. They are outside `assets/`, so they are never shipped or packed into the `.love`, and they are documented in `assets/PROVENANCE.md` as sources. No downloaded models, textures, HDRIs or add-on assets.
+- Setup: Blender runs on the owner's Mac with the MCP add-on connected; if it is not available, the owner gets setup instructions and the experiment is skipped rather than blocking G3 (G1-D5).
+
+**Adoption criteria (all needed):**
+1. Objective: directional consistency at least as good as the hand-authored version: ≤ 4 differing pixels per direction (§11.1.7) and fewer shading violations against the single light direction.
+2. Objective: archetype distinctness at least as good as the hand-authored version (pairwise IoU, §11.1.6).
+3. Subjective: the owner prefers it in a blind side-by-side at 1× and 3× (A/B labels randomised).
+If the experiment does not win on all three, the hand-authored sprites ship and the experiment is recorded as tried.
+
+### 8.3 HQ emblem as art only
+
+The HQ is not a G3 gameplay entity. Its intact and destroyed sprites are produced and shown:
+- on the review sheet and in animation previews (beacon light);
+- in the showcase arena as **decor on an `X` test block** (§8.4): the block keeps its existing sim behaviour (blocks tanks and bullets, never breaks), and the emblem is drawn over it by presentation data. No HQ events, damage or game over.
+(Decision G3-D2.)
+
+### 8.4 Showcase arena (the representative gameplay scene)
+
+- A new arena `levels/arenas/g3_showcase.lua` (arena profile, original layout drawn from scratch): every terrain type, partial brick, steel, water with shore, a forest patch over a lane, an ice field; P1 and P2 spawns; one `X` 1-tile block at the bottom centre inside a brick ring (HQ decor); up to five target dummies and one turret.
+- **Enemy archetypes appear as skins on dummies** via presentation data (`config/presentation.lua`, keyed by arena name and dummy index): Basic, Fast, Power and Armor on target dummies. The turret keeps the neutral turret-emplacement asset (§5): it fires `turret_bullet_speed` (normal speed), so a Power skin would imply fast bullets it does not have. Dummies keep their G1 behaviour exactly (GAME_DESIGN §11): targets are static, count hits and are **never destroyed**; the turret fires on its period. So a dummy hit shows a hit flash and impact sparks, never an explosion, and the Armor hit-stage sprites appear only on review sheets and previews (showing them in play would imply armor gameplay). No AI, no movement added.
+- It is a new level file, so it has its own `arena_id`; no existing arena, golden or smoke hash changes.
+- It gets its own golden replay. The inputs come from `tools/gen_g3_replay_inputs.lua` (goal-driven, as in G2) and the checkpoints from `tools/update_goldens.lua`, and the addition is **called out in the PR**.
+- It gets its own smoke expectation, alongside the existing two. `src/app/args.lua` learns the new arena name.
+- `love .` keeps opening the G2 terrain arena; F6 cycles G1 → G2 → showcase (Decision G3-D3).
+
+## 9. HUD
+
+- Original side-panel layout (ART_DIRECTION §5): P1 panel left, P2 panel right, with slanted badges, portrait windows, power stars (bound to the existing player level, F7) and a dummy-hit tally (from `tank_hit` events); the arena name plate; frame and digits in the final style.
+- Widgets for systems that do not exist yet (score, lives, enemy reserve gauge) are **designed and drawn on the review sheet and in a labelled HUD preview mode only** (fixture values, `HUD PREVIEW` label). In live play they are hidden. This keeps the HUD from implying gameplay that is not implemented (Decision G3-D4).
+- Debug text (F3 overlay, `LEVEL n (F7)`, `TUNING MODIFIED`, `REPLAY SAVED`) moves into a debug strip that does not overlap the panels and can be hidden for screenshots.
+- Uses the HUD space better than the spike (§3a.6): no empty rectangle larger than **40 × 40 px** inside either panel in live play, checked by a layout test.
+- The F5 tuning editor, which today draws in the right panel, becomes a debug overlay that may cover the panel while it is open. It is never shown in screenshots for review.
+
+## 10. Shaders: contracts, passes, fallbacks
+
+### 10.1 Model assignment
+
+- **Opus:** planning, asset integration, rendering architecture, the Lua side of the post stack, tests, evidence tooling, reviews.
+- **Fable 5.2:** dedicated shader implementation and optimisation only (the GLSL of §10.3 and shader debugging), each task briefed with its contract from §10.2, the module boundaries and the test hooks. Opus reviews and verifies Fable's output before it is committed or reported.
+
+### 10.2 Shader contract (one per pass, written before any GLSL)
+
+Each shader has `src/render/shaders/<name>.glsl` and a Lua descriptor `src/render/shaders/<name>.lua` stating:
+- inputs (textures, their sizes and DPI), outputs (target canvas, size, format), blend mode;
+- uniforms with types, defaults and allowed ranges, and the toggle that disables the pass;
+- the language subset: LÖVE 11.5 `effect()` entry point, GLSL 1.20 / GLSL ES 1.00 compatible (no integer bit ops, no dynamic loops with non-constant bounds, `highp` only where guaranteed), so it compiles on GL 2.1, GL 3.3+ core, GLES 2/3 and macOS's GL 4.1 over Metal;
+- the expected output for the identity case (all effects at zero ⇒ output equals input, bit-exact where the maths allows);
+- its cost budget (texture fetches per pixel, resolution it runs at).
+
+### 10.3 Passes
+
+| Pass | Runs at | Purpose | Default |
+|---|---|---|---|
+| `light_multiply` | 640 × 360 (light canvas 320 × 180 or 160 × 90, G3-D5) | Ambient + light sprites. Lit colours stay on the palette through ramp lookup (below) | on |
+| `bloom_threshold`, `bloom_blur` (2 passes, ¼ and ⅛), `bloom_add` | ¼ / ⅛ of 640 × 360 | Capped bloom on bright light sprites, projectiles and explosions only | on (capped) |
+| `composite` | 640 × 360 | World × light + bloom; identity when both are off | on |
+| `crt` | screen resolution after the integer upscale | Scanlines, mask, mild curvature | **off** |
+
+**Palette-ramp lighting (method).**
+- **Input.** Before lighting, the world canvas contains only exact palette colours: nearest filtering, opaque sprites and no blending.
+- **Index lookup.** The shader recovers each pixel's palette index with a constant-bound loop over a 48 × 1 palette texture. A constant bound is allowed in GLSL ES 1.00, and no 3D texture is needed.
+- **Ramp lookup.** The shader reads the lit colour from a 2D LUT texture: 48 columns (palette index) × N rows (light level, about 8), built by `tools/build_sprites.lua` from the palette ramps.
+- **Identity.** At the neutral light level each LUT entry is the palette colour itself, so the pass is bit-exact (tested).
+- **Bloom** is the only pass that adds off-palette colours. It is capped and can be switched off, and the frames with bloom off are palette-pure (tested).
+- **Cost.** 48 fetches per pixel at 640 × 360 is about 11 M fetches per frame. If the Mac measurement says this is too costly, the fallback is an index canvas: sprites are drawn with their index in one channel. That is an implementation detail inside the same contract.
+
+### 10.4 Fallback chain
+
+0. **Where post-FX land.** The light, bloom and composite passes and the HUD all end in `screen.canvas`, the final 640 × 360 internal canvas. The smoke compares that canvas with the backbuffer (`src/app/app.lua` `smoke_report`), so post-FX and the HUD stay inside the pixel-perfect check. CRT runs after the upscale, so the smoke and hidpi-sim force it off (`--crt=off`). `tools/hidpi_sim.sh --mutations` gains one mutation per new canvas (light, bloom, HUD) to prove that the DPI checks catch each one.
+1. At startup every shader is compiled under `pcall(love.graphics.newShader, …)`; failures are logged with the GLSL error and the pass is disabled.
+2. If the light or composite pass fails, the post stack falls back to a plain blit (the unlit, shader-off frame, which is a complete, readable image by design).
+3. Each pass can be toggled at runtime (debug keys) and from the CLI (`--post=off`, `--bloom=off`, `--lights=off`, `--crt=on`), and the reduced-flash option clamps flash and bloom intensity (ART_DIRECTION §2.6).
+4. The shader-off frame is the reference for pixel-perfect checks and for the cell-accurate render check.
+
+### 10.5 GPU compatibility and validation
+
+- Sandbox: every shader is validated with `love.graphics.validateShader` in both desktop GL and GLES modes, compiled and run under Mesa llvmpipe (GL 4.5); identity tests and golden-frame checks for the shader path (with tolerance, §12.2). This is **sandbox evidence**.
+- Native: the owner's MacBook Pro M3 Pro. Its G2 smoke recorded the renderer as `OpenGL / 4.1 Metal - 91.7 / Apple / Apple M3 Pro`, and G3 records `love.graphics.getRendererInfo()` again. On the Mac: compile, visual check, performance (§12.4). Windows and Linux GPUs are not tested in G3 (G9).
+
+## 11. Art approval gates
+
+### 11.1 Measurable technical criteria (automated, in `make check` where possible)
+
+1. Every shipped pixel in the master palette (≤ 48 colours); alpha only 0 or 255; sizes on the grid (`check_assets`).
+2. Sprite dimensions per §5; 4 directions and all frames present for every tank; atlases rebuilt byte-identically from sources.
+3. **Outline rule** (gameplay sprites only: tanks, dummies, bullets, HQ emblem). Every opaque pixel that borders transparency is from the outline set (the dark ramp), in every direction and frame. Effects and UI are exempt.
+4. **Faction hue reservation** (terrain only, as ART_DIRECTION §2.2 says). No terrain colour falls in a reserved hue band (P1 gold, P2 teal, enemy grey-steel accents, power-up red, armour ramp) with HSV saturation ≥ 0.45. Effects are exempt: warm muzzle flashes are required by §4.
+5. **Bullet contrast.** The bullet core colour has a luminance contrast ratio of **≥ 4.5 : 1** (WCAG formula) against every ground, terrain and water variant. It is also the highest ratio of any sprite colour on the field (ART_DIRECTION §2.3).
+6. **Silhouette distinctness** across the **five** tank designs: Lancer (P1 and P2 share it), Basic, Fast, Power and Armor. The pairwise IoU of the opaque masks, in the same direction, is **≤ 0.80** for every pair.
+7. **Directional consistency.** For each design, each direction's mask equals the mask of the up direction rotated, within **≤ 4 differing pixels**. Shading follows the single top-left light in all four directions; this is checked on the review sheet, with a mean-luminance gradient test along the light axis.
+8. Partial destruction: the cell-accurate render check matches `w.cells` exactly at every checkpoint (§13.3).
+9. **VFX rules.**
+   - Particles never draw over the HUD (pass order).
+   - An effect never fully covers a bullet for more than 2 consecutive frames. A per-tick coverage probe over the replays checks this. Bullets concealed by forest are excluded, since that concealment is a rule.
+   - Particle counts stay within their caps.
+10. Pixel-perfect: smoke at every size passes with post on and with post off; hidpi-sim 8/8 (SIMULATED); the DPI audit covers the new canvases; no sub-pixel positions and no rotation or scale on gameplay sprites (asserted through the stubbed `love.graphics`).
+11. Performance: within the budgets of §12.4 on the owner's Mac.
+
+### 11.2 Subjective visual criteria (owner)
+
+Scored by the owner per round on a short rubric (pass / needs work), at 1× native-scale screenshots and at 3× and 4× on a real display:
+1. Tank silhouettes are distinct and readable at a glance (§3a.1), turrets and tracks are convincing (§3a.2).
+2. The eagle emblem is clear at 24 px and clearly original (§3a.3).
+3. Foliage is not repetitive and the edge hint is fair (§3a.4).
+4. Effects feel convincing and restrained (§3a.5); lighting and bloom support readability rather than fight it.
+5. The HUD uses its space well and reads as a polished arcade HUD (§3a.6).
+6. Palette, light direction and shape language are consistent; the whole reads as one premium 16/32-bit-era game (ART_DIRECTION §1).
+7. Nothing looks derived from the reference games (§5).
+
+### 11.3 Bounded art iteration
+
+| Round | Content | Deliverable | Owner outcome |
+|---|---|---|---|
+| R1 | Tanks (6 designs × 4 directions × frames), HQ emblem, Blender A/B (if run) | Review sheets 1×/3×/6×, animation previews, A/B sheet | pass / numbered change list |
+| R2 | Terrain set incl. partial destruction, water/ice/forest animation, effects, HUD | Scene screenshots (shader-off), previews, HUD sheet | pass / change list |
+| R3 | Full slice: lighting, bloom, final polish in the showcase arena | The full evidence set (§12) | **approval** or a final change list |
+
+- Each round's feedback becomes a numbered change list; the next round addresses exactly that list.
+- At most **one fix pass per round** and **three rounds**. If hero sprites (tanks, HQ) still fail after R3's fix pass, work stops and the owner decides: accept with noted limits, a bounded extra round, or commissioning hero sprites (Pipeline B, ART_DIRECTION §7). The agent never silently loops.
+- G3 cannot close without the owner's **explicit approval of the visual vertical slice**, recorded in `docs/acceptance/G3-macos.md`.
+
+## 12. Evidence
+
+### 12.1 Screenshots
+
+- Native-scale canvas PNGs (640 × 360) of the showcase, terrain and G1 arenas at fixed replay ticks, shader-off and shader-on.
+- Integer-scaled **1080p (3×)** and **1440p (4×)** window captures from the real app, checked pixel-perfect by the smoke. `--window` is in logical pixels:
+  - **Sandbox (DPI 1):** `--window=1920x1080` and `--window=2560x1440`. The capture runs use an Xvfb screen of at least 2560 × 1440 (`tools/smoke.sh` uses 1920 × 1080 today).
+  - **Mac (Retina, DPI 2):** logical `960x540` gives a physical 1920 × 1080 at 3×, and logical `1280x720` gives a physical 2560 × 1440 at 4×. The reported physical size and scale prove which one ran.
+- **Before/after:** the G2 PLACEHOLDER rendering and the G3 rendering at the same replay tick, side by side. G3 replaces the G2 renderer, so the "before" image is produced from a `git worktree` of `86660ad` (G2 merged) running the same replay to the same tick, and the "after" image from the G3 build. The tool records both commits.
+- **Shader-off versus shader-on** at the same frame, side by side.
+- Sandbox screenshots are labelled sandbox (llvmpipe); the owner's native captures are labelled native.
+
+### 12.2 Render regression
+
+- The shader-off canvas at fixed ticks of the golden replays is reproducible on one platform; its pixel-index data is compared with committed render expectations (hashes, regenerated only by an explicit tool and called out, like goldens). Native vs sandbox may differ only by palette rounding (G1 precedent: 1/255).
+- Shader-on frames are compared with a tolerance (max per-channel delta and changed-pixel ratio), because GPU float paths differ.
+
+### 12.3 Animation previews
+
+- `tools/anim_preview.lua` renders frame sequences of tanks (tracks, 4 directions), water, ice glints, muzzle flash, impacts, explosion, respawn and the HQ beacon, as contact sheets (PNG) and as animated PNG (APNG, assembled in Lua from LÖVE-encoded frames; no new dependency). Viewable in a browser or Quick Look.
+
+### 12.4 Performance (owner's MacBook Pro M3 Pro, native)
+
+`love . --perf=<ticks> --arena=g3_showcase --window=WxH` replays a stress script (all players firing, turret, repeated explosions, maximum particles and lights) and writes a summary: frame time p50 / p95 / p99 / max, CPU time in update and draw, draw calls, canvas and shader switches, texture memory, Lua memory growth.
+
+LÖVE 11.5 has no GPU timers, so the metrics are CPU-side and frame-pacing ones.
+
+Proposed budgets (Decision G3-D7):
+- **Missed vsyncs:** a frame interval longer than 1.5 × the refresh interval counts as missed. At most 0.1 % missed over the stress run with vsync on, at 1080p and 1440p, with all effects on. The 60 Hz simulation never drops a tick (the accumulator never clamps).
+- **CPU time:** update p95 ≤ 2 ms and draw (command submission) p95 ≤ 4 ms. Draw calls ≤ 100 per frame, and canvas switches ≤ 12.
+- **Headroom:** a vsync-off run of the same script reports mean and p99 frame time, as GPU-bound headroom. Proposed target: mean ≥ 240 fps at 1440p with all effects on.
+- **Memory:** in steady state Lua memory does not grow (pool-based FX), and texture memory is reported.
+- **Soak:** 10 minutes in the showcase arena with no memory growth and no frame interval > 50 ms.
+- Measured with post off and on. On 120 Hz ProMotion the simulation stays at 60 Hz.
+Sandbox performance numbers (llvmpipe) are recorded only as structural counts (draw calls, allocations), never as performance evidence.
+
+### 12.5 Pixel-perfect and HiDPI regression
+
+`make check` keeps the smoke (all sizes, both existing arenas plus the showcase, post on and off) and the SIMULATED HiDPI harness; the native checklist repeats the smoke at 800x600, 1024x640 and 1280x720 and adds the 1080p/1440p captures. Simulated fractional DPI is never described as native fractional-DPI testing.
+
+## 13. Tests (they must prove the visuals work)
+
+1. **Unit:** atlas/quad tables, palette and LUT data, mask selection for brick/steel/water/forest edges, animation clock (track phase from distance, blocked tank does not animate), particle pool (caps, reuse, no allocation), light sprite placement, HUD layout fits the panels, shader descriptors (uniform ranges, toggles).
+2. **Scenario (driving the sim with InputFrames):** a shot into brick → `terrain_destroyed` → debris particles spawn at those cells' pixel positions, capped; a level-3 shot into steel → sparks at the steel plate; a dummy hit → hit flash and sparks, no explosion (dummies are never destroyed); a player hit by the turret → explosion, smoke and scorch decal at that tank's pixel box, then the respawn effect at the spawn on `tank_respawn`; the turret's shot through forest → bullet hidden under canopy, edge hint drawn; a tank sliding on ice → the track frame holds while the position changes; a tank blocked at contact → no track animation.
+3. **Cell-accurate render check (real app):** `--render-check` mode replays a golden in the real LÖVE app, under Xvfb in the sandbox and natively on the Mac.
+   - At each checkpoint it reads the terrain canvas and classifies each 6 × 6 cell by its palette signature (§6). The classification must equal `w.cells` exactly.
+   - It is run for the terrain, showcase and brick-demolition replays.
+   - **Forest concealment, shader-on:** with all effects on, the pixels around a bullet hidden under canopy are identical whether or not the bullet exists (§7.2).
+4. **Purity:** §7.5 (eight goldens with the full presentation attached give identical hashes; read-only world).
+5. **Pixel-perfect and DPI:**
+   - Smoke runs all three arenas at every size with post on (CRT off), and post off at one size per platform (800x600). Today's 8 sandbox runs become 12 + 3.
+   - hidpi-sim runs as today, plus the new mutations.
+   - `check_dpi` covers every new canvas and font.
+   - A stub asserts integer draw coordinates and no rotation or scale on gameplay sprites.
+6. **Shaders:** compile and `validateShader` in GL and GLES modes; identity tests; fallback tests (a deliberately broken shader source disables its pass and the frame falls back to the blit, smoke still OK).
+7. **Assets:** `check_assets` rules (§11.1 1–7) on every atlas; rebuild-is-identical.
+8. **Mutation proof:** a G3 mutation set like G2's, where each mutation must be detected by a test. Examples:
+   - a destroyed cell still drawn as brick;
+   - forest drawn under tanks;
+   - the HUD drawn before post;
+   - a light emitted under forest;
+   - a light canvas created at the display DPI;
+   - a sub-pixel sprite position;
+   - a palette-violating pixel;
+   - a particle cap removed;
+   - the animation clock reading the wall clock.
+
+## 14. Owner acceptance criteria
+
+**Automated** (sandbox and native): `make check` green with §13; the eight existing goldens unchanged and verifying; both existing smoke expectations unchanged plus the showcase expectation; the sim diff guard (§4.1) empty; the evidence package from a clean HEAD.
+
+**Native** (`docs/acceptance/G3-macos.md`, owner's MacBook Pro M3 Pro):
+1. Native smoke and the 1080p/1440p captures pixel-perfect.
+2. Visual review on a real display at 3× and 4× (and the built-in Retina display), shader-on and shader-off.
+3. Performance within budget (§12.4), 10-minute soak.
+4. Effects toggles and the reduced-flash option work; the fallback path (post off) is complete and readable.
+5. Gameplay feel unchanged (no extra playtest needed unless something feels different).
+6. **Owner art approval of the visual vertical slice** (§11.3).
+
+## 15. Work order
+
+1. Contract updates before code: TECHNICAL_DESIGN §8 (pass graph, light canvas size, shader contracts, fallback), §10 (G3 test layers); ART_DIRECTION §3 (status notes only, no rule changes without approval).
+2. Asset pipeline: the `art/src` format, `tools/build_sprites.lua` (build, `--check`, `--sheet`), the palette and LUT, `check_assets` extensions, `make art-check`, and migration of the spike sources.
+3. Rendering architecture with shader-off output: atlas, terrain view with masks and dirty updates, sprites, animation clock, FX pool, HUD skeleton; purity and cell-accurate tests.
+4. Hand-authored tanks and HQ first (Pipeline A, ART_DIRECTION §3a), self-checked against §11.1. Then the bounded Blender experiment on the two subjects (§8.2), if G3-D8 says go. Then **R1**: the owner sees the hand-authored set plus the blind A/B. Then the fix pass.
+5. Terrain, effects, HUD → **R2** → fix pass.
+6. Shaders (Fable 5.2 per contract; Opus integration and review): light, bloom, composite, CRT, fallbacks, validation.
+7. Showcase arena, its golden and smoke expectation; evidence tooling (screenshots, comparisons, previews, `--perf`).
+8. **R3** full slice; mutation check; docs; evidence package; Draft PR; native checklist; owner art approval.
+
+## 16. Owner decisions
+
+| ID | Decision | Recommendation |
+|---|---|---|
+| G3-D1 | Asset sources: data-only text pixel maps in `art/src/` (outside the shipped `assets/`) + a deterministic builder; committed atlases with a decoded-RGBA rebuild check under LÖVE; palette at `art/palette.gpl` | Approve |
+| G3-D2 | HQ emblem as art only, shown on review sheets and as decor on an `X` block in the showcase arena (no HQ gameplay) | Approve |
+| G3-D3 | New showcase arena `g3_showcase` with enemy archetype skins on existing dummies; its own golden and smoke expectation; F6 cycles three arenas | Approve |
+| G3-D4 | HUD widgets for not-yet-existing systems only in a labelled preview mode, hidden in live play | Approve |
+| G3-D5 | Lighting: light canvas at 320 × 180 (alternative 160 × 90, cheaper, blockier), multiplied, with palette-ramp quantisation through a LUT | Approve 320 × 180 with LUT quantisation |
+| G3-D6 | Bloom on by default (capped), CRT off by default; reduced-flash clamps both | Approve |
+| G3-D7 | Performance budgets in §12.4 | Approve or adjust the numbers |
+| G3-D8 | Blender MCP experiment as bounded in §8.2 (go / skip) | Go, bounded; skip without blocking if Blender is not available |
+| G3-D9 | Track marks and screen shake stay out of G3 | Approve (defer) |
+| G3-D10 | Art iteration bound: 3 rounds, one fix pass each, then an owner decision (§11.3) | Approve |
+| G3-D11 | Numeric thresholds in §11.1 and §9: bullet contrast ≥ 4.5 : 1, silhouette IoU ≤ 0.80, directional difference ≤ 4 px, reserved-hue saturation ≥ 0.45, HUD empty area ≤ 40 × 40 px | Approve, or adjust before R1 |
+| G3-D12 | The HUD module lives in `src/ui/hud.lua` (TECHNICAL_DESIGN §4), with the render dependency rules | Approve |
+
+## 17. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Hero sprites (tanks, HQ) fall short of commercial quality with Pipeline A | Early R1 on hero sprites; bounded Blender experiment; explicit owner fallback to Pipeline B after R3 |
+| Lighting/bloom blur the pixel art or reduce readability | Restrained defaults, LUT quantisation to palette ramps, bloom caps, shader-off reference always complete; owner rubric item 4 |
+| Shader portability (GL 2.1 / GLES / GL 4.1 over Metal) | Contract-limited GLSL, `validateShader` in both modes, compile fallback chain; native check on the Mac; other GPUs deferred to G9 (stated) |
+| Software-GL sandbox ≠ real GPU | Sandbox evidence labelled; native visual and performance checks by the owner |
+| Presentation accidentally changes gameplay | Read-only world in tests, hash identity with presentation attached, sim diff guard, unchanged goldens and smoke hashes |
+| Stale terrain pixels after destruction | Dirty-cell updates plus a cells-hash rebuild, cell-accurate render check |
+| Endless art iteration | Three bounded rounds with numbered change lists and an owner decision point |
+| Scope creep into G4/G5 (enemies, HQ, power-ups) | Skins on dummies only; HQ as decor; preview-only HUD widgets; out-of-scope table |
+| IP drift towards the reference look | ART_DIRECTION §5 checklist on every review sheet; no reference images in the repo or the pipeline |
+| AI-content disclosure | Provenance records the AI/Blender authorship of every asset; the Steam disclosure stays a G9 task |
