@@ -494,6 +494,34 @@ describe("review sheets and previews", function()
     assert.is_table(names["units-closeup"])
   end)
 
+  it("compare two builds side by side: every after variant, before and after blocks", function()
+    -- a "before" that differs from "after" in exactly one sprite pixel
+    local before = artbuild.build(read)
+    local lancer
+    for _, im in ipairs(before.atlases.units.images) do
+      if im.name == "lancer" and im.variant == "p1" and im.dir == "up" and im.frame == 0 then
+        lancer = im
+      end
+    end
+    lancer.grid = { w = 24, h = 24, px = {} }
+    for i = 1, 24 * 24 do
+      lancer.grid.px[i] = 0
+    end
+    lancer.grid.px[13 * 24 + 13] = out.palette.index.white
+    local g = artsheet.compare(before, out, "units")
+    local c = artsheet.compare(before, out, "units", { closeup = true })
+    assert.is_true(g.w > 0 and g.h > 0 and c.w > 0 and c.h > 0)
+    -- the altered before pixel is shown: first row, before block, first cell
+    -- (pixel (12, 13); label 64 + 2 margin + 2 sprite offset, top 26 + 2)
+    assert.are.equal(out.palette.index.white, g.px[(28 + 13) * g.w + (68 + 12) + 1])
+    -- refuses builds with different palettes
+    local other = artbuild.build(read)
+    other.palette = spritec.parse_gpl("1 2 3\tvoid\n")
+    assert.has_error(function()
+      artsheet.compare(other, out, "units")
+    end)
+  end)
+
   it("produce one animation per animated variant with a shared palette row", function()
     local anims = artsheet.animations(out)
     assert.are.equal(9, #anims) -- lancer p1/p2, sentinel, wasp, hammer, bastion s4..s1

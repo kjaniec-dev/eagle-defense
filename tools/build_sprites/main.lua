@@ -8,6 +8,10 @@
 --   love tools/build_sprites --sheet <dir>   review sheets (1x, 3x, 6x)
 --   love tools/build_sprites --preview <dir> animation previews (APNG + strips)
 --   love tools/build_sprites --ab <dir>      G3 R1 Blender A/B: blind sheet + metrics
+--   love tools/build_sprites --compare <before-root> <dir>
+--                                            before/after sheets; <before-root>
+--                                            holds an older art/ tree, e.g.
+--                                            `git archive 594b58a art | tar -x -C build/before`
 --
 -- The build logic is pure Lua (tools/lib/artbuild.lua, spritec.lua,
 -- artrules.lua, artsheet.lua); this file only does PNG encoding/decoding
@@ -215,6 +219,45 @@ local function cmd_preview(dir)
   return 0
 end
 
+-- Before/after comparison sheets (G3 R1 fix pass).
+local function cmd_compare(before_root, dir)
+  local artsheet = require("tools.lib.artsheet")
+  local after = artbuild.build(read)
+  local before = artbuild.build(function(path)
+    local f = io.open(before_root .. "/" .. path, "rb")
+    if not f then
+      return nil
+    end
+    local s = f:read("*a")
+    f:close()
+    return s
+  end)
+  for _, aname in ipairs(after.order) do
+    local sheets = {
+      {
+        name = aname .. "-before-after",
+        grid = artsheet.compare(before, after, aname),
+        zooms = { 1, 3 },
+      },
+      {
+        name = aname .. "-before-after-closeup",
+        grid = artsheet.compare(before, after, aname, { closeup = true }),
+        zooms = { 8 },
+      },
+    }
+    for _, s in ipairs(sheets) do
+      for _, zoom in ipairs(s.zooms) do
+        local path = ("%s/%s-%dx.png"):format(dir, s.name, zoom)
+        local f = assert(io.open(path, "wb"))
+        f:write(png_bytes(to_imagedata(s.grid, after.palette, zoom)))
+        f:close()
+        print("compare: " .. path)
+      end
+    end
+  end
+  return 0
+end
+
 -- G3 R1 Blender MCP A/B (G3_PLAN §8.2): blind sheet + objective metrics.
 local function cmd_ab(dir)
   local blender_ab = require("tools.lib.blender_ab")
@@ -287,6 +330,11 @@ function love.run()
       status = cmd_sheet(assert(args[2], "usage: --sheet <dir>"))
     elseif args[1] == "--ab" then
       status = cmd_ab(assert(args[2], "usage: --ab <dir>"))
+    elseif args[1] == "--compare" then
+      status = cmd_compare(
+        assert(args[2], "usage: --compare <before-root> <dir>"),
+        assert(args[3], "usage: --compare <before-root> <dir>")
+      )
     elseif args[1] == "--preview" then
       status = cmd_preview(assert(args[2], "usage: --preview <dir>"))
     elseif args[1] == nil then

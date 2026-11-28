@@ -170,6 +170,81 @@ function M.sheets(out)
   return list
 end
 
+-- Before/after comparison (G3 R1 fix pass): `before` and `after` are two
+-- builds (the same palette). One row per sprite variant (in the order of
+-- `after`): label, BEFORE (every direction at frame 0, then the up track
+-- frames) and AFTER, each on a dark (asphalt) and a bright (ice) band.
+-- With `opts.closeup`, only frame 0 facing up and right (for 8x review).
+function M.compare(before, after, aname, opts)
+  opts = opts or {}
+  local pal = after.palette
+  assert(before.palette.count == pal.count, "before/after palettes differ")
+  for i = 1, pal.count do
+    local a, b = pal.colors[i], before.palette.colors[i]
+    assert(a.r == b.r and a.g == b.g and a.b == b.b, "before/after palettes differ")
+  end
+  local function pick(atlas)
+    local by = {}
+    for _, g in ipairs(images_by(atlas)) do
+      local l = {}
+      for _, im in ipairs(g.list) do
+        local up_track = im.dir == "up" and im.frame > 0
+        if opts.closeup then
+          if im.frame == 0 and (im.dir == "up" or im.dir == "right") then
+            l[#l + 1] = im
+          end
+        elseif im.frame == 0 or up_track then
+          l[#l + 1] = im
+        end
+      end
+      by[g.name .. "/" .. g.variant] = l
+    end
+    return by
+  end
+  local b, a = pick(before.atlases[aname]), pick(after.atlases[aname])
+  local rows = {}
+  for _, g in ipairs(images_by(after.atlases[aname])) do
+    local k = g.name .. "/" .. g.variant
+    rows[#rows + 1] = { name = g.name, variant = g.variant, before = b[k] or {}, after = a[k] }
+  end
+  local maxn = 0
+  for _, r in ipairs(rows) do
+    maxn = math.max(maxn, #r.before, #r.after)
+  end
+  local label_w = opts.closeup and 0 or 64
+  local per = maxn * CELL
+  local bands = opts.closeup and 1 or 2
+  local row_h = bands * CELL + (opts.closeup and 2 or 4)
+  local top = opts.closeup and 1 or 26
+  local w = label_w + 2 * per + 12
+  local h = top + #rows * row_h + 2
+  local grid = spritec.new_grid(w, h, spritec.idx(pal, "void"))
+  if not opts.closeup then
+    text(grid, pal, "G3 R1 FIX PASS: BEFORE (594B58A), AFTER  (1 PX = 1 GAME PX)", 4, 4, "steel4")
+    text(grid, pal, "BEFORE", label_w, 16, "metal5")
+    text(grid, pal, "AFTER", label_w + per + 8, 16, "gold4")
+  end
+  local bgs = { spritec.idx(pal, "asph2"), spritec.idx(pal, "ice3") }
+  for ri, r in ipairs(rows) do
+    local y0 = top + (ri - 1) * row_h
+    if not opts.closeup then
+      text(grid, pal, r.name, 4, y0 + 8, "steel5")
+      text(grid, pal, r.variant, 4, y0 + 16, "metal5")
+    end
+    for side, list in ipairs({ r.before, r.after }) do
+      local x0 = label_w + (side - 1) * (per + 8) + 2
+      for bi = 1, bands do
+        local y = y0 + (bi - 1) * CELL
+        fill(grid, x0, y, per, CELL, bgs[bi])
+        for i, im in ipairs(list) do
+          spritec.blit(grid, im.grid, x0 + (i - 1) * CELL + 2, y + 2)
+        end
+      end
+    end
+  end
+  return grid
+end
+
 -- Animation previews: each tank variant drives in a loop over a strip of
 -- ground, so the track cycle reads as motion. Frame k of the preview shows
 -- track frame k % frames, 1 px of travel per preview frame for the

@@ -88,8 +88,11 @@ for arena in $ARENAS; do
     echo "$verify_out" >&2
     fail "verification failed for $arena"
   }
-  review="$(printf '%s\n' "$verify_out" | grep '^REVIEW OK ')" || fail "no REVIEW OK line for $arena"
-  smoke_line="$(grep -E '^SMOKE OK ' "$src.log")"
+  review="$(printf '%s\n' "$verify_out" | grep '^REVIEW OK ' | sed "s#$ROOT#<repo>#g")" \
+    || fail "no REVIEW OK line for $arena"
+  # the SMOKE line names this machine's absolute output path; the metadata
+  # is meant to be committed, so the checkout root is written as <repo>
+  smoke_line="$(grep -E '^SMOKE OK ' "$src.log" | sed "s#$ROOT#<repo>#g")"
   renderer="$(printf '%s\n' "$smoke_line" | sed -E 's/.* renderer=(.*) os=[^ ]+$/\1/')"
   scale="$(printf '%s\n' "$review" | sed -E 's/.* scale=([0-9]+) .*/\1/')"
   offset="$(printf '%s\n' "$review" | sed -E 's/.* offset=([0-9]+,[0-9]+) .*/\1/')"
