@@ -88,7 +88,11 @@ end|busted tests/render/fx_spec.lua'
   'preview-widgets-in-live-play|src/ui/hud.lua|    if st.hud_preview then
       draw_preview|    if true then
       draw_preview|busted tests/ui/hud_spec.lua'
-  'post-blit-not-replace|src/render/post.lua|  lg.setBlendMode("replace", "premultiplied")|  lg.setBlendMode("alpha", "premultiplied")|busted tests/app/presentation_purity_spec.lua'
+  'post-blit-not-replace|src/render/post.lua|    lg.setBlendMode("replace", "premultiplied")
+    lg.setColor(1, 1, 1, 1)
+    local sh = post.shaders.composite|    lg.setBlendMode("alpha", "premultiplied")
+    lg.setColor(1, 1, 1, 1)
+    local sh = post.shaders.composite|busted tests/app/presentation_purity_spec.lua tests/render/post_spec.lua'
   'wall-clock-animation|src/render/terrain_plan.lua|  local wf = math.floor(tick / M.WATER_TICKS) % 8 + 1|  local wf = math.floor(os.clock() / M.WATER_TICKS) % 8 + 1|luajit tools/check_render_purity.lua'
   'frozen-hero-sprite-edited|art/src/units/target.lua|  name = "target",|  name = "target",
   outline = "ink",|love tools/build_sprites --check'
