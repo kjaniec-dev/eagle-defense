@@ -14,7 +14,12 @@ return {
   },
   uniforms = {
     u_src_size = { type = "vec2", default = { 640, 360 } },
-    u_scale = { type = "float", default = 3, range = { 1, 16 }, note = "physical px per internal px" },
+    u_scale = {
+      type = "float",
+      default = 3,
+      range = { 1, 16 },
+      note = "physical px per internal px",
+    },
     u_scanline = { type = "float", default = 0.22, range = { 0, 0.6 } },
     u_mask = { type = "float", default = 0.10, range = { 0, 0.4 } },
     u_curvature = { type = "float", default = 0.02, range = { 0, 0.08 } },

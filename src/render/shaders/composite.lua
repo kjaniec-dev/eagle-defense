@@ -35,6 +35,10 @@ return {
   -- index = argmin over i of |world.rgb - LUT[i, NEUTRAL_ROW].rgb|^2
   -- out   = vec4(LUT[index, level].rgb, 1.0)
   identity = "R_light = 128/255 everywhere and R_shade = 0 => out == world, byte for byte",
-  toggle = { cli = "--lights=on|off", key = "1", off = "world reaches screen.canvas by the plain blit" },
+  toggle = {
+    cli = "--lights=on|off",
+    key = "1",
+    off = "world reaches screen.canvas by the plain blit",
+  },
   cost = { fetches_per_pixel = 51, note = "48 LUT fetches (index search) + light + shade + result" },
 }
