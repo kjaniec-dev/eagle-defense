@@ -1,4 +1,4 @@
--- Presentation purity (G3 plan §7.5, §13.4; clarification C8). All eight
+-- Presentation purity (G3 plan §7.5, §13.4; clarification C8). All nine
 -- golden replays run through the arena app state's tick path, with the
 -- full G3 R2 presentation update (counters, effects and particles, decals,
 -- track animation, the terrain view's dirty tracking) and a full
@@ -88,14 +88,14 @@ local function is_int(v)
   return type(v) == "number" and v == math.floor(v)
 end
 
-describe("presentation purity (eight goldens, full presentation attached)", function()
+describe("presentation purity (nine goldens, full presentation attached)", function()
   local names = {}
   for _, path in ipairs(fs.list_files(DIR, "%.lua$")) do
     names[#names + 1] = path:match("([^/]+)%.lua$")
   end
 
-  it("covers all eight golden replays", function()
-    assert.are.equal(8, #names)
+  it("covers all nine golden replays (the eight protected ones and the G3 showcase)", function()
+    assert.are.equal(9, #names)
   end)
 
   local stub, restore
@@ -169,10 +169,19 @@ describe("presentation purity (eight goldens, full presentation attached)", func
               portraits = portraits + 1
             end
           end
+          -- decor (the showcase HQ emblem) adds one units draw per entry
           assert(
-            #sd == #view.tanks - flashing + portraits,
+            #sd == #view.tanks - flashing + portraits + #st.pres.decor,
             ("%s tick %d: %d units sprite draws"):format(name, w.tick, #sd)
           )
+          -- each flashing skinned dummy draws its derived flash (full mode)
+          local skin_flashes = 0
+          for _, t in ipairs(view.tanks) do
+            if st.pres.skins[t.id] and fx.flashing(st.pres.fx, t.id) then
+              skin_flashes = skin_flashes + 1
+            end
+          end
+          assert.are.equal(skin_flashes, #stub.sprite_draws(nil, "skin_flash"))
           local world_canvas = arena_view.world_canvas()
           local all = {}
           for _, d in ipairs(stub.sprite_draws()) do

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Real-app render check (G3_PLAN §6, §13.3; clarifications C2, C4). Runs
 # `love . --render-check=<golden>` for the terrain, brick-demolition,
-# terrain-stress and G1 shooting-gallery goldens: at every checkpoint the
+# terrain-stress, G1 shooting-gallery and G3 showcase goldens (the showcase:
+# skinned dummies, their derived hit flashes and the HQ decor stay
+# palette-pure and leave the cache placement intact): at every checkpoint the
 # classification frame must equal w.cells cell for cell, the world canvas
 # must be palette-pure, the terrain cache must sit unscaled at (164, 24),
 # and the sim hash must equal the golden; then F6 through every arena with
@@ -75,7 +77,7 @@ run() {
 }
 
 R=tests/fixtures/replays
-for g in terrain_tour brick_demolition terrain_stress shooting_gallery; do
+for g in terrain_tour brick_demolition terrain_stress shooting_gallery g3_showcase; do
   run "$g" OK "--render-check=$R/$g.lua" >/dev/null
 done
 line="$(run fault-drop OK "--render-check=$R/brick_demolition.lua" --fault=drop-terrain-event | tail -1)"
@@ -84,4 +86,4 @@ case "$line" in
 esac
 run fault-drop-no-recovery FAIL "--render-check=$R/brick_demolition.lua" \
   --fault=drop-terrain-event,no-terrain-recovery >/dev/null
-echo "render-check: OK (4 goldens + F6 arena switching; missed-event recovery proven; stale cache detected)"
+echo "render-check: OK (5 goldens + F6 through 3 arenas; missed-event recovery proven; stale cache detected)"
