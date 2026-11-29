@@ -233,9 +233,12 @@ function M.new(ctx)
     end
   end
 
-  function state:draw()
-    require("src.render.arena_view").draw({
-      world = self.world,
+  -- The draw input of one frame. `world` (optional) replaces the world for
+  -- this frame only: the shader check draws read-only copies (an entity
+  -- removed or moved) to prove concealment; the real world is untouched.
+  function state:view_model(world)
+    return {
+      world = world or self.world,
       pres = self.pres,
       counts = self.counts,
       flash = self.flash,
@@ -246,7 +249,12 @@ function M.new(ctx)
       modified = self.edit:modified(),
       save_status = self.save_status,
       title = M.TITLES[self.arena_name],
-    })
+      probe = self.probe,
+    }
+  end
+
+  function state:draw()
+    require("src.render.arena_view").draw(self:view_model())
   end
 
   -- Smoke report fields: player positions (u), the state hash and the arena.

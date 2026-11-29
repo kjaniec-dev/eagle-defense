@@ -12,6 +12,7 @@
 --                      script (evidence only, never gameplay): explosion
 --   --render-check=PATH  replay a golden in the real app and check the
 --                      terrain cells, palette and placement (G3 C4)
+--   --shader-check=SUITE  real-app shader checks (R3): all | fallback
 --   --fault=NAME[,NAME]  debug-only faults for mutation proofs (G3 C4):
 --                      drop-terrain-event, no-terrain-recovery,
 --                      bad-shader:<pass> (an invalid GLSL source for one
@@ -88,6 +89,11 @@ function M.parse(argv)
       opts.arena = M.SCRIPTS[value].arena
     elseif key == "render-check" then
       opts.render_check = value
+    elseif key == "shader-check" then
+      if value ~= "all" and value ~= "fallback" then
+        error("--shader-check expects all or fallback, got " .. value, 0)
+      end
+      opts.shader_check = value
     elseif key == "flash" then
       if value ~= "full" and value ~= "reduced" and value ~= "off" then
         error("--flash expects full, reduced or off, got " .. value, 0)

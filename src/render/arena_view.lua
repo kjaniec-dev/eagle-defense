@@ -195,6 +195,11 @@ end
 -- band still shows what lies under it (the fair edge hint).
 local function draw_bullet(d, img, i, b, shimmer)
   local lg = d.lg
+  -- shader check only (src/app/shader_check.lua): leave one projectile's
+  -- sprite out while keeping its light, to measure what the frame shows
+  if d.probe and d.probe.hide_bullet == b.id then
+    return
+  end
   local v = bullet_variant(d.w.bullets[i], d.w.tuning)
   local sname, sframe, sx, sy, tname, tframe, tx, ty = M.bullet_geometry(b)
   local cx, cy, cw, ch = hidden_clip(d, b.x - d.fx0, b.y - d.fy0, b.size, b.size)
@@ -230,6 +235,9 @@ end
 -- effects. Where its sprite and trail touch a forest cell, it is drawn per
 -- non-forest cell under a scissor, so it never covers a canopy pixel.
 function M.PAINTERS.bullets_over(d)
+  if d.probe and d.probe.no_bullets_over then
+    return -- shader check only: the non-vacuity run of the occlusion test
+  end
   local lg, img = d.lg, atlas.image(FX)
   local shimmer = d.w.tick % 2
   local cells, C, N = d.w.cells, conceal.CELL, conceal.N
@@ -246,7 +254,11 @@ function M.PAINTERS.bullets_over(d)
         for r = math.floor(fy_ / C), math.floor((fy_ + h - 1) / C) do
           for c = math.floor(fx_ / C), math.floor((fx_ + w - 1) / C) do
             local inside = c >= 0 and r >= 0 and c < N and r < N
-            if not inside or conceal.classify(cells, c * C, r * C, C, C) == "visible" then
+            local probed = d.probe and d.probe.hide_bullet == b.id
+            if
+              not probed
+              and (not inside or conceal.classify(cells, c * C, r * C, C, C) == "visible")
+            then
               lg.setScissor(d.fx0 + c * C, d.fy0 + r * C, C, C)
               lg.draw(img, fxquad(tname, v, tframe + shimmer), tx, ty)
               lg.draw(img, fxquad(sname, v, sframe), sx, sy)
@@ -416,6 +428,7 @@ function M.context(st)
   local w = st.world
   return {
     settings = st.post or M.DEFAULT_SETTINGS,
+    probe = st.probe,
     lg = lg,
     st = st,
     w = w,

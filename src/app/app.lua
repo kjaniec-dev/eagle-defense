@@ -22,12 +22,14 @@ function App.load(argv)
     App.rc = render_check.new(App.opts.render_check)
     App.opts.arena = App.rc.replay.arena
   end
-  if App.opts.smoke or App.rc then
+  if App.opts.smoke or App.rc or App.opts.shader_check then
     io.stdout:setvbuf("no")
     -- In smoke runs an error must fail the process instead of showing the
     -- interactive error screen.
     love.errorhandler = function(msg)
-      print((App.rc and "RENDER-CHECK FAIL " or "SMOKE FAIL ") .. debug.traceback(tostring(msg), 2))
+      local tag = App.rc and "RENDER-CHECK FAIL "
+        or (App.opts.shader_check and "SHADER-CHECK FAIL " or "SMOKE FAIL ")
+      print(tag .. debug.traceback(tostring(msg), 2))
       return function()
         return 1
       end
@@ -306,6 +308,16 @@ function App.draw()
 
   if App.rc and not App.rc.done and App.machine.current_name == "arena" then
     App.render_check_step()
+  end
+
+  if App.opts.shader_check and not App.sc_done and App.machine.current_name == "arena" then
+    App.sc_done = true
+    local ok = require("src.app.shader_check").run(
+      App.opts.shader_check,
+      App.screen.canvas,
+      App.opts.shader_faults
+    )
+    App.exit_code = ok and 0 or 1
   end
 
   if App.opts.smoke and not App.smoke_done and App.loop.tick >= App.opts.smoke then
