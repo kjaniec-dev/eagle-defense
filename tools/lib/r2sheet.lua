@@ -260,9 +260,10 @@ function M.animations(out)
   local anims = {}
   local cells, orig = M.demo_field()
 
-  -- water and shores: one 72-tick loop, every 3rd tick
+  -- water and shores: the full 144-tick loop (crests 72, foam 48), every
+  -- 3rd tick
   local frames = {}
-  for t = 0, 69, 3 do
+  for t = 0, 141, 3 do
     local f = terrainsheet.field(out, cells, orig, t)
     frames[#frames + 1] = palette_row(crop(f, 210, 18, 90, 72), pal)
   end

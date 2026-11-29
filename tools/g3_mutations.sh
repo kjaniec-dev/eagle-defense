@@ -78,6 +78,9 @@ end|busted tests/render/fx_spec.lua'
   'hud-secondary-label-low-contrast|src/ui/hud.lua|M.LABEL = "metal5"|M.LABEL = "metal4"|busted tests/ui/hud_spec.lua'
   'hud-label-brighter-than-values|src/ui/hud.lua|    label = "gold3", -- secondary labels in the faction tint (R2-05)|    label = "gold4", -- secondary labels in the faction tint (R2-05)|busted tests/ui/hud_spec.lua'
   'g1-environment-as-brick|src/ui/hud.lua|  { label = "BLOCK YARD", terrain = { "block" } },|  { label = "CLASSIC BRICK", terrain = { "block" } },|busted tests/ui/hud_spec.lua'
+  'water-tile-repeat|src/render/terrain_plan.lua|        op(list, "water", "classic", 1, x, y, 6, 6, x, y)|        op(list, "water", "classic", 1, x % 96, y % 96, 6, 6, x, y)|busted tests/tools/terrain_art_spec.lua'
+  'foam-lockstep|src/render/terrain_plan.lua|  local off = c + r + M.hash(c, r, 15, 3)|  local off = 0|busted tests/tools/terrain_art_spec.lua'
+  'steel-busy-rivets|tools/lib/artgen/terrain.lua|  { { 2, 2 }, { 8, 8 } }, -- tread: one diagonal|  { { 2, 2 }, { 8, 2 }, { 2, 8 }, { 8, 8 } }, -- tread: one diagonal|busted tests/tools/terrain_art_spec.lua'
   'sub-pixel-projectile|src/render/arena_view.lua|    return "bullet_v", 1, bx - 1, by - 2|    return "bullet_v", 1, bx - 0.5, by - 2|busted tests/app/presentation_purity_spec.lua'
   'off-palette-hud-colour|src/ui/hud.lua|local function rect(lg, color, x, y, w, h)
   palette.set(lg, color)|local function rect(lg, color, x, y, w, h)
