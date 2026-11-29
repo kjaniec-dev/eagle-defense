@@ -12,13 +12,63 @@
 --   terrain_at_load  terrain type name -> cell count of the arena as loaded
 --            (the HUD derives the environment label from it, R2-06; taken
 --            once, so destruction never changes the label)
+--   skins    tank id -> { sprite, variant } for skinned target dummies
+--            (config/presentation.lua SKINS; G3 showcase)
+--   decor    decor sprites in canvas pixels, { sprite, variant, x, y, w, h }
+--            (config/presentation.lua DECOR; the showcase's HQ emblem, from
+--            which a lighting pass can place the HQ beacon)
 
 local fx = require("src.render.fx")
 local anim = require("src.render.anim")
 local terrain_view = require("src.render.terrain_view")
 local terrain = require("src.sim.terrain")
+local cfg = require("config.presentation")
 
 local M = {}
+
+-- Skins of an arena's dummies: tank id -> { sprite, variant }. Dummy i is
+-- the i-th non-player tank (the level's `dummies` order). A skin configured
+-- for anything but a target dummy is a configuration error: players are
+-- never skinned, and the turret keeps the neutral emplacement.
+function M.skins_for(world, skins)
+  skins = skins or cfg.SKINS
+  local by_index = skins[world.arena_name] or {}
+  local out, n = {}, 0
+  for _, t in ipairs(world.tanks) do
+    if t.kind ~= "player" then
+      n = n + 1
+      local s = by_index[n]
+      if s then
+        assert(
+          t.kind == "target",
+          ("presentation: skin for dummy %d of %s, a %s"):format(n, world.arena_name, t.kind)
+        )
+        out[t.id] = { sprite = s.sprite, variant = s.variant }
+      end
+    end
+  end
+  assert(n >= #by_index, "presentation: more skins than dummies in " .. world.arena_name)
+  return out
+end
+
+-- Decor of an arena in canvas pixels (1 tile = cfg.TILE_PX, from the
+-- configured half-tile position).
+function M.decor_for(arena_name, decor)
+  decor = decor or cfg.DECOR
+  local out = {}
+  local half = cfg.TILE_PX / 2
+  for i, d in ipairs(decor[arena_name] or {}) do
+    out[i] = {
+      sprite = d.sprite,
+      variant = d.variant,
+      x = cfg.FIELD_X + d.col * half,
+      y = cfg.FIELD_Y + d.row * half,
+      w = cfg.TILE_PX,
+      h = cfg.TILE_PX,
+    }
+  end
+  return out
+end
 
 -- Terrain type name -> number of cells of that type (read only).
 function M.terrain_census(cells)
@@ -42,6 +92,8 @@ function M.new(world, opts)
     terrain_at_load = M.terrain_census(world.cells),
     owner = {}, -- bullet id -> firing tank id, for the tick's attribution
     tick = world.tick,
+    skins = M.skins_for(world),
+    decor = M.decor_for(world.arena_name),
   }
   for _, t in ipairs(world.tanks) do
     p.stats[t.id] = { shots = 0, hits = 0, cells = 0 }

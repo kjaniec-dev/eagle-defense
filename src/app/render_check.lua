@@ -133,6 +133,10 @@ local function free_cells(st)
       mark_box(d.x, d.y, d.sprite == "scorch" and 24 or 6, d.sprite == "scorch" and 24 or 6)
     end
   end
+  for _, dc in ipairs(p.decor or {}) do
+    -- decor (the showcase HQ emblem) covers its box in canvas pixels
+    mark_box(dc.x - pres.FIELD_X, dc.y - pres.FIELD_Y, dc.w, dc.h)
+  end
   local list = {}
   for i = 1, N * N do
     local code = w.cells[i]

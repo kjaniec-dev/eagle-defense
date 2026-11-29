@@ -92,6 +92,12 @@ function M.new()
   local lg = {}
   function lg.newImage(path, settings, ...)
     assert(select("#", ...) == 0, "gfx_stub: unexpected newImage arguments")
+    if type(path) == "table" and path.type == "ImageData" then
+      -- an image made at run time (src/render/skin_flash.lua)
+      local img = texture("Image", path.w, path.h, { data = path, settings = settings })
+      rec.images[#rec.images + 1] = img
+      return img
+    end
     local bytes = assert(fs.read(path), "gfx_stub: cannot read " .. tostring(path))
     local w, h = png_dims(bytes)
     local img = texture("Image", w, h, { path = path, settings = settings })
@@ -327,6 +333,10 @@ function M.new()
     return by_rect
   end
   function rec.sprite_of(quad, image)
+    if image and image.data then
+      -- a derived skin hit flash: { atlas = "skin_flash", name, variant, frame }
+      return require("src.render.skin_flash").describe(image, quad)
+    end
     return lookup(image and image.path)[quad.x .. "," .. quad.y]
   end
 

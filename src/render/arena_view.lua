@@ -38,6 +38,7 @@ local conceal = require("src.render.conceal")
 local lights = require("src.render.lights")
 local lighting = require("config.lighting")
 local terrain_codes = require("src.sim.terrain")
+local skin_flash = require("src.render.skin_flash")
 
 local M = {}
 
@@ -49,12 +50,17 @@ local FX = atlas.FX
 
 -- Sprite, variant and direction per tank (R1 sprites): players are the
 -- Lancer in their slot's colours, the turret dummy the emplacement, the
--- target dummy the target.
-local function tank_sprite(t)
+-- target dummy the target, or its skin (`skins`: tank id -> { sprite,
+-- variant }, presentation state; G3 showcase) facing the dummy's facing.
+local function tank_sprite(t, skins)
   if t.kind == "player" then
     return "lancer", t.slot == 1 and "p1" or "p2", t.facing
   elseif t.kind == "turret" then
     return "emplacement", "neutral", t.facing
+  end
+  local skin = skins and skins[t.id]
+  if skin then
+    return skin.sprite, skin.variant, t.facing
   end
   return "target", "neutral", "up"
 end
@@ -128,7 +134,7 @@ function M.PAINTERS.shadows(d)
   end
   local lg, img = d.lg, atlas.image(FX)
   for _, t in ipairs(d.view.tanks) do
-    local name, _, dir = tank_sprite(t)
+    local name, _, dir = tank_sprite(t, d.p.skins)
     local x, y = t.x + 2, t.y + 2
     local cx, cy, cw, ch = hidden_clip(d, t.x - d.fx0, t.y - d.fy0, t.size, t.size)
     if cx then
@@ -141,17 +147,32 @@ function M.PAINTERS.shadows(d)
   end
 end
 
+-- Decor sprites (presentation state, canvas pixels): the showcase's HQ
+-- emblem over its X test block. Drawn first in the tanks layer; no tank can
+-- overlap the block it covers.
+local function draw_decor(d, units)
+  for _, dc in ipairs(d.p.decor or {}) do
+    d.lg.draw(units, atlas.quad(dc.sprite, dc.variant, "up", 1), dc.x, dc.y)
+  end
+end
+
 function M.PAINTERS.tanks(d)
   local lg = d.lg
   local units = atlas.image()
   local fimg = atlas.image(FX)
+  draw_decor(d, units)
+  local skins = d.p.skins
   for _, t in ipairs(d.view.tanks) do
-    local name, variant, dir = tank_sprite(t)
+    local name, variant, dir = tank_sprite(t, skins)
     local s = atlas.sprite(name)
     local x = t.x + math.floor((t.size - s.w) / 2)
     local y = t.y + math.floor((t.size - s.h) / 2)
     local hf = t.kind ~= "player" and fx.hitflash_frame(d.p.fx, t.id)
-    if hf then
+    if hf and skins and skins[t.id] then
+      -- the frozen fx atlas has no flash for skins: derived at run time
+      local img, q = skin_flash.quad(name, variant, dir, hf)
+      lg.draw(img, q, x, y)
+    elseif hf then
       lg.draw(fimg, fxquad("hitflash_" .. name, dir, hf), x, y)
     else
       local frame = anim.track_frame(d.p.anim, t.id, s.frames)
@@ -325,7 +346,7 @@ local function draw_shade(d)
   local meta = atlas.get(FX).meta
   for _, t in ipairs(d.view.tanks) do
     if conceal.classify(d.w.cells, t.x - d.fx0, t.y - d.fy0, t.size, t.size) ~= "hidden" then
-      local name, _, dir = tank_sprite(t)
+      local name, _, dir = tank_sprite(t, d.p.skins)
       local mask = post_mod.shadow_mask(post, lg, fxdata, meta, "shadow_" .. name, dir)
       lg.draw(mask, t.x + 2, t.y + 2)
     end
@@ -507,6 +528,7 @@ function M.reset()
   world_canvas, post, last_terrain = nil, nil, nil
   forest_for, forest_mesh, fx_imagedata = nil, nil, nil
   atlas.reset()
+  skin_flash.reset()
   palette.reset()
   hud.reset()
 end
