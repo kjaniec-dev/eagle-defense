@@ -22,6 +22,7 @@ package.path = ROOT .. "/?.lua;" .. ROOT .. "/?/init.lua;" .. package.path
 
 local artbuild = require("tools.lib.artbuild")
 local artrules = require("tools.lib.artrules")
+local lightlut = require("tools.lib.lightlut")
 local serialize = require("src.core.serialize")
 
 local function read(path)
@@ -139,6 +140,10 @@ local function cmd_build()
       )
     )
   end
+  -- the palette-ramp light LUT (R3, C2): 48 x 8, every texel a palette colour
+  local lut = to_imagedata(lightlut.build(read(lightlut.PATH), out.palette), out.palette)
+  write(lightlut.OUT, png_bytes(lut))
+  print(("build_sprites: light_lut 48x8, rgba sha256 %s"):format(rgba_hash(lut)))
   return 0
 end
 
@@ -188,6 +193,12 @@ local function cmd_check()
         print(("art-check: %s matches the frozen approved baseline"):format(name))
       end
     end
+  end
+  local lut_list, lut_hash =
+    compare_png(lightlut.OUT, lightlut.build(read(lightlut.PATH), out.palette), out.palette)
+  add(lut_list)
+  if lut_hash then
+    print(("art-check: light_lut decoded RGBA identical (sha256 %s)"):format(lut_hash))
   end
   local ptext = read("assets/sprites/palette.lua")
   local pdec = ptext and serialize.decode(ptext)

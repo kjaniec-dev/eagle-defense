@@ -62,6 +62,13 @@ return {
       tool = "love tools/build_sprites (deterministic; checked by make art-check)",
       placeholder = false,
     },
+    ["assets/sprites/light_lut.png"] = {
+      author = "AI agent (Claude, Anthropic); generated palette-ramp light LUT (G3 R3)",
+      license = "Proprietary game content (NOTICE.md)",
+      source = "art/src/light_ramps.lua, art/palette.gpl",
+      tool = "love tools/build_sprites (tools/lib/lightlut.lua; checked by make art-check)",
+      placeholder = false,
+    },
     ["assets/sprites/palette.lua"] = {
       author = "AI agent (Claude, Anthropic); generated runtime palette",
       license = "Proprietary game content (NOTICE.md)",

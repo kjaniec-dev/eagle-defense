@@ -12,6 +12,7 @@ Every file shipped under `assets/` is listed here and in `assets/manifest.lua`. 
 | `assets/sprites/fx.lua` | Generated quad metadata | `love tools/build_sprites` | Proprietary (`NOTICE.md`) | `art/src/atlases.lua` and the sources above | No |
 | `assets/sprites/ui.png` | AI agent (Claude, Anthropic): the original bitmap font faces (from the G1 spike) and HUD icons and badges (G3 R2); no external font | `love tools/build_sprites` | Proprietary (`NOTICE.md`) | `art/src/ui.lua`; `tools/lib/artgen/ui.lua`; `tools/lib/pixfont.lua`; `art/palette.gpl` | No |
 | `assets/sprites/ui.lua` | Generated quad metadata | `love tools/build_sprites` | Proprietary (`NOTICE.md`) | `art/src/atlases.lua` and the sources above | No |
+| `assets/sprites/light_lut.png` | Generated palette-ramp light LUT, 48 × 8 (G3 R3, C2): row 3 is the master palette, other rows move each colour along its lighting chain; every texel is a master-palette colour | `love tools/build_sprites` (`tools/lib/lightlut.lua`) | Proprietary (`NOTICE.md`) | `art/src/light_ramps.lua`; `art/palette.gpl` | No |
 | `assets/sprites/palette.lua` | Generated runtime copy of the master palette (names and RGB) | `love tools/build_sprites` | Proprietary (`NOTICE.md`) | `art/palette.gpl` | No |
 
 ## Sources (not shipped)
