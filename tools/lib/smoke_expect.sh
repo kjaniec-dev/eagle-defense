@@ -12,3 +12,7 @@ SMOKE_EXPECT_120="p1=1408,2688 p2=1664,2652 hash=581f15d4"
 # column, P2 shoots its brick wall point-blank. Updated for the owner brick
 # tuning (4 x 2, 2026-11-28; was hash=4b7aaef1 at 2 x 1).
 SMOKE_EXPECT_G2_120="p1=512,2688 p2=2304,3072 hash=ac2a42a0"
+# G3 showcase arena (--arena=g3_showcase): P1 fires up at the steel wall and
+# drives up its lane, P2 drives into the brick wall and shoots it
+# point-blank; the turret fires through the forest (G3 plan §8.4).
+SMOKE_EXPECT_G3_120="p1=1024,2652 p2=2176,2816 hash=615951bb"

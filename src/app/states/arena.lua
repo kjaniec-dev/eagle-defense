@@ -1,4 +1,4 @@
--- Arena state (G1 arena, G2 terrain arena): runs the simulation on fixed
+-- Arena state (G1 arena, G2 terrain arena, G3 showcase): runs the simulation on fixed
 -- ticks with live input, records the InputFrames, feeds presentation
 -- effects from sim events and hosts the F5 debug tuning editor.
 --
@@ -7,8 +7,8 @@
 --   F5  tuning editor ([ ] select, - = adjust, Backspace reset); every
 --       change restarts the arena with the modified copy and marks
 --       recordings debug_tuned
---   F6  switch arena (g2_terrain <-> g1_arena); keeps the F7 level and the
---       F5 copy, restarts
+--   F6  switch arena (g2_terrain -> g1_arena -> g3_showcase -> g2_terrain);
+--       keeps the F7 level and the F5 copy, restarts
 --   F7  players' upgrade level 0 -> 1 -> 2 -> 3 -> 0; restarts the current
 --       arena; recorded as player_level, never debug tuning
 --   F8  save the recording (arena, arena_id, player_level) to the save
@@ -37,7 +37,7 @@ local M = {}
 
 M.ARENAS = args.ARENAS
 M.DEFAULT_ARENA = args.DEFAULT_ARENA
-M.TITLES = { g1_arena = "G1 ARENA", g2_terrain = "G2 TERRAIN" }
+M.TITLES = { g1_arena = "G1 ARENA", g2_terrain = "G2 TERRAIN", g3_showcase = "G3 SHOWCASE" }
 M.SEED = 1
 -- Ticks the F8 save result stays on the HUD.
 M.SAVE_STATUS_TTL = 180

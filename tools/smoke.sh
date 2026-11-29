@@ -4,11 +4,13 @@
 # backbuffer, verifies pixel-perfect integer scaling in PHYSICAL pixels,
 # and checks the expected arena outcome (positions and sim hash).
 #
-# Both arenas run at every window size (G2 clarification C4), each with its
+# Every arena runs at every window size (G2 clarification C4), each with its
 # arena passed explicitly and its own script and expectation
 # (tools/lib/smoke_expect.sh):
 #   --arena=g1_arena    the G1 smoke, unchanged (hash 581f15d4)
 #   --arena=g2_terrain  the terrain smoke (ice slide, point-blank brick)
+#   --arena=g3_showcase the G3 showcase smoke (skinned dummies, HQ decor;
+#                       steel impact, point-blank brick, the turret's shot)
 #
 # Usage: tools/smoke.sh [TICKS] [OUT_PNG] [WINDOW_SIZES]
 #   WINDOW_SIZES: space-separated *logical* WxH list (window points).
@@ -16,10 +18,10 @@
 #               macOS  "800x600 1024x640 1280x720" (these must fit on the
 #                       display; HiDPI makes physical = logical x DPI scale)
 #     Can also be set via the SMOKE_SIZES environment variable.
-#   SMOKE_ARENAS (environment): default "g1_arena g2_terrain".
+#   SMOKE_ARENAS (environment): default "g1_arena g2_terrain g3_showcase".
 #   Outputs: OUT_PNG for the G1 arena at the first size, then
-#     <OUT>-<size>.png; the terrain arena uses <OUT>-g2_terrain.png and
-#     <OUT>-g2_terrain-<size>.png (each with -window.png and .log).
+#     <OUT>-<size>.png; every other arena uses <OUT>-<arena>.png and
+#     <OUT>-<arena>-<size>.png (each with -window.png and .log).
 #
 # Linux runs under Xvfb with software GL (sandbox evidence only).
 # macOS opens a real window and needs a logged-in GUI session. Its
@@ -43,7 +45,7 @@ else
   DEFAULT_SIZES="1280x720 1920x1080 1366x768 800x600"
 fi
 SIZES="${3:-${SMOKE_SIZES:-$DEFAULT_SIZES}}"
-ARENAS="${SMOKE_ARENAS:-g1_arena g2_terrain}"
+ARENAS="${SMOKE_ARENAS:-g1_arena g2_terrain g3_showcase}"
 TIMEOUT_SECS="${SMOKE_TIMEOUT:-60}"
 
 LOVE="${LOVE:-love}"
@@ -78,6 +80,7 @@ expect_for() {
   case "$1" in
     g1_arena) echo "$SMOKE_EXPECT_120" ;;
     g2_terrain) echo "$SMOKE_EXPECT_G2_120" ;;
+    g3_showcase) echo "$SMOKE_EXPECT_G3_120" ;;
     *) echo "smoke: unknown arena '$1'" >&2; return 1 ;;
   esac
 }

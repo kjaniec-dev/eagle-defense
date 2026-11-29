@@ -84,6 +84,46 @@ describe("app.states.arena", function()
     assert.are.equal(16, st.counts.destroyed)
   end)
 
+  it("ends the 120-tick showcase smoke script with its pinned outcome", function()
+    local st = new_state("g3_showcase")
+    local kinds = {}
+    local present = st.present
+    st.present = function(self, events)
+      for _, e in ipairs(events) do
+        local k = e.type
+        if e.type == "shot" then
+          k = "shot:" .. e.tank
+        elseif e.type == "bullet_hit_solid" or e.type == "terrain_destroyed" then
+          k = e.type .. ":" .. tostring(e.terrain)
+        end
+        kinds[k] = (kinds[k] or 0) + 1
+      end
+      return present(self, events)
+    end
+    local p1y0, p2x0 = st.world.tanks[1].y, st.world.tanks[2].x
+    for tick = 1, 120 do
+      st:tick(args.smoke_frame(tick, "g3_showcase"))
+    end
+    local info = st:smoke_info()
+    local line = ("p1=%s p2=%s hash=%s"):format(info.p1, info.p2, info.hash)
+    local pinned = fs.read("tools/lib/smoke_expect.sh"):match('SMOKE_EXPECT_G3_120="([^"]+)"')
+    assert.are.equal(pinned, line)
+    assert.are.equal("g3_showcase", info.arena)
+    -- what the script is for: both players move and fire, the turret fires
+    -- (tank 7, its first shot at tick 60); P1's shot meets the steel wall
+    -- (no break at level 0), P2's two point-blank shots open 16 brick cells
+    assert.is_true(st.world.tanks[1].y < p1y0, "P1 moved up")
+    assert.is_true(st.world.tanks[2].x > p2x0, "P2 moved right")
+    assert.are.same({ 1, 2, 1 }, { kinds["shot:1"], kinds["shot:2"], kinds["shot:7"] })
+    assert.are.equal(1, kinds["bullet_hit_solid:steel"])
+    assert.are.equal(2, kinds["terrain_destroyed:brick"])
+    assert.are.equal(4, st.counts.shots)
+    assert.are.equal(16, st.counts.destroyed)
+    -- the presentation knows the showcase skins and the HQ decor
+    assert.are.equal("sentinel", st.pres.skins[3].sprite)
+    assert.are.equal("hq", st.pres.decor[1].sprite)
+  end)
+
   it("opens the terrain arena by default", function()
     local ctx = { saved = {}, read_level = levels.read_arena, quit = function() end }
     local st = arena_state.new(ctx)
@@ -370,7 +410,29 @@ describe("app.states.arena F6 / F7 (clarification C2)", function()
     assert.are.equal(2, st.world.tanks[1].level)
     assert.is_true(st.edit:modified())
     st:keypressed("f6")
+    assert.are.same({ "g3_showcase", 2, 0 }, { st.arena_name, st.player_level, st.world.tick })
+    assert.are.equal(7, #st.world.tanks) -- P1, P2, four targets and the turret
+    assert.are.equal(2, st.world.tanks[1].level)
+    assert.is_true(st.edit:modified())
+    st:keypressed("f6")
     assert.are.equal("g2_terrain", st.arena_name)
+  end)
+
+  it("F6 cycles three arenas, g2_terrain -> g1_arena -> g3_showcase, default unchanged", function()
+    assert.are.same({ "g2_terrain", "g1_arena", "g3_showcase" }, arena_state.ARENAS)
+    assert.are.equal("g2_terrain", arena_state.DEFAULT_ARENA)
+    local ctx = { saved = {}, read_level = levels.read_arena, quit = function() end }
+    local st = arena_state.new(ctx)
+    st:enter()
+    local seen = { st.arena_name }
+    for _ = 1, 3 do
+      st:keypressed("f6")
+      seen[#seen + 1] = st.arena_name
+      assert.is_string(arena_state.TITLES[st.arena_name])
+      assert.are.equal(st.arena_name, st.world.arena_name)
+    end
+    assert.are.same({ "g2_terrain", "g1_arena", "g3_showcase", "g2_terrain" }, seen)
+    assert.are.equal("G3 SHOWCASE", arena_state.TITLES.g3_showcase)
   end)
 
   it("respawned players get the F7 level", function()

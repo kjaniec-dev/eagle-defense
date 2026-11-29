@@ -4,7 +4,8 @@
 --   --smoke-window-out=PATH  also write the full window (upscaled) PNG
 --   --window=WxH       initial window size in pixels
 --   --scale-mode=MODE  initial presentation mode: integer (default) or fit
---   --arena=NAME       initial arena: g2_terrain (default) or g1_arena
+--   --arena=NAME       initial arena: g2_terrain (default), g1_arena or
+--                      g3_showcase
 --   --flash=MODE       full (default), reduced or off (accessibility, C5, T1)
 --   --debug-hud=on|off show the debug strip (default on)
 --   --hud-preview      labelled HUD preview mode with fixture widgets (G3-D4)
@@ -28,8 +29,9 @@ local viewport = require("src.render.viewport")
 local M = {}
 
 -- Arenas the app can open (F6 cycles them in this order). The first is the
--- default (G2 plan §12).
-M.ARENAS = { "g2_terrain", "g1_arena" }
+-- default (G2 plan §12); the G3 showcase comes after the existing two, so
+-- the default is unchanged (G3-D3).
+M.ARENAS = { "g2_terrain", "g1_arena", "g3_showcase" }
 M.DEFAULT_ARENA = M.ARENAS[1]
 
 -- Debug-only fault injections (never on in play): each makes one
@@ -185,11 +187,47 @@ local function g2_frame(tick)
   }
 end
 
+-- G3 showcase arena: P1 fires up its lane at the steel wall (tick 1) and
+-- drives up after the shot (ticks 1-60); P2 drives up (ticks 1-30), then
+-- right into the brick wall (ticks 31-60, contact) and shoots it
+-- point-blank (ticks 65 and 95). The turret fires its first shot into the
+-- forest at tick 60.
+local G3_P1_PRESSES = { [1] = true }
+local G3_P2_PRESSES = { [65] = true, [95] = true }
+
+local function g3_frame(tick)
+  local d2
+  if tick <= 30 then
+    d2 = "up"
+  elseif tick <= 60 then
+    d2 = "right"
+  end
+  return {
+    {
+      dir = tick <= 60 and "up" or nil,
+      fire = held(G3_P1_PRESSES, tick),
+      fire_pressed = G3_P1_PRESSES[tick] == true,
+      pause_pressed = false,
+    },
+    {
+      dir = d2,
+      fire = held(G3_P2_PRESSES, tick),
+      fire_pressed = G3_P2_PRESSES[tick] == true,
+      pause_pressed = false,
+    },
+  }
+end
+
 -- The arena is required: each arena has its own script and expectation.
 function M.smoke_frame(tick, arena)
-  assert(arena == "g1_arena" or arena == "g2_terrain", "smoke_frame: arena required")
+  assert(
+    arena == "g1_arena" or arena == "g2_terrain" or arena == "g3_showcase",
+    "smoke_frame: arena required"
+  )
   if arena == "g2_terrain" then
     return g2_frame(tick)
+  elseif arena == "g3_showcase" then
+    return g3_frame(tick)
   end
   local first = tick <= 60
   return {
