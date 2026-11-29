@@ -119,6 +119,24 @@ describe("post stack (R3) on the graphics stub", function()
     assert(ok, err)
   end)
 
+  it("erases the shade mask under everything drawn above the shadows (blend subtract)", function()
+    local _, restore, lg, post, world, screen, forest = setup()
+    local ok, err = pcall(function()
+      local seen
+      frame(post, lg, world, screen, forest, {
+        erase = function()
+          seen = { lg.getCanvas(), lg.getBlendMode() }
+        end,
+      })
+      assert.are.same({ post.shade, "subtract" }, seen)
+      local sil = post_mod.silhouettes(post, lg)
+      assert.is_not_nil(sil.units)
+      assert.is_not_nil(sil.fx)
+    end)
+    restore()
+    assert(ok, err)
+  end)
+
   it(
     "uses the forest stencil only for masked lights, and zeroes the forest in the shade",
     function()

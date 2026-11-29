@@ -11,11 +11,14 @@
 # On Linux the suite runs twice: desktop GL and a real GLES context
 # (LOVE_GRAPHICS_USE_OPENGLES=1), both under Xvfb with Mesa llvmpipe:
 # SANDBOX evidence only. On macOS it runs once in the native GL context.
-# Usage: tools/shader_check.sh [LOG_DIR]
+# Usage: tools/shader_check.sh [LOG_DIR] [MODE]
+#   MODE full (default) | quick (GL, the quick suite: mutation runs) |
+#        fallback (GL, the composite fallback only: mutation runs)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="${1:-$ROOT/build/shader-check}"
+MODE="${2:-full}"
 OS="$(uname -s)"
 LOVE="${LOVE:-love}"
 if ! command -v "$LOVE" >/dev/null 2>&1 && [[ "$OS" == "Darwin" ]] \
@@ -69,6 +72,20 @@ run() {
   fi
 }
 
+case "$MODE" in
+  quick)
+    run quick 0 --shader-check=quick
+    echo "shader-check: OK (quick) -> $OUT"
+    exit 0
+    ;;
+  fallback)
+    run fallback-composite 0 --shader-check=fallback --fault=bad-shader:composite
+    echo "shader-check: OK (fallback) -> $OUT"
+    exit 0
+    ;;
+  full) ;;
+  *) echo "shader-check: unknown mode $MODE" >&2; exit 2 ;;
+esac
 run gl 0 --shader-check=all
 if [[ "$OS" == "Linux" ]]; then
   run gles 1 --shader-check=all

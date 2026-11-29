@@ -70,6 +70,17 @@ local function fxquad(name, variant, frame)
   return atlas.quad(name, variant, "up", frame, FX)
 end
 
+-- The atlas images a painter draws with: the real atlases, or, while the
+-- post stack erases the shade mask under everything drawn above the
+-- shadows (d.silhouette, R3), silhouette copies with the same layout
+-- (R = 1 where a texel is opaque).
+local function units_img(d)
+  return d.silhouette and d.silhouette.units or atlas.image()
+end
+local function fx_img(d)
+  return d.silhouette and d.silhouette.fx or atlas.image(FX)
+end
+
 -- Layer painters, called in layout.LAYERS order with the draw context
 -- { lg, st, w, p (presentation), view, fx0, fy0, fs }.
 M.PAINTERS = {}
@@ -158,8 +169,8 @@ end
 
 function M.PAINTERS.tanks(d)
   local lg = d.lg
-  local units = atlas.image()
-  local fimg = atlas.image(FX)
+  local units = units_img(d)
+  local fimg = fx_img(d)
   draw_decor(d, units)
   local skins = d.p.skins
   for _, t in ipairs(d.view.tanks) do
@@ -168,7 +179,11 @@ function M.PAINTERS.tanks(d)
     local x = t.x + math.floor((t.size - s.w) / 2)
     local y = t.y + math.floor((t.size - s.h) / 2)
     local hf = t.kind ~= "player" and fx.hitflash_frame(d.p.fx, t.id)
-    if hf and skins and skins[t.id] then
+    if hf and skins and skins[t.id] and d.silhouette then
+      -- a skin's derived flash has the skin's own silhouette
+      local frame = anim.track_frame(d.p.anim, t.id, s.frames)
+      lg.draw(units, atlas.quad(name, variant, dir, frame), x, y)
+    elseif hf and skins and skins[t.id] then
       -- the frozen fx atlas has no flash for skins: derived at run time
       local img, q = skin_flash.quad(name, variant, dir, hf)
       lg.draw(img, q, x, y)
@@ -235,7 +250,7 @@ local function draw_bullet(d, img, i, b, shimmer)
 end
 
 function M.PAINTERS.bullets(d)
-  local img = atlas.image(FX)
+  local img = fx_img(d)
   local shimmer = d.w.tick % 2
   for i, b in ipairs(d.view.bullets) do
     draw_bullet(d, img, i, b, shimmer)
@@ -259,7 +274,7 @@ function M.PAINTERS.bullets_over(d)
   if d.probe and d.probe.no_bullets_over then
     return -- shader check only: the non-vacuity run of the occlusion test
   end
-  local lg, img = d.lg, atlas.image(FX)
+  local lg, img = d.lg, fx_img(d)
   local shimmer = d.w.tick % 2
   local cells, C, N = d.w.cells, conceal.CELL, conceal.N
   for i, b in ipairs(d.view.bullets) do
@@ -296,7 +311,7 @@ end
 -- the explosion flash over it). Frames come from fx.draw_frame, so the
 -- current flash mode applies to effects already running (T1).
 local function draw_particles(d, layer)
-  local lg, img, st = d.lg, atlas.image(FX), d.p.fx
+  local lg, img, st = d.lg, fx_img(d), d.p.fx
   for pass = 1, fx.PASSES do
     for _, p in ipairs(st.pool) do
       if p.on and p.layer == layer and fx.draw_pass(p) == pass then
@@ -312,7 +327,7 @@ end
 
 -- Blocked-respawn markers of one layer (fx.lua classifies the spawn box).
 local function draw_markers(d, layer)
-  local lg, img = d.lg, atlas.image(FX)
+  local lg, img = d.lg, fx_img(d)
   local frame = fx.marker_frame(d.p.fx, d.w.tick)
   for _, t in ipairs(d.w.tanks) do
     if d.p.fx.blocked[t.id] == layer then
@@ -388,6 +403,10 @@ end
 
 local light_bullets = {}
 
+-- World layers above "shadows" (layout.LAYERS) whose pixels the shade mask
+-- must never darken; the canopy is covered by the forest-cell zeroing.
+M.ERASE_LAYERS = { "tanks", "bullets", "fx_below", "effects", "bullets_over" }
+
 function M.PAINTERS.post(d)
   local lg = d.lg
   local s = d.settings
@@ -430,6 +449,16 @@ function M.PAINTERS.post(d)
     forest = forest_mesh,
     draw_shadows = function()
       draw_shade(d)
+    end,
+    -- everything drawn above the shadows in the world (tanks, the HQ decor,
+    -- projectiles, particles, markers) is never shaded: the same painters
+    -- redraw it with silhouette images under blend subtract
+    erase = function()
+      d.silhouette = post_mod.silhouettes(post, lg)
+      for _, name in ipairs(M.ERASE_LAYERS) do
+        M.PAINTERS[name](d)
+      end
+      d.silhouette = nil
     end,
   })
 end

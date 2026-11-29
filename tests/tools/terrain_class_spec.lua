@@ -39,7 +39,7 @@ describe("terrain classification frame (CPU composition)", function()
     return cells
   end
 
-  for _, name in ipairs({ "g1_arena", "g2_terrain" }) do
+  for _, name in ipairs({ "g1_arena", "g2_terrain", "g3_showcase" }) do
     it(name .. ": every cell at every water frame and glint phase", function()
       local cells = arena(name)
       for tick = 0, 150, 9 do

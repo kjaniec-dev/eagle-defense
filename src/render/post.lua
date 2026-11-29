@@ -143,6 +143,7 @@ local function ensure(post, lg)
   for _, r in ipairs(radii) do
     M.emissive_image(post, lg, r)
   end
+  M.silhouettes(post, lg)
   local prev = lg.getCanvas()
   lg.setCanvas({ post.light, stencil = true })
   lg.setCanvas(prev)
@@ -245,6 +246,40 @@ function M.shadow_mask(post, lg, fxdata, meta, name, dir)
   return img
 end
 
+-- Silhouette copies of the units and fx atlases (same size and layout, so
+-- the same quads apply): R, A = 1 where a texel is opaque, else 0. Built
+-- once per post stack; used to erase the shade mask under the sprites.
+local silhouette_data = {} -- atlas image path -> ImageData (built once)
+
+function M.silhouettes(post, lg)
+  if post.silhouette then
+    return post.silhouette
+  end
+  local atlas = require("src.render.atlas")
+  local out = {}
+  for key, path in pairs({ units = atlas.UNITS, fx = atlas.FX }) do
+    local image_path = atlas.get(path).meta.image
+    local data = silhouette_data[image_path]
+    if not data then
+      local src = love.image.newImageData(image_path)
+      data = love.image.newImageData(src:getWidth(), src:getHeight(), "rgba8")
+      data:mapPixel(function(x, y)
+        local _, _, _, a = src:getPixel(x, y)
+        if a > 0 then
+          return 1, 0, 0, 1
+        end
+        return 0, 0, 0, 0
+      end)
+      silhouette_data[image_path] = data
+    end
+    local img = lg.newImage(data, { dpiscale = 1 })
+    img:setFilter("nearest", "nearest")
+    out[key] = img
+  end
+  post.silhouette = out
+  return out
+end
+
 -- The forest cells as one static mesh in field pixels (one rectangle per
 -- horizontal run of forest cells). Forest never changes during an arena
 -- load (it blocks nothing, so nothing destroys it); the mesh is rebuilt
@@ -291,7 +326,9 @@ end
 --   settings       { lights, bloom, preset }
 --   flash          "full" | "reduced" | "off"
 --   ls             the collected lights (src/render/lights.lua)
---   draw_shadows   function(lg, k): draws the shade masks (shade canvas bound)
+--   draw_shadows   function(lg): draws the shade masks (shade canvas bound)
+--   erase          function(lg): redraws everything above the shadows with
+--                  silhouette images (blend subtract set by the caller)
 --   forest         the forest mesh (field pixels) or nil
 function M.render(post, lg, f)
   ensure(post, lg)
@@ -352,6 +389,13 @@ function M.render(post, lg, f)
     lg.setBlendMode("lighten", "premultiplied")
     lg.setColor(preset.shadow / 255, 0, 0, 1)
     f.draw_shadows(lg)
+    if f.erase then
+      -- nothing drawn above the shadows is shaded (as with post off, where
+      -- the checkerboard shadows lie under tanks, shells and effects)
+      lg.setBlendMode("subtract", "premultiplied")
+      lg.setColor(1, 1, 1, 1)
+      f.erase(lg)
+    end
     if f.forest then
       lg.setBlendMode("replace", "premultiplied")
       lg.setColor(0, 0, 0, 0)

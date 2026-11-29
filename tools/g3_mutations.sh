@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# G3 R2 mutation check (G3_PLAN §13.8; R2 fix pass §18.13). Each mutation is applied alone to
+# G3 mutation check (G3_PLAN §13.8; R2 fix pass §18.13; R3 §18.14). Each mutation is applied alone to
 # the committed tree (exactly one textual replacement), the named check is
 # run and must FAIL, and the file is restored from git. Requires a clean
 # tree. Writes one line per mutation; exit 0 only if every one is DETECTED.
@@ -93,6 +93,48 @@ end|busted tests/render/fx_spec.lua'
   'frozen-hero-sprite-edited|art/src/units/target.lua|  name = "target",|  name = "target",
   outline = "ink",|love tools/build_sprites --check'
   'terrain-reserved-hue|art/src/terrain.lua|        { name = "ground", color = "asph1" },|        { name = "ground", color = "gold3" },|love tools/build_sprites --check'
+  # G3 R3: lighting, bloom, composite, concealment of lights, accessibility, package
+  'light-for-hidden-source|src/render/lights.lua|  if cls == "hidden" then
+    ls.stats.hidden = ls.stats.hidden + 1
+    return
+  end|  if false then
+    return
+  end|busted tests/render/lights_spec.lua'
+  'partial-source-blooms|src/render/lights.lua|  if q.bloom and cls == "visible" and spec[3] > 0 and spec[4] > 0 then|  if q.bloom and cls ~= "hidden" and spec[3] > 0 and spec[4] > 0 then|busted tests/render/lights_spec.lua'
+  'concealed-particle-emits|src/render/lights.lua|      if p.on and LIT[p.sprite] and not p.concealed then|      if p.on and LIT[p.sprite] then|busted tests/render/lights_spec.lua'
+  'flash-off-keeps-light-impulses|src/render/lights.lua|  if transient and q.flash == "off" then
+    return
+  end|  if false then
+    return
+  end|busted tests/render/lights_spec.lua'
+  'reduced-flash-light-not-clamped|src/render/lights.lua|  if transient and flash == "reduced" then
+    s = 1
+  end|  if false then
+    s = 1
+  end|busted tests/render/lights_spec.lua'
+  'projectile-glow-takes-preset-bias|config/lighting.lua|      fixed_steps = true,|      fixed_steps = false,|busted tests/render/lights_spec.lua'
+  'bloom-cap-not-halved|src/render/post.lua|      cap = cap / 2 -- C5: reduced (and off) halve the bloom cap|      cap = cap -- mutated: not halved|busted tests/render/post_spec.lua'
+  'bloom-not-scissored|src/render/post.lua|    lg.setScissor(fx0, fy0, fs, fs)
+    lg.draw(post.emissive, 0, 0, 0, 4, 4)|    lg.draw(post.emissive, 0, 0, 0, 4, 4)|busted tests/render/post_spec.lua'
+  'light-multiplied-twice|src/render/post.lua|    lg.draw(f.world, 0, 0)
+    lg.setShader()
+    push(executed, "composite")|    lg.draw(f.world, 0, 0)
+    lg.setShader()
+    lg.setBlendMode("multiply", "premultiplied")
+    lg.draw(post.light, 0, 0, 0, 2, 2)
+    push(executed, "composite")|busted tests/render/post_spec.lua tests/app/presentation_purity_spec.lua'
+  'forest-not-zeroed-in-shade|src/render/post.lua|      lg.draw(f.forest, fx0, fy0)|      local _ = f.forest|busted tests/render/post_spec.lua'
+  'light-canvas-display-dpi|src/render/post.lua|  local c = lg.newCanvas(w, h, { dpiscale = 1, format = opts and opts.format or "rgba8" })|  local c = lg.newCanvas(w, h, { format = opts and opts.format or "rgba8" })|luajit tools/check_dpi.lua'
+  'ambient-over-the-hud|src/render/post.lua|    lg.rectangle("fill", lx, ly, lw, lw)|    lg.rectangle("fill", 0, 0, M.LIGHT_W, M.LIGHT_H)|tools/shader_check.sh build/g3-mutations/sc quick'
+  'fallback-not-reported|src/render/post.lua|  if s.lights and not lit then
+    push(fallbacks, "composite")
+  end|  if false then
+    push(fallbacks, "composite")
+  end|tools/shader_check.sh build/g3-mutations/sc fallback'
+  'composite-light-doubled|src/render/shaders/composite.glsl|  float level = clamp(3.0 + light_offset - shade_steps, 0.0, 7.0);|  float level = clamp(3.0 + 2.0 * light_offset - shade_steps, 0.0, 7.0);|tools/shader_check.sh build/g3-mutations/sc quick'
+  'composite-identity-row-wrong|src/render/shaders/composite.glsl|Texel(u_lut, vec2(u, 3.5 / 8.0))|Texel(u_lut, vec2(u, 4.5 / 8.0))|tools/shader_check.sh build/g3-mutations/sc quick'
+  'outline-brightens|art/src/light_ramps.lua|no_brighten = true, ||busted tests/tools/lightlut_spec.lua'
+  'lut-neutral-row-shifted|tools/lib/lightlut.lua|M.NEUTRAL = 3|M.NEUTRAL = 2|busted tests/tools/lightlut_spec.lua'
 )
 
 overall=0

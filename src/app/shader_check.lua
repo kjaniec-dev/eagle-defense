@@ -349,6 +349,40 @@ local function check_identity()
   )
 end
 
+-- Shade-mask pixels under tank sprites (the units atlas silhouette of each
+-- present tank's current frame): none may be shaded, because with post off
+-- the shadows lie under the tanks (R3 fix; C2 shadow contract).
+local UNITS_DATA
+local function shaded_tank_pixels(st, f)
+  local atlas = require("src.render.atlas")
+  local anim = require("src.render.anim")
+  local meta = atlas.get(atlas.UNITS).meta
+  UNITS_DATA = UNITS_DATA or love.image.newImageData(meta.image)
+  local view = layout.build(st.world, 24, FX0, FY0)
+  local bad, checked = 0, 0
+  for _, t in ipairs(view.tanks) do
+    local name, variant, dir = arena_view.tank_sprite(t, st.pres.skins)
+    local sp = meta.sprites[name]
+    local frame = anim.track_frame(st.pres.anim, t.id, sp.frames)
+    local by_dir = sp.rects[variant]
+    local r = (by_dir[sp.dirs and dir or "up"] or by_dir.up)[frame]
+    local x0 = t.x + math.floor((t.size - sp.w) / 2)
+    local y0 = t.y + math.floor((t.size - sp.h) / 2)
+    for y = 0, sp.h - 1 do
+      for x = 0, sp.w - 1 do
+        local _, _, _, a = UNITS_DATA:getPixel(r[1] + x, r[2] + y)
+        if a > 0 then
+          checked = checked + 1
+          if px(f.shade, x0 + x, y0 + y) > 0 then
+            bad = bad + 1
+          end
+        end
+      end
+    end
+  end
+  return bad, checked
+end
+
 local function check_scene_frames(label, st, ticks)
   local total_lit, frames = 0, 0
   for _, t in ipairs(ticks) do
@@ -359,6 +393,18 @@ local function check_scene_frames(label, st, ticks)
       expect(f.fallbacks == "", label .. ": fallback " .. f.fallbacks)
       expect(f.executed == "composite", label .. ": executed " .. f.executed)
       local lit = check_exact(f, ("%s t%d %s"):format(label, t, preset), true)
+      local shaded, tank_px = shaded_tank_pixels(st, f)
+      expect(tank_px > 0, label .. ": no tank pixels checked")
+      expect(
+        shaded == 0,
+        ("%s t%d %s: %d of %d tank sprite pixels are shaded"):format(
+          label,
+          t,
+          preset,
+          shaded,
+          tank_px
+        )
+      )
       palette_pure(f.screen, ("%s t%d %s bloom off"):format(label, t, preset))
       total_lit = total_lit + lit
       frames = frames + 1
