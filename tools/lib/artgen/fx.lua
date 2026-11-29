@@ -433,7 +433,7 @@ function M.smoke(spec, c)
           local ang = math.atan2(dy, dx)
           local lump = 1 + (rand(math.floor((ang + 3.2) * 3), v, spec.seed, 100) - 50) / 300
           local d = math.sqrt(dx * dx + dy * dy) / (r * lump)
-          if d <= 1 and bayer(x, y) >= f * 2.2 then
+          if d <= 1 and bayer(x, y) >= math.max(0, f - 1) * 3 then
             local lit = -(dx + dy) / r
             local col = lit > 0.5 and "metal5" or (lit > -0.3 and "metal4" or "metal3")
             if d > 0.85 and lit < 0 then

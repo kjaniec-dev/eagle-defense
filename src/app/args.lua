@@ -8,6 +8,10 @@
 --   --flash=MODE       full (default) or reduced (accessibility, C5)
 --   --debug-hud=on|off show the debug strip (default on)
 --   --hud-preview      labelled HUD preview mode with fixture widgets (G3-D4)
+--   --script=NAME      review-capture input script instead of the smoke
+--                      script (evidence only, never gameplay): explosion
+--   --render-check=PATH  replay a golden in the real app and check the
+--                      terrain cells, palette and placement (G3 C4)
 --   --fault=NAME[,NAME]  debug-only faults for mutation proofs (G3 C4):
 --                      drop-terrain-event, no-terrain-recovery
 
@@ -59,6 +63,14 @@ function M.parse(argv)
         )
       end
       opts.scale_mode = value
+    elseif key == "script" then
+      if not M.SCRIPTS[value] then
+        error("--script: unknown script " .. value, 0)
+      end
+      opts.script = value
+      opts.arena = M.SCRIPTS[value].arena
+    elseif key == "render-check" then
+      opts.render_check = value
     elseif key == "flash" then
       if value ~= "full" and value ~= "reduced" then
         error("--flash expects full or reduced, got " .. value, 0)
@@ -150,5 +162,43 @@ function M.smoke_frame(tick, arena)
     },
   }
 end
+
+-- Review-capture scripts (G3 R2 evidence only; no golden, no gameplay
+-- change). "explosion" (G1 arena): P1 drives right, up the free column and
+-- right into the turret's lane, where the turret's shot hits it (tick 493
+-- in the pure simulation) and it respawns at its spawn; P1 fires on the
+-- way and P2 fires up into the blocks (muzzle flashes, impacts).
+local EXPLOSION_P1_FIRE = { [20] = true, [160] = true }
+local EXPLOSION_P2_FIRE = { [440] = true, [470] = true }
+
+M.SCRIPTS = {
+  explosion = {
+    arena = "g1_arena",
+    frame = function(tick)
+      local d
+      if tick <= 75 then
+        d = "right"
+      elseif tick <= 300 then
+        d = "up"
+      elseif tick <= 460 then
+        d = "right"
+      end
+      return {
+        {
+          dir = d,
+          fire = held(EXPLOSION_P1_FIRE, tick),
+          fire_pressed = EXPLOSION_P1_FIRE[tick] == true,
+          pause_pressed = false,
+        },
+        {
+          dir = nil,
+          fire = held(EXPLOSION_P2_FIRE, tick),
+          fire_pressed = EXPLOSION_P2_FIRE[tick] == true,
+          pause_pressed = false,
+        },
+      }
+    end,
+  },
+}
 
 return M

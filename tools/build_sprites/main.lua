@@ -328,6 +328,106 @@ local function cmd_terrain(dir)
   return 0
 end
 
+-- Side-by-side comparison of two equally sized PNGs (G3 R2 before/after):
+-- left and right with a 4 px gap and a label row; written at 1x and 2x.
+local function cmd_sidebyside(out_base, left, right, lname, rname)
+  local pixfont = require("tools.lib.pixfont")
+  local function load(path)
+    local f = assert(io.open(path, "rb"), "cannot read " .. path)
+    local bytes = f:read("*a")
+    f:close()
+    return love.image.newImageData(love.filesystem.newFileData(bytes, path))
+  end
+  local a, b = load(left), load(right)
+  local w, h = a:getWidth(), a:getHeight()
+  assert(b:getWidth() == w and b:getHeight() == h, "sidebyside: sizes differ")
+  local img = love.image.newImageData(2 * w + 4, h + 12, "rgba8")
+  img:mapPixel(function()
+    return 10 / 255, 9 / 255, 16 / 255, 1
+  end)
+  img:paste(a, 0, 12, 0, 0, w, h)
+  img:paste(b, w + 4, 12, 0, 0, w, h)
+  local function label(s, x)
+    pixfont.draw(function(px, py)
+      img:setPixel(px, py, 221 / 255, 230 / 255, 244 / 255, 1)
+    end, s:upper(), x, 3, "small", { color = 1 })
+  end
+  label(lname, 2)
+  label(rname, w + 6)
+  for _, zoom in ipairs({ 1, 2 }) do
+    local out = img
+    if zoom > 1 then
+      out = love.image.newImageData(img:getWidth() * zoom, img:getHeight() * zoom, "rgba8")
+      out:mapPixel(function(x, y)
+        return img:getPixel(math.floor(x / zoom), math.floor(y / zoom))
+      end)
+    end
+    local path = ("%s-%dx.png"):format(out_base, zoom)
+    write_abs(path, png_bytes(out))
+    print("sidebyside: " .. path)
+  end
+  return 0
+end
+
+-- G3 R2 review sheets and animation previews (tools/lib/r2sheet.lua).
+local function cmd_r2(dir)
+  local r2sheet = require("tools.lib.r2sheet")
+  local apng = require("tools.lib.apng")
+  local out = artbuild.build(read)
+  local sheets = {
+    { "r2-terrain-field", r2sheet.terrain_field(out, 0), { 1, 3 } },
+    { "r2-destruction-masks", r2sheet.masks(out), { 1, 4 } },
+    { "r2-projectiles", r2sheet.projectiles(out), { 1, 4 } },
+  }
+  for _, s in ipairs(sheets) do
+    for _, zoom in ipairs(s[3]) do
+      local path = ("%s/%s-%dx.png"):format(dir, s[1], zoom)
+      write_abs(path, png_bytes(to_imagedata(s[2], out.palette, zoom)))
+      print("r2: " .. path)
+    end
+  end
+  for _, anim in ipairs(r2sheet.animations(out)) do
+    local frames = {}
+    for i, g in ipairs(anim.frames) do
+      frames[i] = png_bytes(to_imagedata(g, out.palette, anim.zoom))
+    end
+    local path = ("%s/preview/%s.apng.png"):format(dir, anim.name)
+    write_abs(path, apng.assemble(frames, anim.delay_num, anim.delay_den))
+    print("r2: " .. path)
+    -- contact sheet: at most 16 evenly spaced frames, 8 per row
+    local n = #anim.frames
+    local step = math.max(1, math.ceil(n / 16))
+    local picks = {}
+    for i = 1, n, step do
+      picks[#picks + 1] = anim.frames[i]
+    end
+    local f1 = picks[1]
+    local cols = math.min(8, #picks)
+    local rows = math.ceil(#picks / cols)
+    local sheet = {
+      w = cols * (f1.w + 2) - 2,
+      h = rows * (f1.h + 2) - 2,
+      px = {},
+    }
+    for i = 1, sheet.w * sheet.h do
+      sheet.px[i] = 1
+    end
+    for k, g in ipairs(picks) do
+      local ox = ((k - 1) % cols) * (f1.w + 2)
+      local oy = math.floor((k - 1) / cols) * (f1.h + 2)
+      for y = 1, g.h - 1 do -- row 0 is the palette row of the APNG frames
+        for x = 0, g.w - 1 do
+          sheet.px[(oy + y) * sheet.w + ox + x + 1] = g.px[y * g.w + x + 1]
+        end
+      end
+    end
+    local spath = ("%s/preview/%s-frames.png"):format(dir, anim.name)
+    write_abs(spath, png_bytes(to_imagedata(sheet, out.palette, 3)))
+    print("r2: " .. spath)
+  end
+  return 0
+end
+
 -- Whole atlases enlarged on a neutral background (quick visual check).
 local function cmd_atlas_view(dir, zoom)
   local out = artbuild.build(read)
@@ -410,6 +510,10 @@ function love.run()
       status = cmd_check()
     elseif args[1] == "--sheet" then
       status = cmd_sheet(assert(args[2], "usage: --sheet <dir>"))
+    elseif args[1] == "--sidebyside" then
+      status = cmd_sidebyside(args[2], args[3], args[4], args[5] or "BEFORE", args[6] or "AFTER")
+    elseif args[1] == "--r2" then
+      status = cmd_r2(assert(args[2], "usage: --r2 <dir>"))
     elseif args[1] == "--atlas-view" then
       status =
         cmd_atlas_view(assert(args[2], "usage: --atlas-view <dir> [zoom]"), tonumber(args[3]) or 4)

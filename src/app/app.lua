@@ -12,17 +12,22 @@ local upscale_check = require("src.app.upscale_check")
 local fit_check = require("src.app.fit_check")
 local replay_store = require("src.app.replay_store")
 local bindings = require("config.bindings")
+local render_check = require("src.app.render_check")
 
 local App = {}
 
 function App.load(argv)
   App.opts = args_mod.parse(argv)
-  if App.opts.smoke then
+  if App.opts.render_check then
+    App.rc = render_check.new(App.opts.render_check)
+    App.opts.arena = App.rc.replay.arena
+  end
+  if App.opts.smoke or App.rc then
     io.stdout:setvbuf("no")
     -- In smoke runs an error must fail the process instead of showing the
     -- interactive error screen.
     love.errorhandler = function(msg)
-      print("SMOKE FAIL " .. debug.traceback(tostring(msg), 2))
+      print((App.rc and "RENDER-CHECK FAIL " or "SMOKE FAIL ") .. debug.traceback(tostring(msg), 2))
       return function()
         return 1
       end
@@ -46,6 +51,10 @@ function App.load(argv)
   ctx.debug_hud = App.opts.debug_hud
   ctx.hud_preview = App.opts.hud_preview
   ctx.faults = App.opts.faults
+  if App.rc then
+    ctx.player_level = App.rc.replay.player_level
+    ctx.debug_hud = false
+  end
   -- Level-format arenas: levels/arenas/<name>.lua through love.filesystem
   -- (src/sim never reads files).
   ctx.read_level = function(name)
@@ -83,7 +92,11 @@ end
 
 local function on_tick(tick)
   local frame
-  if App.opts.smoke then
+  if App.rc then
+    frame = render_check.frame(App.rc, tick)
+  elseif App.opts.script then
+    frame = args_mod.SCRIPTS[App.opts.script].frame(tick)
+  elseif App.opts.smoke then
     frame = args_mod.smoke_frame(tick, App.opts.arena or args_mod.DEFAULT_ARENA)
   else
     frame = App.mapper:update(App.devices:sample())
@@ -94,7 +107,7 @@ local function on_tick(tick)
 end
 
 function App.frame(dt)
-  if App.opts.smoke then
+  if App.opts.smoke or App.rc then
     dt = App.loop.step -- one tick per frame: deterministic, independent of the clock
   end
   local t0 = love.timer.getTime()
@@ -174,6 +187,28 @@ local function smoke_report(window_image)
     end, window_px)
   end
 
+  -- Internal pixel-art canvases (G3 R2: world, terrain cache, canopy):
+  -- DPI 1 and exactly their size in texels. A canvas created at the
+  -- display DPI draws identically under nearest sampling, so only this
+  -- audit (and tools/check_dpi.lua) can see it.
+  local internal = {}
+  for _, c in ipairs(require("src.render.arena_view").internal_canvases()) do
+    local name, cv, ew, eh = c[1], c[2], c[3], c[4]
+    local cdpi = cv:getDPIScale()
+    local tw, th = cv:getPixelDimensions()
+    internal[#internal + 1] = ("%s:%dx%d@%.2f"):format(name, tw, th, cdpi)
+    if cdpi ~= 1 then
+      problems[#problems + 1] = ("internal_dpi:%s:%s!=1"):format(name, tostring(cdpi))
+    end
+    if tw ~= ew or th ~= eh then
+      problems[#problems + 1] = ("internal_pixels:%s:%dx%d!=%dx%d"):format(name, tw, th, ew, eh)
+    end
+  end
+  fields[#fields + 1] = { "internal", #internal > 0 and table.concat(internal, ",") or "-" }
+  if #internal < 3 then
+    problems[#problems + 1] = "internal_canvases:" .. #internal .. "<3"
+  end
+
   local info = App.machine.current.smoke_info and App.machine.current:smoke_info() or {}
   local renderer = { love.graphics.getRendererInfo() }
   local passed = #problems == 0
@@ -208,6 +243,10 @@ function App.draw()
   local gstats = love.graphics.getStats()
   App.screen:present()
 
+  if App.rc and not App.rc.done and App.machine.current_name == "arena" then
+    App.render_check_step()
+  end
+
   if App.opts.smoke and not App.smoke_done and App.loop.tick >= App.opts.smoke then
     App.smoke_done = true
     -- The screenshot is taken when this frame is presented.
@@ -233,6 +272,33 @@ function App.draw()
       p2 = App.last_frame[2],
     })
   end
+end
+
+-- Render check (src/app/render_check.lua): after each drawn frame; at the
+-- end of the replay, F6 through every arena with a check after each.
+function App.render_check_step()
+  local rc, st = App.rc, App.machine.current
+  local view = require("src.render.arena_view")
+  local lg = love.graphics
+  if not render_check.after_draw(rc, lg, st, view.world_canvas()) then
+    return
+  end
+  rc.done = true
+  local stats = {}
+  for k, v in pairs(st.pres.terrain.stats) do
+    stats[k] = v
+  end
+  for _ = 1, #args_mod.ARENAS do
+    st:keypressed("f6")
+    st:tick(render_check.frame(rc, math.huge))
+    App.screen:begin()
+    App.machine:dispatch("draw")
+    App.screen:finish()
+    render_check.check_frame(rc, lg, st, view.world_canvas(), "after F6 -> " .. st.arena_name)
+  end
+  local line, ok = render_check.report(rc, stats)
+  print(line)
+  App.exit_code = ok and 0 or 1
 end
 
 local function toggle_fullscreen()

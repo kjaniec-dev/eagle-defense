@@ -115,6 +115,13 @@ describe("presentation purity (static check, G3 plan §7.5)", function()
       assert_one(check('local s = package.loaded["src.sim.sim"]'), 1, "package.loaded")
     end)
 
+    it("the wall clock as an animation clock (rule 5)", function()
+      assert_one(check("local t = 0\nlocal f = os.clock() % 8"), 2, "wall clock")
+      assert_one(check("local f = os . time()"), 1, "os.time")
+      assert_one(check("local now = love.timer.getTime()"), 1, "love.timer")
+      assert.are.same({}, check("-- os.clock() in a comment\nlocal s = 'love.timer'"))
+    end)
+
     it("a call of world / sim step", function()
       local src = "local M = {}\nfunction M.tick(st)\n  st.sim.step(st.world, {})\nend\n"
       assert_one(check(src), 3, "step")

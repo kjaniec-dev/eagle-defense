@@ -170,7 +170,8 @@ replace_once() {
 MUTATIONS_TABLE=(
   'game-canvas|src/render/screen.lua|newCanvas(self.w, self.h, { dpiscale = 1 })|newCanvas(self.w, self.h)|game-canvas-dpi|prescale-canvas-dpi'
   'prescale-canvas|src/render/screen.lua|newCanvas(self.w * k, self.h * k, { dpiscale = 1 })|newCanvas(self.w * k, self.h * k)|prescale-canvas-dpi|game-canvas-dpi'
-  'font|src/render/arena_view.lua|newFont(10, "mono", 1)|newFont(10, "mono")|content-vs-reference|game-canvas-dpi prescale-canvas-dpi'
+  'world-canvas|src/render/arena_view.lua|newCanvas(pres.CANVAS_W, pres.CANVAS_H, { dpiscale = 1 })|newCanvas(pres.CANVAS_W, pres.CANVAS_H)|internal-canvas-dpi|game-canvas-dpi prescale-canvas-dpi'
+  'terrain-canvas|src/render/terrain_view.lua|view.canvas = lg.newCanvas(plan.FIELD, plan.FIELD, { dpiscale = 1 })|view.canvas = lg.newCanvas(plan.FIELD, plan.FIELD)|internal-canvas-dpi|game-canvas-dpi prescale-canvas-dpi'
   'fit-filter|src/render/screen.lua|c:setFilter("linear", "linear")|c:setFilter("nearest", "nearest")|fit-filtering|game-canvas-dpi prescale-canvas-dpi'
 )
 

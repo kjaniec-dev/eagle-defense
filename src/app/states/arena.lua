@@ -87,8 +87,12 @@ function M.new(ctx)
     self.flash = ctx.flash or "full"
     self.debug_strip = ctx.debug_hud ~= false
     self.hud_preview = ctx.hud_preview == true
-    -- F7 level; starts at the committed default (C2)
+    -- F7 level; starts at the committed default (C2), or at a replayed
+    -- golden's recorded level (render check)
     self.player_level = self.edit.base.values.arena_player_level
+    if ctx.player_level ~= nil then
+      self.player_level = ctx.player_level
+    end
     self:start()
   end
 

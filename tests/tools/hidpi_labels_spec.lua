@@ -69,6 +69,17 @@ describe("tools/lib/hidpi_labels.sh", function()
     assert.are.same({ "other-check" }, (labels(";;viewport:outside;")))
   end)
 
+  it("labels the G3 internal canvases (world, terrain, canopy) separately", function()
+    assert.are.same(
+      { "internal-canvas-dpi" },
+      (labels("internal_dpi:world:2!=1;internal_pixels:world:1280x720!=640x360"))
+    )
+    assert.are.same(
+      { "game-canvas-dpi", "internal-canvas-dpi" },
+      (labels("canvas_dpi:2.00;internal_dpi:terrain:2!=1"))
+    )
+  end)
+
   it("hidpi_sim.sh uses the library, and no tool script has an empty regex alternative", function()
     local hidpi = fs.read("tools/hidpi_sim.sh")
     assert.is_truthy(hidpi:find('. "$ROOT/tools/lib/hidpi_labels.sh"', 1, true))

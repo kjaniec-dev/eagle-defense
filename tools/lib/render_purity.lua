@@ -29,6 +29,9 @@
 --      is refused too. table.insert / table.remove / table.sort and rawset
 --      on a world expression are refused as well.
 --
+--   5. Reading the wall clock (os.time, os.clock, os.date, love.timer) is
+--      refused: the presentation clock is the sim tick (G3_PLAN §7.3).
+--
 -- Heuristic limits (honest list; the runtime test covers what this cannot):
 --   * Aliases are tracked by name across the whole file, without scopes. A
 --     name that holds world data in one function and a private table in
@@ -428,6 +431,19 @@ function M.check_source(path, source)
   end
   for pos in code:gmatch("()%f[%w_]package%s*%[") do
     report(pos, "indexes `package` (bypasses the require check)")
+  end
+
+  -- Rule 5 (G3 R2, G3_PLAN §7.3): the presentation clock is the sim tick
+  -- only. Reading the wall clock (os.time, os.clock, os.date, love.timer)
+  -- in presentation code is refused; frame statistics reach the debug
+  -- overlay as values from src/app.
+  for pos, field in code:gmatch("()%f[%w_]os%s*%.%s*([%a_][%w_]*)") do
+    if field == "time" or field == "clock" or field == "date" then
+      report(pos, "reads the wall clock (os." .. field .. "); animation time is the sim tick")
+    end
+  end
+  for pos in code:gmatch("()%f[%w_]love%s*%.%s*timer%f[^%w_]") do
+    report(pos, "uses love.timer; animation time is the sim tick")
   end
 
   -- Rule 3: calls of a field named step.

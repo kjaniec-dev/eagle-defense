@@ -35,7 +35,7 @@ local hud = require("src.ui.hud")
 
 local M = {}
 
-local world_canvas, post
+local world_canvas, post, last_terrain
 
 local FX = atlas.FX
 
@@ -233,6 +233,7 @@ function M.draw(st)
     fs = pres.FIELD_PX,
     screen_canvas = lg.getCanvas(),
   }
+  last_terrain = st.pres.terrain
   lg.setCanvas(world_canvas)
   lg.setColor(1, 1, 1, 1)
   for _, name in ipairs(layout.LAYERS) do
@@ -248,6 +249,21 @@ function M.world_canvas()
   return world_canvas
 end
 
+-- Every internal pixel-art canvas of the last frame with its expected size
+-- in texels (the smoke audits DPI 1 and the texel size, TECHNICAL_DESIGN §2).
+function M.internal_canvases()
+  local list = {}
+  if world_canvas then
+    list[#list + 1] = { "world", world_canvas, pres.CANVAS_W, pres.CANVAS_H }
+  end
+  local tv = last_terrain
+  if tv and tv.canvas then
+    list[#list + 1] = { "terrain", tv.canvas, pres.FIELD_PX, pres.FIELD_PX }
+    list[#list + 1] = { "canopy", tv.canopy, pres.FIELD_PX, pres.FIELD_PX }
+  end
+  return list
+end
+
 function M.post_report()
   return post and post.executed or {}
 end
@@ -255,7 +271,7 @@ end
 -- Drops the cached canvases, atlases and palette (tests that swap the
 -- graphics backend).
 function M.reset()
-  world_canvas, post = nil, nil
+  world_canvas, post, last_terrain = nil, nil, nil
   atlas.reset()
   palette.reset()
   hud.reset()

@@ -264,7 +264,7 @@ local function on_event(st, e, world)
         anim(st, "flash", "classic", 2, 2, 32, 32, cx, cy)
       end
       anim(st, "fireball", "classic", 8, 3, 32, 32, cx, cy, st.flash ~= "reduced" and 2 or 0)
-      for k = 1, 5 do
+      for k = 1, 7 do
         local p = anim(
           st,
           "smoke",

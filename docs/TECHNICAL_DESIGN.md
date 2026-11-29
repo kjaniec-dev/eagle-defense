@@ -136,6 +136,7 @@ HUD                    : drawn into screen.canvas after post-FX, so effects neve
 - GLSL compatible with LÖVE 11.5, using the `effect()` entry point, and working on GL 2.1, GL 3.3+ core, GLES 2/3 and GL 4.1 over Metal. Each pass can be toggled. A pass whose shader fails to compile is disabled and logged, and the post stack falls back to a plain blit; a fallback never counts as a shader-on pass (C5).
 - Particles use a fixed-size, preallocated pool, so nothing is allocated per frame. Particles take their own seeded presentation RNG and have no gameplay authority. Animation time is the sim tick, never the wall clock.
 - Sprites are packed into a few atlases built from `art/src/` by `love tools/build_sprites`, with SpriteBatch for tiles. The draw-call budget is ≤ 100 per frame and canvas switches ≤ 12.
+- **Status after G3 R2 (shader-off path implemented):** `src/render/arena_view.lua` runs the pass graph above with post off: terrain cache and canopy canvases (`src/render/terrain_view.lua`, operations from the pure `src/render/terrain_plan.lua`), the animated layer, decals, checkerboard shadows, sprites, pooled particles (`src/render/fx.lua`, concealment in `src/render/conceal.lua`), one `replace` blit in `src/render/post.lua`, then the HUD (`src/ui/hud.lua`). Atlases: `units` (frozen R1), `terrain`, `fx`, `ui`; the runtime palette is `assets/sprites/palette.lua`. The real-app render check (`make render-check`) proves the terrain cells, palette purity and cache placement. The shade, light, emissive and composite passes are R3.
 
 ## 9. Data formats
 
