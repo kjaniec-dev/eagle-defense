@@ -1,0 +1,11 @@
+# G3 R2 before/after (SANDBOX evidence: Linux, Xvfb, llvmpipe)
+before: 86660ad73bdb64b189373d260b91b85888f5cc64 (G2 merged, PLACEHOLDER renderer)
+after: 83d14d4b35892cee1ba1bdd77dd0f136beb5e471
+before g1_arena t60: hash=0458d264
+after g1_arena t60: hash=0458d264
+before g1_arena t120: hash=581f15d4
+after g1_arena t120: hash=581f15d4
+before g2_terrain t60: hash=cfca24b8
+after g2_terrain t60: hash=cfca24b8
+before g2_terrain t120: hash=ac2a42a0
+after g2_terrain t120: hash=ac2a42a0
