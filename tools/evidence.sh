@@ -82,9 +82,13 @@ step fmt-check make --no-print-directory fmt-check
 step lint make --no-print-directory lint
 step test make --no-print-directory test
 step validate make --no-print-directory validate
+step art-check make --no-print-directory art-check
 step smoke ./tools/smoke.sh 120 "$DIR/screenshots/smoke.png"
+step render-check ./tools/render_check.sh "$DIR/render-check"
+step shader-check ./tools/shader_check.sh "$DIR/shader-check"
 step hidpi-sim ./tools/hidpi_sim.sh "$DIR/hidpi-sim"
 step love ./tools/build_love.sh "$LOVE_MODE"
+step love-package luajit tools/check_love_package.lua dist/eagle-defense.love
 [[ $failed -eq 0 ]] || die "mandatory check(s) failed; no package produced"
 
 cp dist/eagle-defense.love dist/eagle-defense.love.sha256 dist/eagle-defense.love.commit "$DIR/build/"

@@ -124,9 +124,11 @@ review-captures:
 
 love:
 	./tools/build_love.sh --commit
+	$(LUAJIT) tools/check_love_package.lua dist/eagle-defense.love
 
 love-dev:
 	./tools/build_love.sh --worktree
+	$(LUAJIT) tools/check_love_package.lua dist/eagle-defense.love
 
 run:
 	$(LOVE) .
