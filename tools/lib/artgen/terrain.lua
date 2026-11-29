@@ -9,7 +9,7 @@
 -- Palette groups (the real-app cell classifier, src/render/terrain_class.lua,
 -- relies on them; every terrain cell is dominated by its own group):
 --   ground  asph1 asph2 asph3 asph4        brick  brick1..brick5
---   steel   metal3 metal4 metal5 steel5 white
+--   steel   metal3 metal4 metal5 steel5
 --   block   steel1 steel2 steel3 orange    water  water1..water5 (+ foam)
 --   ice     ice2 ice3 steel4               forest leaf1..leaf5
 -- void and ink are shared (outlines, deep cracks).
@@ -391,72 +391,81 @@ function M.shadow(spec, c)
 end
 
 ------------------------------------------------------------------------------
--- Steel: riveted plates, 12 x 12 = the 2 x 2-cell steel destruction unit.
--- Double bevel (lit top-left, dark bottom-right), corner rivets, a face
--- texture per variant (diamond tread, brushed, welded seam, dented).
+-- Steel: heavy industrial plates, 12 x 12 = the 2 x 2-cell steel
+-- destruction unit (R2-02: darker mass, few specular pixels, few rivets,
+-- strong edges). A dark metal3 face; a deep seam (void) on the bottom and
+-- right with a shadowed bevel (ink) inside it, and a lit rim on the top
+-- (metal5 only towards the top-left corner, then metal4) and on the left
+-- (metal4); one steel5 glint on the corner. Rivets are 2 x 2 domes (one
+-- metal5 head pixel, metal4 flanks, an ink shadow), at most two per plate,
+-- far apart. Face texture per variant, all in metal4/ink on metal3: low
+-- diamond tread, brushed streaks, a welded seam, a pressed dent.
+
+local STEEL_RIVETS = {
+  { { 2, 2 }, { 8, 8 } }, -- tread: one diagonal
+  { { 8, 2 }, { 2, 8 } }, -- brushed: the other diagonal
+  {}, -- welded: none
+  { { 2, 2 } }, -- dented: one
+}
 
 function M.steel(spec, c)
   local out = {}
-  local INK, M3, M4, M5, S5, WH =
-    c.P("ink"), c.P("metal3"), c.P("metal4"), c.P("metal5"), c.P("steel5"), c.P("white")
+  local VOID, INK, M3, M4, M5, S5 =
+    c.P("void"), c.P("ink"), c.P("metal3"), c.P("metal4"), c.P("metal5"), c.P("steel5")
   local B, last = 12, 11
   for v = 0, spec.frames - 1 do
     local g = grid(B, B)
     for by = 0, last do
       for bx = 0, last do
         local col
-        if by == 0 and bx < last then
-          col = bx == 0 and WH or S5
-        elseif bx == 0 and by < last then
-          col = S5
-        elseif by == last or bx == last then
-          col = (by == last and bx == 0 or bx == last and by == 0) and M4 or INK
-        elseif by == 1 and bx < last - 1 then
-          col = M5
-        elseif bx == 1 and by < last - 1 then
-          col = M5
+        if by == last or bx == last then
+          col = VOID -- the deep seam between plates
+        elseif by == 0 then
+          col = (bx == 0) and S5 or (bx <= 4 and M5 or M4)
+        elseif bx == 0 then
+          col = by <= 2 and M5 or M4
         elseif by == last - 1 or bx == last - 1 then
-          col = M3
+          col = INK -- shadowed lower/right bevel
         else
-          col = M4
-          local u, w = (bx + by) % 3, (bx - by) % 3
+          col = M3
           if v == 0 then
-            -- diamond tread plate
-            if u == 0 and w == 0 and bx > 2 and by > 2 and bx < last - 2 and by < last - 2 then
-              col = M5
+            -- low diamond tread: sparse raised lugs
+            if (bx + by) % 4 == 0 and (bx - by) % 4 == 0 and bx > 1 and by > 1 then
+              col = M4
             end
           elseif v == 1 then
-            -- brushed: faint horizontal streaks
-            if rand(bx, by, spec.seed + 1, 5) == 0 and by % 2 == 0 then
-              col = M5
+            -- brushed: a few long faint horizontal streaks
+            if (by == 4 or by == 7) and bx >= 2 + rand(by, 0, spec.seed + 1, 3) and bx <= 8 then
+              col = M4
             end
           elseif v == 2 then
-            -- welded seam across the plate
-            if bx == 6 then
-              col = M3
-            elseif bx == 7 and by % 2 == 1 then
-              col = M5
+            -- welded seam across the plate: a groove and a dull bead
+            if bx == 5 then
+              col = INK
+            elseif bx == 6 and by % 2 == 0 then
+              col = M4
             end
           else
-            -- dented: a darker pressed hollow lit on its lower-right
+            -- dented: a pressed hollow, shadowed top-left, lit lower-right lip
             local dx, dy = bx - 6, by - 6
             local d = dx * dx + dy * dy
             if d <= 5 then
-              col = (dx + dy > 0) and M5 or M3
+              if dx + dy <= -2 then
+                col = INK
+              elseif dx + dy >= 2 then
+                col = M4
+              end
             end
-          end
-          -- soft diagonal sheen
-          if (bx + by) >= last - 1 and (bx + by) <= last and col == M4 then
-            col = M5
           end
         end
         set(g, bx, by, col)
       end
     end
-    -- corner rivets: a white head with a dark shadow down-right
-    for _, p in ipairs({ { 3, 3 }, { 8, 3 }, { 3, 8 }, { 8, 8 } }) do
-      set(g, p[1], p[2], WH)
-      set(g, p[1] + 1, p[2] + 1, M3)
+    for _, p in ipairs(STEEL_RIVETS[v % #STEEL_RIVETS + 1]) do
+      set(g, p[1], p[2], M5)
+      set(g, p[1] + 1, p[2], M4)
+      set(g, p[1], p[2] + 1, M4)
+      set(g, p[1] + 1, p[2] + 1, INK)
     end
     out[#out + 1] = { variant = "plate", frame = v, grid = g }
   end

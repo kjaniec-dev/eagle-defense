@@ -1,11 +1,14 @@
--- R2 fix pass, owner-approved correction R2-01 (water)
+-- R2 fix pass, owner-approved corrections R2-01 (water) and R2-02 (steel)
 -- (G3_PLAN §18.13). The water is composed exactly as the game draws it:
 -- the built terrain atlas executed through the runtime plan
 -- (src/render/terrain_plan via tools/lib/terrainsheet). Each test fails on
--- the R2 art at a217676 (96 px water tile, 4 lockstep foam frames).
+-- the R2 art at a217676 (96 px water tile, 4 lockstep foam frames, bright
+-- riveted steel).
 
 local artbuild = require("tools.lib.artbuild")
+local artrules = require("tools.lib.artrules")
 local terrainsheet = require("tools.lib.terrainsheet")
+local terrain_class = require("src.render.terrain_class")
 local plan = require("src.render.terrain_plan")
 local terrain = require("src.sim.terrain")
 local fs = require("tools.lib.fs")
@@ -230,5 +233,82 @@ describe("R2 fix pass: water and steel art", function()
       assert.are.equal(first[i], prev[i]) -- tick 144 == tick 0
     end
     assert.is_true(worst <= 0.07, ("a step changes %.3f of the water"):format(worst))
+  end)
+
+  it("steel plates: heavy, few highlights and rivets, strong seams", function()
+    local lum = function(v)
+      return artrules.luminance(pal.colors[v])
+    end
+    local bright = lum(P.metal5)
+    local plates = 0
+    for _, im in ipairs(out.atlases.terrain.images) do
+      if im.name == "steel" then
+        plates = plates + 1
+        local g, f = im.grid, im.frame
+        assert.are.same({ 12, 12 }, { g.w, g.h }) -- the 2 x 2-cell destruction unit
+        local n_bright, n_spec, n_white, rivets, sum = 0, 0, 0, 0, 0
+        for y = 0, 11 do
+          for x = 0, 11 do
+            local v = px(g, x, y)
+            sum = sum + lum(v)
+            if lum(v) >= bright then
+              n_bright = n_bright + 1
+              if x >= 2 and x <= 9 and y >= 2 and y <= 9 then
+                rivets = rivets + 1 -- a lit pixel inside the face: a rivet head
+              end
+            end
+            n_spec = n_spec + (v == P.steel5 and 1 or 0)
+            n_white = n_white + (v == P.white and 1 or 0)
+          end
+        end
+        assert.is_true(n_bright <= 12, ("plate %d: %d bright pixels"):format(f, n_bright))
+        assert.is_true(n_spec <= 1 and n_white == 0, ("plate %d: %d specular"):format(f, n_spec))
+        assert.is_true(rivets <= 2, ("plate %d: %d rivet heads"):format(f, rivets))
+        assert.is_true(sum / 144 <= 0.09, ("plate %d: mean luminance %.3f"):format(f, sum / 144))
+        -- a deep seam on the bottom and right; a lit top rim well above it
+        local rim = 0
+        for a = 0, 11 do
+          assert.are.equal(P.void, px(g, a, 11))
+          assert.are.equal(P.void, px(g, 11, a))
+          rim = rim + lum(px(g, a, 0)) / 11
+        end
+        assert.is_true(artrules.contrast(rim, lum(P.void)) >= 3)
+      end
+    end
+    assert.are.equal(plan.STEEL_VARIANTS, plates)
+  end)
+
+  it("steel stays distinct from the X block and classifies as steel", function()
+    local block = {}
+    for _, name in ipairs(terrain_class.GROUPS[C.block]) do
+      block[P[name]] = true
+    end
+    local owners = {}
+    for code, names in pairs(terrain_class.GROUPS) do
+      for _, name in ipairs(names) do
+        owners[P[name]] = code
+      end
+    end
+    for _, im in ipairs(out.atlases.terrain.images) do
+      if im.name == "steel" then
+        -- every 6 x 6 quadrant (one cell) is owned by steel, never block
+        for q = 0, 3 do
+          local counts = {}
+          for y = (q >= 2 and 6 or 0), (q >= 2 and 11 or 5) do
+            for x = (q % 2) * 6, (q % 2) * 6 + 5 do
+              local v = px(im.grid, x, y)
+              assert.is_nil(block[v], "steel uses an X block colour")
+              if owners[v] then
+                counts[owners[v]] = (counts[owners[v]] or 0) + 1
+              end
+            end
+          end
+          for code, n in pairs(counts) do
+            assert.are.equal(C.steel, code, ("plate %d quadrant %d: %d px"):format(im.frame, q, n))
+          end
+          assert.is_true((counts[C.steel] or 0) >= 6)
+        end
+      end
+    end
   end)
 end)
