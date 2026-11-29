@@ -80,6 +80,14 @@ function M.new()
   local current_canvas = nil
   local blend = "alpha"
   local scissor = nil
+  local shader = nil
+  local stencil_test = nil
+  local in_stencil = false
+  rec.shaders = {}
+  rec.meshes = {}
+  rec.image_data = {}
+  counts.stencil = 0
+  counts.setShader = 0
 
   local lg = {}
   function lg.newImage(path, settings, ...)
@@ -129,7 +137,46 @@ function M.new()
   function lg.getColor()
     return color[1], color[2], color[3], color[4]
   end
+  -- R3 post stack: shaders (a source containing "this is not glsl" fails
+  -- to compile, like the induced fault), meshes and stencils are records.
+  function lg.newShader(src)
+    assert(type(src) == "string", "gfx_stub: newShader expects a source string")
+    if src:find("this is not glsl", 1, true) then
+      error("gfx_stub: shader compile error (induced)")
+    end
+    local sh = { type = "Shader", src = src, sent = {} }
+    function sh.send(self, name, value)
+      self.sent[name] = value
+    end
+    rec.shaders[#rec.shaders + 1] = sh
+    return sh
+  end
+  function lg.setShader(sh)
+    counts.setShader = counts.setShader + 1
+    shader = sh
+  end
+  function lg.getShader()
+    return shader
+  end
+  function lg.newMesh(verts, mode, usage)
+    local m = { type = "Mesh", verts = verts, mode = mode, usage = usage }
+    rec.meshes[#rec.meshes + 1] = m
+    return m
+  end
+  function lg.stencil(fn, action, value)
+    counts.stencil = counts.stencil + 1
+    in_stencil = true
+    fn()
+    in_stencil = false
+    local _ = action, value
+  end
+  function lg.setStencilTest(cmp, value)
+    stencil_test = cmp and { cmp, value } or nil
+  end
   function lg.setCanvas(c)
+    if type(c) == "table" and c.type == nil then
+      c = c[1]
+    end
     current_canvas = c
     rec.canvas_log[#rec.canvas_log + 1] = c or "screen"
   end
@@ -166,6 +213,9 @@ function M.new()
       canvas = target,
       blend = blend,
       scissor = scissor,
+      shader = shader,
+      stencil = in_stencil,
+      stencil_test = stencil_test,
     }
   end
   for _, name in ipairs({ "rectangle", "clear", "print", "setFont" }) do
@@ -174,8 +224,70 @@ function M.new()
     end
   end
 
+  -- love.image: blank image data is a plain RGBA table; image data read
+  -- from an atlas PNG is backed by the atlas built in memory (artbuild).
+  local function image_data(w, h)
+    local d = { type = "ImageData", w = w, h = h, px = {} }
+    function d.getWidth(self)
+      return self.w
+    end
+    function d.getHeight(self)
+      return self.h
+    end
+    function d.getDimensions(self)
+      return self.w, self.h
+    end
+    function d.getPixel(self, x, y)
+      local v = self.px[y * self.w + x + 1]
+      if not v then
+        return 0, 0, 0, 0
+      end
+      return v[1], v[2], v[3], v[4]
+    end
+    function d.setPixel(self, x, y, r, g, b, a)
+      self.px[y * self.w + x + 1] = { r, g, b, a }
+    end
+    function d.mapPixel(self, fn)
+      for y = 0, self.h - 1 do
+        for x = 0, self.w - 1 do
+          self.px[y * self.w + x + 1] = { fn(x, y, self:getPixel(x, y)) }
+        end
+      end
+    end
+    rec.image_data[#rec.image_data + 1] = d
+    return d
+  end
+  local image = {}
+  function image.newImageData(a, b)
+    if type(a) == "number" then
+      return image_data(a, b)
+    end
+    local grid, pal = M.atlas_grid(a)
+    local d = image_data(grid.w, grid.h)
+    function d.getPixel(_, x, y)
+      local v = grid.px[y * grid.w + x + 1]
+      if not v or v == 0 then
+        return 0, 0, 0, 0
+      end
+      local c = pal.colors[v]
+      return c.r / 255, c.g / 255, c.b / 255, 1
+    end
+    return d
+  end
+  -- newImage also accepts image data (stamps and masks built at run time)
+  local new_image = lg.newImage
+  function lg.newImage(src, settings, ...)
+    if type(src) == "table" and src.type == "ImageData" then
+      local img = texture("Image", src.w, src.h, { data = src, settings = settings })
+      rec.images[#rec.images + 1] = img
+      return img
+    end
+    return new_image(src, settings, ...)
+  end
+
   rec.love = {
     graphics = lg,
+    image = image,
     filesystem = {
       read = function(path)
         return fs.read(path)
@@ -227,10 +339,12 @@ function M.new()
       local c = rec.calls[i]
       if c.name == "draw" and type(c.args[1]) == "table" and c.args[1].type == "Image" then
         local q = c.args[2]
-        local sprite = q and q.type == "Quad" and rec.sprite_of(q, c.args[1]) or nil
+        local sprite = type(q) == "table" and q.type == "Quad" and rec.sprite_of(q, c.args[1])
+          or nil
         if not atlas_name or (sprite and sprite.atlas == atlas_name) then
           out[#out + 1] = {
             sprite = sprite,
+            image = c.args[1],
             quad = q,
             x = c.args[3],
             y = c.args[4],
@@ -242,6 +356,12 @@ function M.new()
       end
     end
     return out
+  end
+
+  -- True when a decoded sprite draw uses an image built from image data at
+  -- run time (light/emissive stamps, shade masks), not an atlas PNG.
+  function rec.calls_image_data(d)
+    return d.sprite == nil and d.image ~= nil and d.image.data ~= nil
   end
 
   -- The draw calls whose first argument has `type` (Canvas, SpriteBatch).
@@ -256,6 +376,20 @@ function M.new()
   end
 
   return rec
+end
+
+-- The palette-indexed grid of a committed atlas PNG, built in memory by
+-- tools/lib/artbuild (the same pixels: art-check proves decoded RGBA
+-- equality). Built once per test run.
+local built
+function M.atlas_grid(path)
+  if not built then
+    local artbuild = require("tools.lib.artbuild")
+    built = artbuild.build(fs.read)
+  end
+  local name = path:match("assets/sprites/([%w_]+)%.png$")
+  local a = assert(name and built.atlases[name], "gfx_stub: no atlas for " .. tostring(path))
+  return a.grid, built.palette
 end
 
 -- Installs a stub as the global `love` and clears the render caches.

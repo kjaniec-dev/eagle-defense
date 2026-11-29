@@ -51,6 +51,13 @@ function App.load(argv)
   ctx.debug_hud = App.opts.debug_hud
   ctx.hud_preview = App.opts.hud_preview
   ctx.faults = App.opts.faults
+  ctx.post = {
+    lights = App.opts.lights,
+    bloom = App.opts.bloom,
+    crt = App.opts.crt,
+    preset = App.opts.preset,
+  }
+  require("src.render.arena_view").configure({ faults = App.opts.shader_faults })
   if App.rc then
     ctx.player_level = App.rc.replay.player_level
     ctx.debug_hud = false
@@ -209,6 +216,42 @@ local function smoke_report(window_image)
     problems[#problems + 1] = "internal_canvases:" .. #internal .. "<3"
   end
 
+  -- Post stack (R3, C5): the passes this frame executed; a requested pass
+  -- that fell back (a shader that did not compile) fails a normal run.
+  local view = require("src.render.arena_view")
+  local settings = App.machine.current.post or {}
+  local executed = view.post_report()
+  local want = {}
+  if settings.lights then
+    want[#want + 1] = "composite"
+  else
+    want[#want + 1] = "blit"
+  end
+  if settings.bloom then
+    want[#want + 1] = "bloom_add"
+  end
+  local ran = {}
+  for _, name in ipairs(executed) do
+    ran[name] = true
+  end
+  for _, name in ipairs(want) do
+    if not ran[name] then
+      problems[#problems + 1] = "post_missing:" .. name
+    end
+  end
+  for _, name in ipairs(view.post_fallbacks()) do
+    problems[#problems + 1] = "post_fallback:" .. name
+  end
+  fields[#fields + 1] = {
+    "post",
+    ("lights=%s,bloom=%s,preset=%s"):format(
+      settings.lights and "on" or "off",
+      settings.bloom and "on" or "off",
+      tostring(settings.preset)
+    ),
+  }
+  fields[#fields + 1] = { "passes", #executed > 0 and table.concat(executed, "+") or "-" }
+
   local info = App.machine.current.smoke_info and App.machine.current:smoke_info() or {}
   local renderer = { love.graphics.getRendererInfo() }
   local passed = #problems == 0
@@ -236,7 +279,25 @@ local function smoke_report(window_image)
   App.exit_code = passed and 0 or 1
 end
 
+-- The CRT shader (compiled on first use; nil when it fails, logged). The
+-- smoke, the render check and the HiDPI harness never run it: CRT works at
+-- window resolution after the pixel-perfect upscale (G3_PLAN §10.4).
+local function crt_shader()
+  if App.crt == nil then
+    local post = require("src.render.post")
+    local sh, err = post.compile(love.graphics, "crt", { faults = App.opts.shader_faults })
+    App.crt = sh or false
+    if not sh then
+      print("post: shader crt disabled (fallback): " .. tostring(err))
+    end
+  end
+  return App.crt or nil
+end
+
 function App.draw()
+  local settings = App.machine.current and App.machine.current.post
+  local want_crt = settings and settings.crt and not App.opts.smoke and not App.rc
+  App.screen:set_crt(want_crt and crt_shader() or nil)
   App.screen:begin()
   App.machine:dispatch("draw")
   App.screen:finish()

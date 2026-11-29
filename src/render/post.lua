@@ -1,26 +1,444 @@
--- The post stack (G3_PLAN §10, clarifications C2 and C5), shader-off path.
--- R2 completes the shader-off architecture: the unlit world canvas reaches
--- the final internal canvas (screen.canvas) through exactly one plain blit
--- with blend mode `replace`, so the frame the smoke checks is the
--- palette-pure world, unchanged. The light, bloom, composite and CRT passes
--- (GLSL, R3) plug in here later; until then `executed` names only "blit".
--- Every frame records the passes it executed (C5: a shader-on run must
--- prove each requested pass ran; the shader-off frame is the reference for
--- the pixel-perfect and cell-accurate checks).
+-- The post stack (G3_PLAN §10, clarifications C2, C3, C5; R3). LÖVE
+-- adapter: it owns the shade, light, emissive and bloom canvases and the
+-- R3 shaders (src/render/shaders/*.glsl, contracts in
+-- docs/shaders/CONTRACTS.md and src/render/shaders/<name>.lua) and turns
+-- one frame's unlit world canvas into screen.canvas:
+--
+--   lights on   shade   tank shadow masks (lighten); forest cells zeroed
+--               light   neutral 128; battlefield = ambient; light stamps
+--                       (add), partial sources under a forest stencil
+--               composite  world -> screen.canvas (replace): the ONLY place
+--                       light is applied (C2)
+--   lights off  blit    world -> screen.canvas (replace); the void
+--                       checkerboard shadows are then in the world canvas
+--   bloom on    emissive stamps -> blur H -> blur V -> 1/8 down -> add
+--               (capped, scissored to the battlefield)
+--
+-- `post.executed` lists the passes that ran in the frame; `post.fallbacks`
+-- lists requested passes that could not run (a shader that failed to
+-- compile). A shader-on run with a fallback is a failure (C5); fallbacks
+-- are only ever tested on purpose with --fault=bad-shader:<name>.
+-- Every canvas is created with dpiscale = 1, nearest filtering and clamp
+-- (TECHNICAL_DESIGN §2, tools/check_dpi.lua).
+
+local pres = require("config.presentation")
+local lighting = require("config.lighting")
+local lights_mod = require("src.render.lights")
 
 local M = {}
 
-function M.new()
-  return { executed = {}, frames = 0 }
+M.SHADERS = { "composite", "bloom_blur", "bloom_down", "bloom_add" }
+M.BLOOM = { "bloom_blur", "bloom_down", "bloom_add" }
+M.LUT = "assets/sprites/light_lut.png"
+M.LIGHT_W, M.LIGHT_H = 320, 180
+M.EMIT_W, M.EMIT_H = 160, 90
+M.EIGHTH_W, M.EIGHTH_H = 80, 45
+M.NEUTRAL = 128
+M.STEP = 32
+-- An invalid source substituted by --fault=bad-shader:<name> (C5).
+M.BAD_SOURCE = "vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) { this is not glsl }"
+
+local function settings_new(opts)
+  opts = opts or {}
+  return {
+    lights = opts.lights ~= false,
+    bloom = opts.bloom ~= false,
+    crt = opts.crt == true,
+    preset = opts.preset or lighting.default,
+  }
+end
+M.settings = settings_new
+
+-- Reads a shader source (love.filesystem by default).
+local function read_source(name, read)
+  read = read or function(path)
+    return love.filesystem.read(path)
+  end
+  return read("src/render/shaders/" .. name .. ".glsl")
 end
 
--- Blits `world` into the current canvas (the caller has set screen.canvas).
+-- Compiles one shader under pcall. Returns shader or nil, error text.
+function M.compile(lg, name, opts)
+  opts = opts or {}
+  local src
+  if opts.faults and opts.faults[name] then
+    src = M.BAD_SOURCE
+  else
+    src = read_source(name, opts.read)
+  end
+  if not src then
+    return nil, "cannot read src/render/shaders/" .. name .. ".glsl"
+  end
+  local ok, sh = pcall(lg.newShader, src)
+  if not ok then
+    return nil, tostring(sh)
+  end
+  return sh
+end
+
+-- A new post stack. opts: { faults = { <shader name> = true } } (debug
+-- fault injection), read (source reader for tests). Shaders are compiled
+-- on first use (M.shaders_ready); a failure is logged with the GLSL error
+-- and disables that pass.
+function M.new(opts)
+  opts = opts or {}
+  local post = {
+    opts = opts,
+    compiled = false,
+    executed = {},
+    fallbacks = {},
+    frames = 0,
+    shaders = {},
+    errors = {},
+    stamps = {},
+    estamps = {},
+    shadow_masks = {},
+    ls = lights_mod.new(),
+  }
+  return post
+end
+
+-- Compiles every post shader once (first lit or bloom frame).
+function M.shaders_ready(post)
+  if post.compiled then
+    return
+  end
+  post.compiled = true
+  local lg = love.graphics
+  for _, name in ipairs(M.SHADERS) do
+    local sh, err = M.compile(lg, name, post.opts)
+    post.shaders[name] = sh
+    if not sh then
+      post.errors[name] = err
+      print(("post: shader %s disabled (fallback): %s"):format(name, err))
+    end
+  end
+end
+
+local function canvas(lg, w, h, opts)
+  local c = lg.newCanvas(w, h, { dpiscale = 1, format = opts and opts.format or "rgba8" })
+  c:setFilter("nearest", "nearest")
+  c:setWrap("clamp", "clamp")
+  return c
+end
+
+local function ensure(post, lg)
+  if post.light then
+    return
+  end
+  post.shade = canvas(lg, pres.CANVAS_W, pres.CANVAS_H)
+  post.light = canvas(lg, M.LIGHT_W, M.LIGHT_H)
+  post.emissive = canvas(lg, M.EMIT_W, M.EMIT_H)
+  post.bloom_a = canvas(lg, M.EMIT_W, M.EMIT_H)
+  post.bloom_b = canvas(lg, M.EIGHTH_W, M.EIGHTH_H)
+  post.lut = lg.newImage(M.LUT, { dpiscale = 1 })
+  post.lut:setFilter("nearest", "nearest")
+  post.lut:setWrap("clamp", "clamp")
+end
+
+-- Every internal canvas of the post stack with its size in texels (the
+-- smoke audits DPI 1 and the texel size).
+function M.canvases(post)
+  if not post or not post.light then
+    return {}
+  end
+  return {
+    { "shade", post.shade, pres.CANVAS_W, pres.CANVAS_H },
+    { "light", post.light, M.LIGHT_W, M.LIGHT_H },
+    { "emissive", post.emissive, M.EMIT_W, M.EMIT_H },
+    { "bloom_a", post.bloom_a, M.EMIT_W, M.EMIT_H },
+    { "bloom_b", post.bloom_b, M.EIGHTH_W, M.EIGHTH_H },
+  }
+end
+
+-- True when the lit path (shade + light + composite) runs this frame.
+function M.lights_active(post, settings)
+  if not settings.lights then
+    return false
+  end
+  M.shaders_ready(post)
+  return post.shaders.composite ~= nil
+end
+
+function M.bloom_active(post, settings)
+  if not settings.bloom then
+    return false
+  end
+  M.shaders_ready(post)
+  for _, name in ipairs(M.BLOOM) do
+    if not post.shaders[name] then
+      return false
+    end
+  end
+  return true
+end
+
+-- Light stamp image (R = level * 32 / 255, alpha 0: blend add keeps the
+-- canvas alpha).
+local function light_image(post, lg, r, s)
+  local key = r * 8 + s
+  local img = post.stamps[key]
+  if not img then
+    local st = lights_mod.light_stamp(r, s)
+    local data = love.image.newImageData(st.w, st.h, "rgba8")
+    data:mapPixel(function(x, y)
+      return st.px[y * st.w + x + 1] * M.STEP / 255, 0, 0, 0
+    end)
+    img = lg.newImage(data, { dpiscale = 1 })
+    img:setFilter("nearest", "nearest")
+    post.stamps[key] = img
+  end
+  return img
+end
+
+local function emissive_image(post, lg, r)
+  local img = post.estamps[r]
+  if not img then
+    local st = lights_mod.emissive_stamp(r)
+    local data = love.image.newImageData(st.w, st.h, "rgba8")
+    data:mapPixel(function(x, y)
+      local v = st.px[y * st.w + x + 1]
+      return v, v, v, v
+    end)
+    img = lg.newImage(data, { dpiscale = 1 })
+    img:setFilter("nearest", "nearest")
+    post.estamps[r] = img
+  end
+  return img
+end
+
+-- The shade mask of a drop-shadow sprite: the union of its two checker
+-- frames from the fx atlas, R = 1 where shadowed (drawn tinted to k/255).
+function M.shadow_mask(post, lg, fxdata, meta, name, dir)
+  local key = name .. "/" .. dir
+  local img = post.shadow_masks[key]
+  if img then
+    return img
+  end
+  local s = meta.sprites[name]
+  local frames = s.rects[dir].up
+  local data = love.image.newImageData(s.w, s.h, "rgba8")
+  data:mapPixel(function(x, y)
+    for _, r in ipairs(frames) do
+      local _, _, _, a = fxdata:getPixel(r[1] + x, r[2] + y)
+      if a > 0 then
+        return 1, 0, 0, 1
+      end
+    end
+    return 0, 0, 0, 0
+  end)
+  img = lg.newImage(data, { dpiscale = 1 })
+  img:setFilter("nearest", "nearest")
+  post.shadow_masks[key] = img
+  return img
+end
+
+-- The forest cells as one static mesh in field pixels (one rectangle per
+-- horizontal run of forest cells). Forest never changes during an arena
+-- load (it blocks nothing, so nothing destroys it); the mesh is rebuilt
+-- when the presentation state changes.
+function M.forest_mesh(lg, cells, forest_code, n, cell)
+  local verts = {}
+  for r = 0, n - 1 do
+    local c = 0
+    while c < n do
+      if cells[r * n + c + 1] == forest_code then
+        local c0 = c
+        while c < n and cells[r * n + c + 1] == forest_code do
+          c = c + 1
+        end
+        local x0, x1, y0, y1 = c0 * cell, c * cell, r * cell, (r + 1) * cell
+        for _, v in ipairs({
+          { x0, y0 },
+          { x1, y0 },
+          { x1, y1 },
+          { x0, y0 },
+          { x1, y1 },
+          { x0, y1 },
+        }) do
+          verts[#verts + 1] = { v[1], v[2], 0, 0, 1, 1, 1, 1 }
+        end
+      else
+        c = c + 1
+      end
+    end
+  end
+  if #verts == 0 then
+    return nil
+  end
+  return lg.newMesh(verts, "triangles", "static")
+end
+
+local function push(list, name)
+  list[#list + 1] = name
+end
+
+-- Renders one frame into `f.screen_canvas`. `f`:
+--   world          the unlit world canvas (640 x 360)
+--   screen_canvas  screen.canvas
+--   settings       { lights, bloom, preset }
+--   flash          "full" | "reduced" | "off"
+--   ls             the collected lights (src/render/lights.lua)
+--   draw_shadows   function(lg, k): draws the shade masks (shade canvas bound)
+--   forest         the forest mesh (field pixels) or nil
+function M.render(post, lg, f)
+  ensure(post, lg)
+  local executed, fallbacks = {}, {}
+  local s = f.settings
+  local preset = lighting.presets[s.preset] or lighting.presets[lighting.default]
+  local fx0, fy0, fs = pres.FIELD_X, pres.FIELD_Y, pres.FIELD_PX
+  local lit = M.lights_active(post, s)
+  if s.lights and not lit then
+    push(fallbacks, "composite")
+  end
+
+  if lit then
+    -- shade: drop shadows (k ramp steps), never on a forest cell (C3)
+    lg.setCanvas(post.shade)
+    lg.clear(0, 0, 0, 0)
+    lg.setBlendMode("lighten", "premultiplied")
+    lg.setColor(preset.shadow / 255, 0, 0, 1)
+    f.draw_shadows(lg)
+    if f.forest then
+      lg.setBlendMode("replace", "premultiplied")
+      lg.setColor(0, 0, 0, 0)
+      lg.draw(f.forest, fx0, fy0)
+    end
+
+    -- light: neutral outside the battlefield, ambient inside, then stamps
+    lg.setCanvas({ post.light, stencil = true })
+    lg.clear(M.NEUTRAL / 255, 0, 0, 1)
+    lg.setBlendMode("replace", "premultiplied")
+    lg.setColor((M.NEUTRAL + M.STEP * preset.ambient) / 255, 0, 0, 1)
+    local lx, ly, lw = fx0 / 2, fy0 / 2, fs / 2
+    lg.rectangle("fill", lx, ly, lw, lw)
+    lg.setBlendMode("add", "premultiplied")
+    lg.setColor(1, 1, 1, 1)
+    lg.setScissor(lx, ly, lw, lw)
+    local ls = f.ls
+    local masked = 0
+    for i = 1, ls.n do
+      local l = ls.lights[i]
+      if l.masked then
+        masked = masked + 1
+      else
+        lg.draw(light_image(post, lg, l.r, l.s), l.x - l.r, l.y - l.r)
+      end
+    end
+    if masked > 0 then
+      if f.forest then
+        lg.stencil(function()
+          lg.draw(f.forest, lx, ly, 0, 0.5, 0.5)
+        end, "replace", 1)
+        lg.setStencilTest("equal", 0)
+      end
+      for i = 1, ls.n do
+        local l = ls.lights[i]
+        if l.masked then
+          lg.draw(light_image(post, lg, l.r, l.s), l.x - l.r, l.y - l.r)
+        end
+      end
+      lg.setStencilTest()
+    end
+    lg.setScissor()
+
+    -- composite: world -> screen.canvas, the only place light is applied
+    lg.setCanvas(f.screen_canvas)
+    lg.setBlendMode("replace", "premultiplied")
+    lg.setColor(1, 1, 1, 1)
+    local sh = post.shaders.composite
+    sh:send("u_lut", post.lut)
+    sh:send("u_light", post.light)
+    sh:send("u_shade", post.shade)
+    lg.setShader(sh)
+    lg.draw(f.world, 0, 0)
+    lg.setShader()
+    push(executed, "composite")
+  else
+    lg.setCanvas(f.screen_canvas)
+    lg.setBlendMode("replace", "premultiplied")
+    lg.setColor(1, 1, 1, 1)
+    lg.draw(f.world, 0, 0)
+    push(executed, "blit")
+  end
+
+  local bloom = M.bloom_active(post, s)
+  if s.bloom and not bloom then
+    push(fallbacks, "bloom")
+  end
+  if bloom then
+    local ls = f.ls
+    lg.setCanvas(post.emissive)
+    lg.clear(0, 0, 0, 0)
+    lg.setBlendMode("add", "premultiplied")
+    for i = 1, ls.ne do
+      local e = ls.emissive[i]
+      lg.setColor(e.cr * e.a, e.cg * e.a, e.cb * e.a, e.a)
+      lg.draw(emissive_image(post, lg, e.r), e.x - e.r, e.y - e.r)
+    end
+    lg.setColor(1, 1, 1, 1)
+    lg.setBlendMode("replace", "premultiplied")
+
+    local blur = post.shaders.bloom_blur
+    blur:send("u_texel", { 1 / M.EMIT_W, 1 / M.EMIT_H })
+    lg.setShader(blur)
+    blur:send("u_dir", { 1, 0 })
+    lg.setCanvas(post.bloom_a)
+    lg.clear(0, 0, 0, 0)
+    lg.draw(post.emissive, 0, 0)
+    push(executed, "bloom_blur")
+    blur:send("u_dir", { 0, 1 })
+    lg.setCanvas(post.emissive)
+    lg.clear(0, 0, 0, 0)
+    lg.draw(post.bloom_a, 0, 0)
+    push(executed, "bloom_blur")
+
+    local down = post.shaders.bloom_down
+    down:send("u_texel", { 1 / M.EMIT_W, 1 / M.EMIT_H })
+    lg.setShader(down)
+    lg.setCanvas(post.bloom_b)
+    lg.clear(0, 0, 0, 0)
+    lg.draw(post.emissive, 0, 0, 0, 0.5, 0.5)
+    push(executed, "bloom_down")
+
+    local add = post.shaders.bloom_add
+    local cap = preset.bloom.cap
+    if f.flash ~= "full" then
+      cap = cap / 2 -- C5: reduced (and off) halve the bloom cap
+    end
+    add:send("u_eighth", post.bloom_b)
+    add:send("u_qtexel", { 1 / M.EMIT_W, 1 / M.EMIT_H })
+    add:send("u_etexel", { 1 / M.EIGHTH_W, 1 / M.EIGHTH_H })
+    add:send("u_weights", lighting.bloom_weights)
+    add:send("u_intensity", preset.bloom.intensity)
+    add:send("u_cap", cap)
+    lg.setShader(add)
+    lg.setCanvas(f.screen_canvas)
+    lg.setBlendMode("add", "premultiplied")
+    lg.setScissor(fx0, fy0, fs, fs)
+    lg.draw(post.emissive, 0, 0, 0, 4, 4)
+    lg.setScissor()
+    lg.setShader()
+    push(executed, "bloom_add")
+    post.bloom_cap = cap
+  end
+
+  lg.setShader()
+  lg.setBlendMode("alpha", "alphamultiply")
+  lg.setColor(1, 1, 1, 1)
+  post.executed = executed
+  post.fallbacks = fallbacks
+  post.frames = post.frames + 1
+end
+
+-- The shader-off path alone (tests and the `--post=off` reference).
 function M.present(post, lg, world)
   lg.setBlendMode("replace", "premultiplied")
   lg.setColor(1, 1, 1, 1)
   lg.draw(world, 0, 0)
   lg.setBlendMode("alpha", "alphamultiply")
   post.executed = { "blit" }
+  post.fallbacks = {}
   post.frames = post.frames + 1
 end
 

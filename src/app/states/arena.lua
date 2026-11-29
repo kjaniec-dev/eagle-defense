@@ -16,6 +16,9 @@
 --   F9  show/hide the debug strip (key help, tick, messages; G3 R2)
 --   F10 flash accessibility: full -> reduced -> off -> full (C5, T1;
 --       independent control)
+--   1   lighting on/off      2  bloom on/off      3  CRT on/off
+--   4   all post effects on/off (lights and bloom together)
+--   5   lighting preset: subtle -> balanced -> cinematic (R3, C5)
 -- The players' level has exactly one control, F7: F5 does not offer it.
 
 local sim = require("src.sim.sim")
@@ -27,6 +30,8 @@ local tuning_edit = require("src.app.tuning_edit")
 local args = require("src.app.args")
 local presentation = require("src.render.presentation")
 local fxm = require("src.render.fx")
+local post = require("src.render.post")
+local lighting = require("config.lighting")
 
 local M = {}
 
@@ -59,6 +64,17 @@ function M.next_flash(mode)
     end
   end
   return modes[1]
+end
+
+-- The lighting preset after `name` (key 5).
+function M.next_preset(name)
+  local order = lighting.order
+  for i, n in ipairs(order) do
+    if n == name then
+      return order[i % #order + 1]
+    end
+  end
+  return order[1]
 end
 
 function M.new(ctx)
@@ -100,6 +116,8 @@ function M.new(ctx)
     self.flash = ctx.flash or "full"
     self.debug_strip = ctx.debug_hud ~= false
     self.hud_preview = ctx.hud_preview == true
+    -- post effects (R3): independent toggles; they survive F2/F6/F7
+    self.post = post.settings(ctx.post)
     -- F7 level; starts at the committed default (C2), or at a replayed
     -- golden's recorded level (render check)
     self.player_level = self.edit.base.values.arena_player_level
@@ -176,6 +194,17 @@ function M.new(ctx)
       -- to effects already running
       self.flash = M.next_flash(self.flash)
       fxm.set_flash(self.pres.fx, self.flash)
+    elseif key == "1" then
+      self.post.lights = not self.post.lights
+    elseif key == "2" then
+      self.post.bloom = not self.post.bloom
+    elseif key == "3" then
+      self.post.crt = not self.post.crt
+    elseif key == "4" then
+      local on = not (self.post.lights or self.post.bloom)
+      self.post.lights, self.post.bloom = on, on
+    elseif key == "5" then
+      self.post.preset = M.next_preset(self.post.preset)
     elseif key == "f8" then
       -- Save an independent snapshot; the live recording continues as is.
       local path, err = ctx.save_replay(replay.snapshot(self.recording, self.world))
@@ -212,6 +241,7 @@ function M.new(ctx)
       flash = self.flash,
       debug_strip = self.debug_strip,
       hud_preview = self.hud_preview,
+      post = self.post,
       edit = self.edit,
       modified = self.edit:modified(),
       save_status = self.save_status,

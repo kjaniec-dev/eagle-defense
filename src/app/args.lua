@@ -13,7 +13,14 @@
 --   --render-check=PATH  replay a golden in the real app and check the
 --                      terrain cells, palette and placement (G3 C4)
 --   --fault=NAME[,NAME]  debug-only faults for mutation proofs (G3 C4):
---                      drop-terrain-event, no-terrain-recovery
+--                      drop-terrain-event, no-terrain-recovery,
+--                      bad-shader:<pass> (an invalid GLSL source for one
+--                      pass: induced fallback tests only, C5)
+--   --post=on|off      all post effects (lights and bloom; R3, default on)
+--   --lights=on|off    palette-ramp lighting (default on)
+--   --bloom=on|off     capped emissive bloom (default on)
+--   --crt=on|off       CRT pass at window resolution (default off)
+--   --preset=NAME      lighting preset: subtle, balanced (default), cinematic
 
 local viewport = require("src.render.viewport")
 
@@ -27,6 +34,16 @@ M.DEFAULT_ARENA = M.ARENAS[1]
 -- Debug-only fault injections (never on in play): each makes one
 -- render-check mutation observable (tools/render_check.sh).
 M.FAULTS = { ["drop-terrain-event"] = true, ["no-terrain-recovery"] = true }
+-- Shader passes --fault=bad-shader:<pass> may break (src/render/post.lua).
+M.SHADER_FAULTS = { composite = true, bloom_blur = true, bloom_down = true, bloom_add = true }
+M.PRESETS = { subtle = true, balanced = true, cinematic = true }
+
+local function on_off(key, value)
+  if value ~= "on" and value ~= "off" then
+    error("--" .. key .. " expects on or off, got " .. value, 0)
+  end
+  return value == "on"
+end
 
 function M.parse(argv)
   local opts = { smoke = nil, smoke_out = nil }
@@ -84,11 +101,33 @@ function M.parse(argv)
     elseif key == "fault" then
       opts.faults = opts.faults or {}
       for name in value:gmatch("[^,]+") do
-        if not M.FAULTS[name] then
+        local pass = name:match("^bad%-shader:(.+)$")
+        if pass then
+          if not M.SHADER_FAULTS[pass] then
+            error("--fault: unknown shader pass " .. pass, 0)
+          end
+          opts.shader_faults = opts.shader_faults or {}
+          opts.shader_faults[pass] = true
+        elseif not M.FAULTS[name] then
           error("--fault: unknown fault " .. name, 0)
+        else
+          opts.faults[name] = true
         end
-        opts.faults[name] = true
       end
+    elseif key == "post" then
+      local on = on_off(key, value)
+      opts.lights, opts.bloom = on, on
+    elseif key == "lights" then
+      opts.lights = on_off(key, value)
+    elseif key == "bloom" then
+      opts.bloom = on_off(key, value)
+    elseif key == "crt" then
+      opts.crt = on_off(key, value)
+    elseif key == "preset" then
+      if not M.PRESETS[value] then
+        error("--preset expects subtle, balanced or cinematic, got " .. value, 0)
+      end
+      opts.preset = value
     elseif key == "arena" then
       local known = false
       for _, name in ipairs(M.ARENAS) do

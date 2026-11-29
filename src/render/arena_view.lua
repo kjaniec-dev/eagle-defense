@@ -35,10 +35,15 @@ local terrain_view = require("src.render.terrain_view")
 local post_mod = require("src.render.post")
 local hud = require("src.ui.hud")
 local conceal = require("src.render.conceal")
+local lights = require("src.render.lights")
+local lighting = require("config.lighting")
+local terrain_codes = require("src.sim.terrain")
 
 local M = {}
 
 local world_canvas, post, last_terrain
+local forest_for, forest_mesh -- the forest mesh of one presentation state
+local post_opts = {} -- post stack options (fault injection), set by the app
 
 local FX = atlas.FX
 
@@ -117,6 +122,10 @@ end
 M.hidden_clip = hidden_clip
 
 function M.PAINTERS.shadows(d)
+  -- with the lit path the shadows go into the shade mask instead (C2)
+  if post_mod.lights_active(post, d.settings) then
+    return
+  end
   local lg, img = d.lg, atlas.image(FX)
   for _, t in ipairs(d.view.tanks) do
     local name, _, dir = tank_sprite(t)
@@ -295,9 +304,95 @@ function M.PAINTERS.effects(d)
   draw_markers(d, "above")
 end
 
+-- Drop-shadow masks into the shade canvas (lit path): the same boxes as
+-- the shader-off shadows; a tank fully hidden in the forest casts none
+-- (the post stack also zeroes every forest cell of the shade mask).
+local function draw_shade(d)
+  local lg = d.lg
+  local fxdata = d.fxdata
+  local meta = atlas.get(FX).meta
+  for _, t in ipairs(d.view.tanks) do
+    if conceal.classify(d.w.cells, t.x - d.fx0, t.y - d.fy0, t.size, t.size) ~= "hidden" then
+      local name, _, dir = tank_sprite(t)
+      local mask = post_mod.shadow_mask(post, lg, fxdata, meta, "shadow_" .. name, dir)
+      lg.draw(mask, t.x + 2, t.y + 2)
+    end
+  end
+end
+
+-- Light and emissive sources of this frame (src/render/lights.lua).
+local function collect_lights(d)
+  local bullets = d.light_bullets
+  local n = 0
+  for i, b in ipairs(d.view.bullets) do
+    n = i
+    local e = bullets[i]
+    if not e then
+      e = {}
+      bullets[i] = e
+    end
+    e.x, e.y, e.size = b.x, b.y, b.size
+    e.variant = M.bullet_variant(d.w.bullets[i], d.w.tuning)
+  end
+  for i = #bullets, n + 1, -1 do
+    bullets[i] = nil
+  end
+  local s = d.settings
+  return lights.collect(post.ls, {
+    cells = d.w.cells,
+    fx0 = d.fx0,
+    fy0 = d.fy0,
+    bullets = bullets,
+    fx = d.p.fx,
+    decor = d.p.decor,
+    tick = d.w.tick,
+    flash = d.p.fx.flash,
+    preset = lighting.presets[s.preset] or lighting.presets[lighting.default],
+    sources = lighting.sources,
+    bloom = s.bloom,
+  })
+end
+
+local light_bullets = {}
+
 function M.PAINTERS.post(d)
-  d.lg.setCanvas(d.screen_canvas)
-  post_mod.present(post, d.lg, world_canvas)
+  local lg = d.lg
+  local s = d.settings
+  if not s.lights and not s.bloom then
+    lg.setCanvas(d.screen_canvas)
+    post_mod.present(post, lg, world_canvas)
+    return
+  end
+  if forest_for ~= d.p then
+    forest_for = d.p
+    forest_mesh =
+      post_mod.forest_mesh(lg, d.w.cells, terrain_codes.CODE.forest, conceal.N, conceal.CELL)
+  end
+  if not d.fxdata then
+    d.fxdata = M.fx_imagedata()
+  end
+  d.light_bullets = light_bullets
+  local ls = collect_lights(d)
+  post_mod.render(post, lg, {
+    world = world_canvas,
+    screen_canvas = d.screen_canvas,
+    settings = s,
+    flash = d.p.fx.flash,
+    ls = ls,
+    forest = forest_mesh,
+    draw_shadows = function()
+      draw_shade(d)
+    end,
+  })
+end
+
+local fx_imagedata
+-- The fx atlas pixels (shade masks are derived from its shadow sprites).
+function M.fx_imagedata()
+  if not fx_imagedata then
+    fx_imagedata = love.image.newImageData(atlas.get(FX).meta.image)
+  end
+  return fx_imagedata
 end
 
 function M.PAINTERS.hud(d)
@@ -316,10 +411,11 @@ function M.context(st)
   if not world_canvas then
     world_canvas = lg.newCanvas(pres.CANVAS_W, pres.CANVAS_H, { dpiscale = 1 })
     world_canvas:setFilter("nearest", "nearest")
-    post = post_mod.new()
+    post = post_mod.new(post_opts)
   end
   local w = st.world
   return {
+    settings = st.post or M.DEFAULT_SETTINGS,
     lg = lg,
     st = st,
     w = w,
@@ -363,6 +459,9 @@ function M.internal_canvases()
     list[#list + 1] = { "terrain", tv.canvas, pres.FIELD_PX, pres.FIELD_PX }
     list[#list + 1] = { "canopy", tv.canopy, pres.FIELD_PX, pres.FIELD_PX }
   end
+  for _, c in ipairs(post_mod.canvases(post)) do
+    list[#list + 1] = c
+  end
   return list
 end
 
@@ -370,10 +469,30 @@ function M.post_report()
   return post and post.executed or {}
 end
 
+-- Requested passes that could not run last frame (C5: a failure in a
+-- shader-on run), and the shader compile errors.
+function M.post_fallbacks()
+  return post and post.fallbacks or {}
+end
+
+function M.post_state()
+  return post
+end
+
+-- Post stack options for the next M.reset() / first frame: { faults =
+-- { <shader> = true } } (debug fault injection, --fault=bad-shader:<name>).
+function M.configure(opts)
+  post_opts = opts or {}
+end
+
+-- Default post settings when the state does not carry any (tests).
+M.DEFAULT_SETTINGS = { lights = false, bloom = false, crt = false, preset = lighting.default }
+
 -- Drops the cached canvases, atlases and palette (tests that swap the
 -- graphics backend).
 function M.reset()
   world_canvas, post, last_terrain = nil, nil, nil
+  forest_for, forest_mesh, fx_imagedata = nil, nil, nil
   atlas.reset()
   palette.reset()
   hud.reset()

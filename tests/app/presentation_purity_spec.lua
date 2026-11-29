@@ -15,8 +15,9 @@
 --     palette colours on the screen canvas);
 --   * the pipeline really looked at the world: one units sprite per present
 --     tank (or its hit flash), a projectile sprite and trail per bullet,
---     the animated terrain batch, the canopy and exactly one post blit with
---     blend mode `replace` and no `multiply` blend (C2).
+--     the animated terrain batch, the canopy and exactly one draw of the
+--     world canvas with blend mode `replace` (through the composite shader
+--     on the lit path, R3) and no `multiply` blend (C2).
 -- And per replay: the checkpoint hashes equal the pure run and the golden.
 
 local fs = require("tools.lib.fs")
@@ -172,8 +173,17 @@ describe("presentation purity (eight goldens, full presentation attached)", func
             #sd == #view.tanks - flashing + portraits,
             ("%s tick %d: %d units sprite draws"):format(name, w.tick, #sd)
           )
-          local all = stub.sprite_draws()
           local world_canvas = arena_view.world_canvas()
+          local all = {}
+          for _, d in ipairs(stub.sprite_draws()) do
+            -- light and emissive stamps and shade masks are built at run
+            -- time (R3); they only ever go into the post canvases
+            if stub.calls_image_data(d) then
+              assert(d.canvas ~= world_canvas, "a light stamp drawn into the world canvas")
+            else
+              all[#all + 1] = d
+            end
+          end
           for _, d in ipairs(all) do
             assert(d.sprite, "a sprite draw outside the atlas rectangles")
             assert(d.n == 4, ("%s tick %d: draw with %d arguments"):format(name, w.tick, d.n))
@@ -213,10 +223,15 @@ describe("presentation purity (eight goldens, full presentation attached)", func
           local batches = stub.draws_of("SpriteBatch")
           assert(#batches >= 1, "the animated terrain layer was not drawn")
           local blits, canopy = 0, 0
+          local post = arena_view.post_state()
+          local lit = post.executed[1] == "composite"
           for _, c in ipairs(stub.draws_of("Canvas")) do
             if c.args[1] == world_canvas then
               blits = blits + 1
               assert.are.equal("replace", c.blend)
+              -- C2: the world reaches the screen exactly once, through the
+              -- composite shader (lit) or the plain blit (lights off)
+              assert.are.equal(lit and post.shaders.composite or nil, c.shader)
             elseif c.canvas == world_canvas then
               canopy = canopy + 1
             end

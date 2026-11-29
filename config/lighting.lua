@@ -1,0 +1,139 @@
+-- Lighting and bloom presentation data (G3 R3; G3_PLAN §10, C2, C5,
+-- §18.14). Render-only: src/sim must not require this file.
+--
+-- Light levels are palette-ramp steps (the composite moves a colour one
+-- place along its lighting chain per step, art/src/light_ramps.lua). A light
+-- stamp is a pixel-art disc of `radius` canvas pixels whose centre adds
+-- `steps` steps, falling off ring by ring (2 x 2 ordered dither between
+-- rings). The light canvas has one texel per 2 x 2 canvas pixels.
+--
+-- Sources (src/render/lights.lua):
+--   projectile  steady glow around every projectile (also with flash off)
+--   muzzle, impact, cancel, fireball, flash, spawn
+--               transient impulses keyed by the effect's drawn frame; the
+--               flash mode applies (reduced: at most 1 step and no
+--               full-bright frame; off: none)
+--   beacon      the showcase HQ emblem's lamp: a slow pulse (steady with
+--               flash reduced or off)
+-- `emissive` entries are bloom sources (colour 0..1 per channel, radius in
+-- emissive texels of 4 x 4 canvas pixels).
+
+return {
+  default = "balanced",
+  order = { "subtle", "balanced", "cinematic" },
+
+  -- ambient: light-level offset of the whole battlefield (0 = neutral)
+  -- step_bias: added to every light's steps (results clamped to 1..4)
+  -- radius_num/radius_den: light radius scale (integer maths)
+  -- shadow: drop-shadow depth in ramp steps (shade mask)
+  -- bloom: intensity and per-channel cap (C5: reduced/off halve the cap)
+  presets = {
+    subtle = {
+      ambient = 0,
+      step_bias = -1,
+      radius_num = 3,
+      radius_den = 4,
+      shadow = 1,
+      bloom = { intensity = 0.7, cap = 0.16 },
+    },
+    balanced = {
+      ambient = 0,
+      step_bias = 0,
+      radius_num = 1,
+      radius_den = 1,
+      shadow = 2,
+      bloom = { intensity = 1.0, cap = 0.24 },
+    },
+    cinematic = {
+      ambient = -1,
+      step_bias = 1,
+      radius_num = 5,
+      radius_den = 4,
+      shadow = 2,
+      bloom = { intensity = 1.3, cap = 0.32 },
+    },
+  },
+
+  -- bloom level weights (1/4, 1/8) for the bloom_add shader
+  bloom_weights = { 0.6, 0.4 },
+
+  sources = {
+    projectile = {
+      transient = false,
+      light = { radius = 10, steps = 1 },
+      emissive = {
+        radius = 1,
+        player = { 1.0, 0.82, 0.35, 0.55 },
+        fast = { 1.0, 0.82, 0.35, 0.55 },
+        power = { 1.0, 0.9, 0.55, 0.7 },
+        enemy = { 1.0, 0.42, 0.25, 0.55 },
+      },
+    },
+    -- per-frame entries: { radius, steps, emissive radius (0 = none), emissive alpha }
+    muzzle = {
+      transient = true,
+      color = { 1.0, 0.78, 0.36 },
+      frames = { { 18, 2, 2, 0.9 }, { 14, 1, 1, 0.6 }, { 10, 1, 0, 0 } },
+    },
+    impact = {
+      transient = true,
+      color = { 1.0, 0.72, 0.4 },
+      frames = { { 12, 2, 1, 0.7 }, { 10, 1, 1, 0.45 }, { 8, 1, 0, 0 }, { 6, 1, 0, 0 } },
+    },
+    cancel = {
+      transient = true,
+      color = { 1.0, 0.85, 0.5 },
+      frames = {
+        { 16, 2, 2, 0.9 },
+        { 14, 2, 1, 0.6 },
+        { 12, 1, 1, 0.4 },
+        { 10, 1, 0, 0 },
+        { 8, 1, 0, 0 },
+      },
+    },
+    -- the 40 px fireball (10 frames): bright core early, cooling to smoke
+    fireball = {
+      transient = true,
+      color = { 1.0, 0.6, 0.25 },
+      frames = {
+        { 34, 3, 3, 1.0 },
+        { 36, 3, 3, 1.0 },
+        { 36, 3, 3, 0.9 },
+        { 34, 2, 3, 0.75 },
+        { 32, 2, 2, 0.6 },
+        { 28, 2, 2, 0.45 },
+        { 24, 1, 1, 0.3 },
+        { 20, 1, 0, 0 },
+        { 16, 1, 0, 0 },
+        { 12, 1, 0, 0 },
+      },
+    },
+    -- the explosion's full-bright flash (drawn only with flash "full")
+    flash = {
+      transient = true,
+      color = { 1.0, 0.9, 0.7 },
+      frames = { { 40, 4, 4, 1.0 }, { 36, 3, 3, 0.8 } },
+    },
+    spawn = {
+      transient = true,
+      color = { 0.75, 0.9, 1.0 },
+      frames = {
+        { 12, 1, 0, 0 },
+        { 14, 1, 0, 0 },
+        { 16, 1, 1, 0.3 },
+        { 16, 1, 1, 0.35 },
+        { 16, 2, 1, 0.4 },
+        { 16, 2, 1, 0.45 },
+        { 18, 2, 2, 0.6 },
+        { 14, 1, 1, 0.3 },
+      },
+    },
+    beacon = {
+      transient = false,
+      color = { 1.0, 0.8, 0.4 },
+      period = 64, -- ticks of one pulse
+      low = { 16, 1, 1, 0.35 },
+      high = { 20, 2, 1, 0.6 },
+    },
+  },
+}

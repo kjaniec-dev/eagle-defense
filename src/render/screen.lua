@@ -32,6 +32,11 @@ function Screen:finish()
   love.graphics.setCanvas()
 end
 
+-- The CRT shader for the next presents, or nil (src/render/shaders/crt).
+function Screen:set_crt(shader)
+  self.crt = shader
+end
+
 function Screen:cycle_mode()
   self.mode = viewport.next_mode(self.mode)
 end
@@ -56,9 +61,22 @@ function Screen:present()
 
   love.graphics.clear(0, 0, 0, 1)
   love.graphics.setColor(1, 1, 1, 1)
+  self.crt_executed = false
   if self.mode == "integer" then
     local lx, ly, ls = viewport.to_logical(vp, dpi)
+    local crt = self.crt
+    if crt then
+      -- optional CRT pass at window resolution (R3; off by default, never
+      -- in smoke runs): it reads screen.canvas and never writes it
+      crt:send("u_src_size", { self.w, self.h })
+      crt:send("u_scale", vp.scale)
+      love.graphics.setShader(crt)
+    end
     love.graphics.draw(self.canvas, lx, ly, 0, ls)
+    if crt then
+      love.graphics.setShader()
+      self.crt_executed = true
+    end
   else
     local k = vp.prescale
     local pre = ensure_prescaled(self, k)

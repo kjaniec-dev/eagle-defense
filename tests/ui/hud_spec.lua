@@ -118,8 +118,14 @@ describe("ui.hud drawing", function()
     stub.clear()
     local colors = {}
     local set = stub.love.graphics.setColor
+    local world = require("src.render.arena_view").world_canvas
     stub.love.graphics.setColor = function(r, g, b, a)
-      colors[#colors + 1] = { r, g, b, a }
+      -- colours drawn on the screen or world canvas; the R3 post canvases
+      -- (shade, light, emissive) hold data values, not drawn colours
+      local c = stub.love.graphics.getCanvas()
+      if c == nil or c == world() then
+        colors[#colors + 1] = { r, g, b, a }
+      end
       return set(r, g, b, a)
     end
     st:draw()
