@@ -34,6 +34,12 @@ local function read(path)
   return s
 end
 
+local function write_abs(path, bytes)
+  local f = assert(io.open(path, "wb"))
+  f:write(bytes)
+  f:close()
+end
+
 local function write(path, bytes)
   local f = assert(io.open(ROOT .. "/" .. path, "wb"))
   f:write(bytes)
@@ -117,6 +123,7 @@ end
 
 local function cmd_build()
   local out = artbuild.build(read)
+  write("assets/sprites/palette.lua", artbuild.palette_text(out.palette))
   for _, name in ipairs(out.order) do
     local a = out.atlases[name]
     local img = to_imagedata(a.grid, out.palette)
@@ -181,6 +188,15 @@ local function cmd_check()
         print(("art-check: %s matches the frozen approved baseline"):format(name))
       end
     end
+  end
+  local ptext = read("assets/sprites/palette.lua")
+  local pdec = ptext and serialize.decode(ptext)
+  if
+    not pdec
+    or serialize.encode(pdec)
+      ~= serialize.encode(assert(serialize.decode(artbuild.palette_text(out.palette))))
+  then
+    add({ "assets/sprites/palette.lua: missing or differs from art/palette.gpl" })
   end
   local report = artrules.check(out)
   add(report.problems)
@@ -251,6 +267,9 @@ local function cmd_compare(before_root, dir)
     return s
   end)
   for _, aname in ipairs(after.order) do
+    if not before.atlases[aname] then
+      goto continue
+    end
     local sheets = {
       {
         name = aname .. "-before-after",
@@ -272,6 +291,51 @@ local function cmd_compare(before_root, dir)
         print("compare: " .. path)
       end
     end
+    ::continue::
+  end
+  return 0
+end
+
+-- Cells of an arena (src/sim/level, read only): config arenas through the
+-- G1 loader, level-format arenas from levels/arenas/.
+local function arena_cells(name)
+  local level = require("src.sim.level")
+  local built = level.load_arena(name, function(n)
+    return read("levels/arenas/" .. n .. ".lua")
+  end)
+  local cells = {}
+  for i, v in ipairs(built.cells) do
+    cells[i] = v
+  end
+  return cells
+end
+
+-- G3 R2 terrain scenes: the classification frame of each arena (terrain
+-- cache + animated layer + canopy) composed on the CPU from the same
+-- operation plan the game runs (src/render/terrain_plan.lua).
+local function cmd_terrain(dir)
+  local terrainsheet = require("tools.lib.terrainsheet")
+  local out = artbuild.build(read)
+  for _, name in ipairs({ "g1_arena", "g2_terrain" }) do
+    local cells = arena_cells(name)
+    local g = terrainsheet.field(out, cells, cells, 0)
+    for _, zoom in ipairs({ 1, 3 }) do
+      local path = ("%s/terrain-%s-%dx.png"):format(dir, name, zoom)
+      write_abs(path, png_bytes(to_imagedata(g, out.palette, zoom)))
+      print("terrain: " .. path)
+    end
+  end
+  return 0
+end
+
+-- Whole atlases enlarged on a neutral background (quick visual check).
+local function cmd_atlas_view(dir, zoom)
+  local out = artbuild.build(read)
+  for _, name in ipairs(out.order) do
+    local a = out.atlases[name]
+    local path = ("%s/atlas-%s-%dx.png"):format(dir, name, zoom)
+    write_abs(path, png_bytes(to_imagedata(a.grid, out.palette, zoom, { 0.3, 0.32, 0.36 })))
+    print("atlas: " .. path)
   end
   return 0
 end
@@ -346,6 +410,11 @@ function love.run()
       status = cmd_check()
     elseif args[1] == "--sheet" then
       status = cmd_sheet(assert(args[2], "usage: --sheet <dir>"))
+    elseif args[1] == "--atlas-view" then
+      status =
+        cmd_atlas_view(assert(args[2], "usage: --atlas-view <dir> [zoom]"), tonumber(args[3]) or 4)
+    elseif args[1] == "--terrain" then
+      status = cmd_terrain(assert(args[2], "usage: --terrain <dir>"))
     elseif args[1] == "--ab" then
       status = cmd_ab(assert(args[2], "usage: --ab <dir>"))
     elseif args[1] == "--compare" then

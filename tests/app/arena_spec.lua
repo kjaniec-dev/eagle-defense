@@ -228,20 +228,24 @@ describe("app.states.arena", function()
     assert.are.equal(1, st.world.tick)
   end)
 
-  it("turns sim events into aging presentation effects without touching the sim", function()
+  it("turns sim events into presentation effects without touching the sim", function()
     local st = new_state()
     local before = sim.hash(st.world)
-    local fx = arena_state.update_fx({}, {
-      { type = "tank_hit", tank = 3, x = 10, y = 20 },
-      { type = "bullet_cancel", x = 5, y = 6 },
+    local fxm = require("src.render.fx")
+    local pres = require("src.render.presentation")
+    pres.update(st.pres, {
+      { type = "tank_hit", tank = 3, by = 1, bullet = 9, friendly = false, x = 640, y = 1280 },
+      { type = "bullet_cancel", a = 1, b = 2, x = 512, y = 768 },
       { type = "respawn_blocked", tank = 1 },
-    })
-    assert.are.equal(2, #fx)
-    for _ = 1, 10 do
-      fx = arena_state.update_fx(fx, {})
+    }, st.world)
+    assert.is_true(st.pres.fx.stats.active > 0) -- sparks and the cancel flash
+    assert.is_true(fxm.flashing(st.pres.fx, 3)) -- the dummy's hit flash
+    assert.is_true(st.pres.fx.blocked[1])
+    for _ = 1, 40 do
+      pres.update(st.pres, {}, st.world)
     end
-    assert.are.equal(1, #fx) -- the cancel spark (10 ticks) has expired
-    assert.are.equal("tank_hit", fx[1].type)
+    assert.are.equal(0, st.pres.fx.stats.active) -- every effect has expired
+    assert.is_false(fxm.flashing(st.pres.fx, 3))
     assert.are.equal(before, sim.hash(st.world))
   end)
 end)

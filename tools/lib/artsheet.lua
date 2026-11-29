@@ -149,9 +149,11 @@ local function closeup_sheet(out, aname, classes)
   return grid
 end
 
+-- The R1 hero sheets (units atlas only; the R2 terrain, effects and HUD
+-- have their own sheets in tools/lib/r2sheet.lua).
 function M.sheets(out)
   local list = {}
-  for _, aname in ipairs(out.order) do
+  for _, aname in ipairs({ "units" }) do
     list[#list + 1] =
       { name = aname .. "-sheet", grid = units_sheet(out, aname), zooms = { 1, 3, 6 } }
     list[#list + 1] =
@@ -254,7 +256,7 @@ function M.animations(out)
   local pal = out.palette
   local bg = spritec.idx(pal, "asph2")
   local mark = spritec.idx(pal, "asph4")
-  for _, aname in ipairs(out.order) do
+  for _, aname in ipairs({ "units" }) do -- R1 tank previews (R2: tools/lib/r2sheet)
     local atlas = out.atlases[aname]
     for _, g in ipairs(images_by(atlas)) do
       local info = atlas.meta.sprites[g.name]

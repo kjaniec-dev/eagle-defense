@@ -2,7 +2,8 @@
 -- smoke scripts and golden inputs, draws every tick through a recording
 -- love.graphics stub, and the drawn sprites are decoded back to atlas
 -- entries. Proves which sprite, direction and track frame each tank shows,
--- where it is drawn, and that a hit dummy blinks.
+-- where it is drawn, and that a hit dummy shows its hit flash (G3 R2: the
+-- dummy is never destroyed; it lights up, 2 ticks on, 2 off, twice).
 
 local fs = require("tools.lib.fs")
 local serialize = require("src.core.serialize")
@@ -14,6 +15,8 @@ local layout = require("src.render.layout")
 local anim = require("src.render.anim")
 local pres = require("config.presentation")
 local gfx_stub = require("tests.render.gfx_stub")
+local fx = require("src.render.fx")
+local arena_view = require("src.render.arena_view")
 
 local function new_state(arena)
   local ctx = {
@@ -29,14 +32,9 @@ local function new_state(arena)
   return st
 end
 
--- True when tank `id` is on a blink-off tick of its hit flash.
+-- True when dummy `id` shows its hit-flash sprite this tick.
 local function flashing(st, id)
-  for _, f in ipairs(st.fx) do
-    if f.type == "tank_hit" and f.tank == id and f.ttl % 4 >= 2 then
-      return true
-    end
-  end
-  return false
+  return st.world.tanks[id].kind ~= "player" and fx.flashing(st.pres.fx, id)
 end
 
 local function expected_sprite(t)
@@ -53,7 +51,14 @@ local function tick_and_draw(st, stub, frame)
   st:tick(frame)
   stub.clear()
   st:draw()
-  local draws = stub.sprite_draws()
+  -- units sprites drawn into the world canvas (the HUD portraits go to the
+  -- screen canvas after the post blit)
+  local draws = {}
+  for _, d in ipairs(stub.sprite_draws(nil, "units")) do
+    if d.canvas == arena_view.world_canvas() then
+      draws[#draws + 1] = d
+    end
+  end
   local view = layout.build(st.world, pres.TILE_PX, pres.FIELD_X, pres.FIELD_Y)
   local by_id = {}
   for _, d in ipairs(draws) do
@@ -87,14 +92,14 @@ describe("render tanks painter (R1 sprites in play)", function()
         for _, t in ipairs(view.tanks) do
           local d = by_id[t.id]
           if flashing(st, t.id) then
-            assert.is_nil(d, ("tick %d: tank %d drawn on a blink-off tick"):format(tick, t.id))
+            assert.is_nil(d, ("tick %d: tank %d drawn on a hit-flash tick"):format(tick, t.id))
           else
             visible = visible + 1
             assert.is_truthy(d, ("tick %d: tank %d not drawn"):format(tick, t.id))
             local name, variant, dir = expected_sprite(t)
-            local frame = anim.track_frame(st.anim, t.id, name == "lancer" and 3 or 1)
+            local frame = anim.track_frame(st.pres.anim, t.id, name == "lancer" and 3 or 1)
             assert.are.same(
-              { name = name, variant = variant, dir = dir, frame = frame },
+              { atlas = "units", name = name, variant = variant, dir = dir, frame = frame },
               d.sprite,
               ("tick %d tank %d"):format(tick, t.id)
             )
@@ -102,7 +107,7 @@ describe("render tanks painter (R1 sprites in play)", function()
             assert.are.same({ 1, 1, 1, 1 }, d.color)
           end
         end
-        assert.are.equal(visible, #draws, "tick " .. tick) -- nothing else is a sprite yet
+        assert.are.equal(visible, #draws, "tick " .. tick) -- one units sprite per shown tank
         p1_frames[tick] = by_id[1] and by_id[1].sprite.frame or 0 -- 0: blinking
         p2_frames[tick] = by_id[2] and by_id[2].sprite.frame or 0
       end
@@ -143,30 +148,34 @@ describe("render tanks painter (R1 sprites in play)", function()
     assert.is_true(drive_changes >= 20, "frame changes while driving " .. drive_changes)
   end)
 
-  it("a hit dummy blinks (sprite skipped on flash ticks) and is drawn again", function()
+  it("a hit dummy shows its hit flash (never destroyed) and is drawn again", function()
     local r =
       assert(serialize.decode(assert(fs.read("tests/fixtures/replays/shooting_gallery.lua"))))
     local st = new_state(r.arena)
-    local hits, hidden, shown_in_flash, shown_after = 0, 0, 0, 0
+    local hits, flash_ticks, shown_after = 0, 0, 0
+    local prev = {}
     for i, code in ipairs(replay.expand(r.frames)) do
       local by_id, view = tick_and_draw(st, stub, replay.decode_frame(code))
+      local fx_draws = stub.sprite_draws(nil, "fx")
       for _, t in ipairs(view.tanks) do
         if t.kind ~= "player" then
-          local in_flash = false
-          for _, f in ipairs(st.fx) do
-            if f.type == "tank_hit" and f.tank == t.id then
-              in_flash = true
-              if f.ttl == f.max then
-                hits = hits + 1
-              end
+          local wt = st.world.tanks[t.id]
+          if prev[t.id] and wt.hits > prev[t.id] then
+            hits = hits + (wt.hits - prev[t.id])
+          end
+          prev[t.id] = wt.hits
+          local drawn = by_id[t.id] ~= nil
+          local flash_drawn = false
+          for _, d in ipairs(fx_draws) do
+            if d.sprite.name:match("^hitflash_") and d.x == t.x and d.y == t.y then
+              flash_drawn = true
+              assert.are.equal("hitflash_" .. expected_sprite(t), d.sprite.name)
             end
           end
-          local drawn = by_id[t.id] ~= nil
-          assert.are.equal(not flashing(st, t.id), drawn, "tick " .. i)
-          if not drawn then
-            hidden = hidden + 1
-          elseif in_flash then
-            shown_in_flash = shown_in_flash + 1
+          assert.are.equal(flashing(st, t.id), flash_drawn, "tick " .. i)
+          assert.are_not.equal(drawn, flash_drawn, "tick " .. i) -- exactly one of the two
+          if flash_drawn then
+            flash_ticks = flash_ticks + 1
           elseif hits > 0 then
             shown_after = shown_after + 1
           end
@@ -174,9 +183,8 @@ describe("render tanks painter (R1 sprites in play)", function()
       end
     end
     assert.is_true(hits > 0, "the golden hits a dummy")
-    -- 12-tick flash: 2 ticks off, 2 on -> half of each flash is hidden
-    assert.are.equal(6 * hits, hidden)
-    assert.are.equal(6 * hits, shown_in_flash)
+    -- 8-tick flash: 2 on, 2 off, 2 on, 2 off -> 4 flash ticks per hit
+    assert.are.equal(4 * hits, flash_ticks)
     assert.is_true(shown_after > 0)
   end)
 end)

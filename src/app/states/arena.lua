@@ -13,6 +13,8 @@
 --       arena; recorded as player_level, never debug tuning
 --   F8  save the recording (arena, arena_id, player_level) to the save
 --       directory
+--   F9  show/hide the debug strip (key help, tick, messages; G3 R2)
+--   F10 flash accessibility: full <-> reduced (C5; independent control)
 -- The players' level has exactly one control, F7: F5 does not offer it.
 
 local sim = require("src.sim.sim")
@@ -22,7 +24,7 @@ local level = require("src.sim.level")
 local arena_mod = require("src.sim.arena")
 local tuning_edit = require("src.app.tuning_edit")
 local args = require("src.app.args")
-local anim = require("src.render.anim")
+local presentation = require("src.render.presentation")
 
 local M = {}
 
@@ -33,15 +35,6 @@ M.SEED = 1
 -- Ticks the F8 save result stays on the HUD.
 M.SAVE_STATUS_TTL = 180
 
--- Presentation effects driven by sim events (never feed back into the sim).
-local FX_TTL = {
-  tank_hit = 12,
-  bullet_cancel = 10,
-  bullet_hit_solid = 6,
-  tank_respawn = 30,
-  shot = 4,
-}
-
 -- The next arena in the F6 cycle.
 function M.next_arena(name)
   for i, a in ipairs(M.ARENAS) do
@@ -50,34 +43,6 @@ function M.next_arena(name)
     end
   end
   return M.ARENAS[1]
-end
-
--- Pure: turns one tick's sim events into effect records and ages the old
--- ones. Returns the new list.
-function M.update_fx(fx, events)
-  local out = {}
-  for _, f in ipairs(fx) do
-    if f.ttl > 1 then
-      f.ttl = f.ttl - 1
-      out[#out + 1] = f
-    end
-  end
-  for _, e in ipairs(events) do
-    local ttl = FX_TTL[e.type]
-    if ttl then
-      out[#out + 1] = {
-        type = e.type,
-        ttl = ttl,
-        max = ttl,
-        x = e.x,
-        y = e.y,
-        tank = e.tank,
-        kind = e.kind,
-        friendly = e.friendly,
-      }
-    end
-  end
-  return out
 end
 
 -- ctx.read_level(name) -> text reads levels/arenas/<name>.lua (the app uses
@@ -105,16 +70,23 @@ function M.new(ctx)
       tuning_version = active.version,
       debug_tuned = self.edit:modified(),
     })
-    self.fx = {}
     self.counts = { shots = 0, cancels = 0, destroyed = 0 }
-    -- Derived presentation state (track phases); never on the world (C8).
-    self.anim = anim.new()
-    anim.update(self.anim, self.world)
+    -- Derived presentation state (effects, track phases, the terrain
+    -- cache's dirty set); never on the world (C8). The presentation RNG is
+    -- seeded per arena load, independent of the sim RNG.
+    self.pres = presentation.new(self.world, {
+      seed = M.SEED,
+      flash = self.flash,
+      fault_no_recovery = ctx.faults and ctx.faults["no-terrain-recovery"],
+    })
   end
 
   function state:enter()
     self.edit = tuning_edit.new(tuning.load())
     self.arena_name = ctx.arena or M.DEFAULT_ARENA
+    self.flash = ctx.flash or "full"
+    self.debug_strip = ctx.debug_hud ~= false
+    self.hud_preview = ctx.hud_preview == true
     -- F7 level; starts at the committed default (C2)
     self.player_level = self.edit.base.values.arena_player_level
     self:start()
@@ -150,8 +122,20 @@ function M.new(ctx)
         self.counts.destroyed = self.counts.destroyed + #e.cells
       end
     end
-    self.fx = M.update_fx(self.fx, events)
-    anim.update(self.anim, self.world)
+    if ctx.faults and ctx.faults["drop-terrain-event"] and not self.dropped_event then
+      -- Debug fault (render-check mutation proof only): the presentation
+      -- never sees the first terrain_destroyed event, as if it were lost.
+      local kept = {}
+      for _, e in ipairs(events) do
+        if e.type == "terrain_destroyed" and not self.dropped_event then
+          self.dropped_event = true
+        else
+          kept[#kept + 1] = e
+        end
+      end
+      events = kept
+    end
+    presentation.update(self.pres, events, self.world)
   end
 
   function state:keypressed(key)
@@ -167,6 +151,12 @@ function M.new(ctx)
       self:start()
     elseif key == "f5" then
       edit:toggle()
+    elseif key == "f9" then
+      self.debug_strip = not self.debug_strip
+    elseif key == "f10" then
+      -- flash accessibility control (C5): independent of every other toggle
+      self.flash = self.flash == "full" and "reduced" or "full"
+      self.pres.fx.flash = self.flash
     elseif key == "f8" then
       -- Save an independent snapshot; the live recording continues as is.
       local path, err = ctx.save_replay(replay.snapshot(self.recording, self.world))
@@ -198,9 +188,11 @@ function M.new(ctx)
   function state:draw()
     require("src.render.arena_view").draw({
       world = self.world,
-      fx = self.fx,
-      anim = self.anim,
+      pres = self.pres,
       counts = self.counts,
+      flash = self.flash,
+      debug_strip = self.debug_strip,
+      hud_preview = self.hud_preview,
       edit = self.edit,
       modified = self.edit:modified(),
       save_status = self.save_status,

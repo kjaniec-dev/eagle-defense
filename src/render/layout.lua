@@ -16,7 +16,22 @@ local TILE_U = 256 -- src/sim/units.TILE (render may read sim state, not mutate 
 local CELL_U = 64
 local CELLS = 3328 / CELL_U
 
-M.LAYERS = { "ground", "tanks", "bullets", "forest", "effects", "hud" }
+-- G3 R2 adds passes between the G2 layers and never reorders them: the G2
+-- order ground, tanks, bullets, forest, effects, hud is a subsequence.
+M.LAYERS = {
+  "ground",
+  "decals",
+  "shadows",
+  "tanks",
+  "bullets",
+  "fx_below",
+  "forest",
+  "effects",
+  "post",
+  "hud",
+  "debug",
+}
+M.G2_LAYERS = { "ground", "tanks", "bullets", "forest", "effects", "hud" }
 
 -- Canvas pixel of a simulation coordinate: px = floor(u * tile_px / 256).
 function M.px(u, tile_px)

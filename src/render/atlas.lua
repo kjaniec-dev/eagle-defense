@@ -17,6 +17,9 @@ local serialize = require("src.core.serialize")
 local M = {}
 
 M.UNITS = "assets/sprites/units.lua"
+M.TERRAIN = "assets/sprites/terrain.lua"
+M.FX = "assets/sprites/fx.lua"
+M.UI = "assets/sprites/ui.lua"
 
 local cache = {}
 
@@ -87,6 +90,30 @@ function M.quad(name, variant, dir, frame, path)
     local r = frames[frame]
     assert(r, ("atlas: sprite %s has no frame %s"):format(name, tostring(frame)))
     q = love.graphics.newQuad(r[1], r[2], s.w, s.h, a.meta.width, a.meta.height)
+    a.quads[key] = q
+  end
+  return q
+end
+
+-- A cached quad for a sub-rectangle (sx, sy, w, h) of one sprite image
+-- (sprites without directions; frame 1-based). Terrain cells sample 6 x 6
+-- windows of field-sized textures this way.
+function M.subquad(path, name, variant, frame, sx, sy, w, h)
+  local a = M.get(path)
+  local key = ("%s/%s/%d/%d,%d,%d,%d"):format(name, variant, frame, sx, sy, w, h)
+  local q = a.quads[key]
+  if not q then
+    local s = a.meta.sprites[name]
+    assert(s, ("atlas: unknown sprite %s"):format(tostring(name)))
+    local by_dir = s.rects[variant]
+    assert(by_dir, ("atlas: sprite %s has no variant %s"):format(name, tostring(variant)))
+    local r = by_dir.up[frame]
+    assert(r, ("atlas: sprite %s has no frame %s"):format(name, tostring(frame)))
+    assert(
+      sx >= 0 and sy >= 0 and sx + w <= s.w and sy + h <= s.h,
+      "atlas: sub-rectangle outside sprite"
+    )
+    q = love.graphics.newQuad(r[1] + sx, r[2] + sy, w, h, a.meta.width, a.meta.height)
     a.quads[key] = q
   end
   return q

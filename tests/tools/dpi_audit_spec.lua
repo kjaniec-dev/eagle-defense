@@ -11,11 +11,20 @@ describe("dpi audit (explicit pixel density for graphics resources)", function()
     assert.is_true(checked > 0)
   end)
 
-  it("pins the three internal resources and the native overlay font", function()
+  it("pins the internal canvases and the native overlay font", function()
     local screen = fs.read("src/render/screen.lua")
     assert.is_truthy(screen:find("newCanvas(self.w, self.h, { dpiscale = 1 })", 1, true))
     assert.is_truthy(screen:find("newCanvas(self.w * k, self.h * k, { dpiscale = 1 })", 1, true))
-    assert.is_truthy(fs.read("src/render/arena_view.lua"):find('newFont(10, "mono", 1)', 1, true))
+    -- G3 R2: the world canvas and the terrain cache and canopy canvases
+    -- (the G2 HUD font is gone: the HUD uses the bitmap font atlas)
+    assert.is_truthy(
+      fs.read("src/render/arena_view.lua")
+        :find("newCanvas(pres.CANVAS_W, pres.CANVAS_H, { dpiscale = 1 })", 1, true)
+    )
+    local tv = fs.read("src/render/terrain_view.lua")
+    local _, n = tv:gsub("newCanvas%(plan%.FIELD, plan%.FIELD, { dpiscale = 1 }%)", "")
+    assert.are.equal(2, n)
+    assert.is_nil(fs.read("src/render/arena_view.lua"):find("newFont", 1, true))
     assert.is_truthy(fs.read("src/render/debug_overlay.lua"):find(dpi_audit.NATIVE_MARKER, 1, true))
     -- G3 sprite atlases (C2: every image is loaded at dpiscale 1)
     assert.is_truthy(

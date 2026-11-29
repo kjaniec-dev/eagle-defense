@@ -35,7 +35,7 @@ M.RESERVED_HUES = {
   { "powerup_red", 0, 8 },
   { "armor_violet", 255, 285 },
 }
-M.GAMEPLAY_CLASSES = { tank = true, dummy = true, hq = true }
+M.GAMEPLAY_CLASSES = { tank = true, dummy = true, hq = true, projectile = true }
 
 local function srgb_lin(c)
   c = c / 255
@@ -201,6 +201,26 @@ end
 
 local TURNS = { up = 0, right = 1, down = 2, left = 3 }
 
+-- The declared exception (art/src/hue_exceptions.lua) covering colour
+-- `cname` of the reserved band `band` in sprite `sprite`, or nil.
+function M.hue_exception(decl, sprite, cname, band)
+  for _, ex in ipairs(decl and decl.exceptions or {}) do
+    if ex.band == band then
+      local c_ok, s_ok = false, false
+      for _, n in ipairs(ex.colors) do
+        c_ok = c_ok or n == cname
+      end
+      for _, n in ipairs(ex.sprites) do
+        s_ok = s_ok or n == sprite
+      end
+      if c_ok and s_ok then
+        return ex
+      end
+    end
+  end
+  return nil
+end
+
 -- Runs every rule over a build result. Returns { problems = {...}, lines = {...} }.
 function M.check(out)
   local problems, lines = {}, {}
@@ -249,18 +269,20 @@ function M.check(out)
         end
       end
       if info.terrain then
+        local reported = {}
         for i = 1, im.grid.w * im.grid.h do
           local v = im.grid.px[i]
           local band = v ~= 0 and M.reserved_hue(pal.colors[v])
           if band then
-            fail(
-              "%s/%s: terrain uses reserved hue %s (%s)",
-              im.name,
-              im.variant,
-              band,
-              pal.colors[v].name
-            )
-            break
+            local cname = pal.colors[v].name
+            local ex = M.hue_exception(out.hue_exceptions, im.name, cname, band)
+            if ex then
+              ex.used = ex.used or {}
+              ex.used[im.name .. ":" .. cname] = true
+            elseif not reported[cname] then
+              reported[cname] = true
+              fail("%s/%s: terrain uses reserved hue %s (%s)", im.name, im.variant, band, cname)
+            end
           end
         end
       end
@@ -332,6 +354,32 @@ function M.check(out)
           end
         end
       end
+    end
+  end
+  -- declared hue exceptions: reported on every run; a stale one is an error
+  if out.hue_exceptions then
+    for _, ex in ipairs(out.hue_exceptions.exceptions) do
+      local keys = {}
+      for k in pairs(ex.used or {}) do
+        keys[#keys + 1] = k
+      end
+      table.sort(keys)
+      if #keys == 0 then
+        fail(
+          "hue exception %s (%s) matches no pixel: remove it",
+          table.concat(ex.colors, "/"),
+          ex.band
+        )
+      else
+        lines[#lines + 1] = ("hue EXCEPTION %s: %s in %s (%s) -- %s"):format(
+          out.hue_exceptions.status,
+          table.concat(ex.colors, "/"),
+          ex.band,
+          table.concat(keys, ", "),
+          ex.reason
+        )
+      end
+      ex.used = nil
     end
   end
   -- pairwise silhouette IoU of the tank designs (first variant, frame 0)

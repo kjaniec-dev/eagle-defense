@@ -42,6 +42,10 @@ function App.load(argv)
 
   local ctx = {}
   ctx.arena = App.opts.arena or args_mod.DEFAULT_ARENA
+  ctx.flash = App.opts.flash
+  ctx.debug_hud = App.opts.debug_hud
+  ctx.hud_preview = App.opts.hud_preview
+  ctx.faults = App.opts.faults
   -- Level-format arenas: levels/arenas/<name>.lua through love.filesystem
   -- (src/sim never reads files).
   ctx.read_level = function(name)

@@ -1,16 +1,22 @@
 -- Presentation purity (G3 plan §7.5, §13.4; clarification C8). All eight
 -- golden replays run through the arena app state's tick path, with the
--- presentation update (counters, effects, track animation) and a full
--- arena_view.draw through a recording love.graphics stub after every tick.
--- Asserted for every tick:
+-- full G3 R2 presentation update (counters, effects and particles, decals,
+-- track animation, the terrain view's dirty tracking) and a full
+-- arena_view.draw (terrain cache, animated layer, shadows, tanks, bullets
+-- and trails, particles, canopy, post blit, HUD, debug strip) through a
+-- recording love.graphics stub after every tick. Asserted for every tick:
 --   * a canonical serialisation of the world (tick, sim RNG state, counters,
 --     cells, tanks, bullets, tuning, pending events, the world's key set)
 --     and of the tick's drained events is byte-identical before and after
 --     the presentation update and before and after the draw;
 --   * every sprite draw has integer coordinates and no rotation, scale or
---     offset arguments, at colour (1, 1, 1, 1);
---   * the stub saw sprite draws for the tanks and rectangles for the
---     (placeholder) terrain and bullets.
+--     offset arguments; every draw into the world canvas is at colour
+--     (1, 1, 1, 1) (texels land unchanged; the HUD tints glyphs with exact
+--     palette colours on the screen canvas);
+--   * the pipeline really looked at the world: one units sprite per present
+--     tank (or its hit flash), a projectile sprite and trail per bullet,
+--     the animated terrain batch, the canopy and exactly one post blit with
+--     blend mode `replace` and no `multiply` blend (C2).
 -- And per replay: the checkpoint hashes equal the pure run and the golden.
 
 local fs = require("tools.lib.fs")
@@ -22,6 +28,8 @@ local arena_state = require("src.app.states.arena")
 local layout = require("src.render.layout")
 local pres = require("config.presentation")
 local gfx_stub = require("tests.render.gfx_stub")
+local fx = require("src.render.fx")
+local arena_view = require("src.render.arena_view")
 
 local DIR = "tests/fixtures/replays/"
 local ACTIVE = tuning.load()
@@ -145,36 +153,71 @@ describe("presentation purity (eight goldens, full presentation attached)", func
           draws = draws + 1
 
           local view = layout.build(w, pres.TILE_PX, pres.FIELD_X, pres.FIELD_Y)
-          local blinking = 0
+          local flashing = 0
           for _, t in ipairs(view.tanks) do
-            for _, f in ipairs(st.fx) do
-              if f.type == "tank_hit" and f.tank == t.id and f.ttl % 4 >= 2 then
-                blinking = blinking + 1
-                break
-              end
+            if t.kind ~= "player" and fx.flashing(st.pres.fx, t.id) then
+              flashing = flashing + 1
             end
           end
-          local sd = stub.sprite_draws()
+          local sd = stub.sprite_draws(nil, "units")
+          -- the HUD portraits add one units draw per present player
+          local portraits = 0
+          for _, t in ipairs(w.tanks) do
+            if t.kind == "player" and t.present then
+              portraits = portraits + 1
+            end
+          end
           assert(
-            #sd == #view.tanks - blinking,
-            ("%s tick %d: %d sprite draws"):format(name, w.tick, #sd)
+            #sd == #view.tanks - flashing + portraits,
+            ("%s tick %d: %d units sprite draws"):format(name, w.tick, #sd)
           )
-          for _, d in ipairs(sd) do
+          local all = stub.sprite_draws()
+          local world_canvas = arena_view.world_canvas()
+          for _, d in ipairs(all) do
             assert(d.sprite, "a sprite draw outside the atlas rectangles")
             assert(d.n == 4, ("%s tick %d: draw with %d arguments"):format(name, w.tick, d.n))
             assert(
               is_int(d.x) and is_int(d.y),
               ("%s tick %d: sub-pixel sprite"):format(name, w.tick)
             )
-            assert(d.color[1] == 1 and d.color[2] == 1 and d.color[3] == 1 and d.color[4] == 1)
+            if d.canvas == world_canvas then
+              assert(d.color[1] == 1 and d.color[2] == 1 and d.color[3] == 1 and d.color[4] == 1)
+            end
           end
           sprites = sprites + #sd
-          local rects = stub.counts.rectangle - rects0
-          local need = #view.cells + #view.forest + 2 * #view.bullets
+          local bullets = 0
+          for _, d in ipairs(all) do
+            local n = d.sprite.name
+            if n == "bullet_v" or n == "bullet_h" or n == "trail_v" or n == "trail_h" then
+              bullets = bullets + 1
+            end
+          end
           assert(
-            rects >= need,
-            ("%s tick %d: %d rectangles < %d"):format(name, w.tick, rects, need)
+            bullets == 2 * #view.bullets,
+            ("%s tick %d: %d projectile draws for %d bullets"):format(
+              name,
+              w.tick,
+              bullets,
+              #view.bullets
+            )
           )
+          local batches = stub.draws_of("SpriteBatch")
+          assert(#batches >= 1, "the animated terrain layer was not drawn")
+          local blits, canopy = 0, 0
+          for _, c in ipairs(stub.draws_of("Canvas")) do
+            if c.args[1] == world_canvas then
+              blits = blits + 1
+              assert.are.equal("replace", c.blend)
+            elseif c.canvas == world_canvas then
+              canopy = canopy + 1
+            end
+          end
+          assert.are.equal(1, blits) -- exactly one post blit per frame
+          assert.is_true(canopy >= 2) -- terrain cache and canopy into the world
+          for _, b in ipairs(stub.blend_log) do
+            assert.are_not.equal("multiply", b[1])
+          end
+          local _ = rects0
         end
 
         local n = #replay.expand(r.frames)

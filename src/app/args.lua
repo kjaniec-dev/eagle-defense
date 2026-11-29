@@ -5,6 +5,11 @@
 --   --window=WxH       initial window size in pixels
 --   --scale-mode=MODE  initial presentation mode: integer (default) or fit
 --   --arena=NAME       initial arena: g2_terrain (default) or g1_arena
+--   --flash=MODE       full (default) or reduced (accessibility, C5)
+--   --debug-hud=on|off show the debug strip (default on)
+--   --hud-preview      labelled HUD preview mode with fixture widgets (G3-D4)
+--   --fault=NAME[,NAME]  debug-only faults for mutation proofs (G3 C4):
+--                      drop-terrain-event, no-terrain-recovery
 
 local viewport = require("src.render.viewport")
 
@@ -15,9 +20,16 @@ local M = {}
 M.ARENAS = { "g2_terrain", "g1_arena" }
 M.DEFAULT_ARENA = M.ARENAS[1]
 
+-- Debug-only fault injections (never on in play): each makes one
+-- render-check mutation observable (tools/render_check.sh).
+M.FAULTS = { ["drop-terrain-event"] = true, ["no-terrain-recovery"] = true }
+
 function M.parse(argv)
   local opts = { smoke = nil, smoke_out = nil }
   for _, a in ipairs(argv or {}) do
+    if a == "--hud-preview" then
+      opts.hud_preview = true
+    end
     local key, value = a:match("^%-%-([%w%-]+)=(.*)$")
     if key == "smoke" then
       local n = tonumber(value)
@@ -47,6 +59,24 @@ function M.parse(argv)
         )
       end
       opts.scale_mode = value
+    elseif key == "flash" then
+      if value ~= "full" and value ~= "reduced" then
+        error("--flash expects full or reduced, got " .. value, 0)
+      end
+      opts.flash = value
+    elseif key == "debug-hud" then
+      if value ~= "on" and value ~= "off" then
+        error("--debug-hud expects on or off, got " .. value, 0)
+      end
+      opts.debug_hud = value == "on"
+    elseif key == "fault" then
+      opts.faults = opts.faults or {}
+      for name in value:gmatch("[^,]+") do
+        if not M.FAULTS[name] then
+          error("--fault: unknown fault " .. name, 0)
+        end
+        opts.faults[name] = true
+      end
     elseif key == "arena" then
       local known = false
       for _, name in ipairs(M.ARENAS) do

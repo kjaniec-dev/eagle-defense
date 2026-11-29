@@ -1,7 +1,7 @@
 -- Atlas layout for `love tools/build_sprites` (G3-D1). Data only.
 -- Each atlas lists its sources (paths under art/src/) in packing order.
 return {
-  order = { "units" },
+  order = { "units", "terrain", "fx", "ui" },
   atlases = {
     units = {
       width = 256,
@@ -18,6 +18,18 @@ return {
         "units/target.lua",
         "units/hq.lua",
       },
+    },
+    terrain = {
+      width = 1024,
+      sources = { "terrain.lua" },
+    },
+    fx = {
+      width = 256,
+      sources = { "fx.lua" },
+    },
+    ui = {
+      width = 128,
+      sources = { "ui.lua" },
     },
   },
 }

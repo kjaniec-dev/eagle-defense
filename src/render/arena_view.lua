@@ -1,64 +1,47 @@
--- Arena presentation (G1 arena, G2 terrain arena).
--- Tanks and dummies use the G3 R1 sprites (src/render/atlas, track frames
--- from src/render/anim). Everything else is still the code-drawn G2
--- PLACEHOLDER: final terrain art, water and ice animation, the forest edge
--- hint, destruction VFX and the HUD are G3 R2/R3, at the approved concept
--- A (24 px tiles, 6 px cells; ART_DIRECTION §3, §3a).
--- Reads sim state through render/layout and never mutates it. Layers are
--- drawn in layout.LAYERS order: ground, tanks, bullets, forest (above
--- tanks and bullets, G2-D5), effects, HUD.
+-- Arena frame (G3_PLAN §7.1, §7.2; clarifications C2, C3, C5): the ordered
+-- pass graph of one frame, shader-off path (R2). GLSL lighting, bloom and
+-- CRT are R3 and plug into src/render/post.lua.
+--
+--   world canvas 640 x 360 (DPI 1)  every pixel an exact palette colour:
+--     ground    backdrop, field frame, terrain cache (src/render/terrain_view)
+--               and the animated layer (water, foam, ice glints)
+--     decals    rubble and scorch marks (own palette group, fading by dither)
+--     shadows   tank drop shadows as a fixed void checkerboard (shader-off, C2)
+--     tanks     R1 sprites, track frames, dummy hit flashes
+--     bullets   projectile sprites and trails
+--     fx_below  particles that are not clear of the forest (C3)
+--     forest    the canopy (above tanks and bullets, G2-D5)
+--     effects   particles clear of the forest; blocked-respawn markers
+--   post        one plain blit of the world into screen.canvas (`replace`)
+--   hud         the production HUD (src/ui/hud.lua), drawn after post-FX so
+--               effects never cover it (ART_DIRECTION §2.4)
+--   debug       the debug strip and the F5 tuning editor (debug only)
+--
+-- It reads the world and the presentation state; it never writes the world
+-- (tests/app/presentation_purity_spec.lua, tools/check_render_purity.lua).
+-- The only state it advances is the terrain cache (a derived renderer cache,
+-- C8). Every sprite is drawn at integer pixels, with no rotation or scale,
+-- at colour (1, 1, 1, 1), so each texel lands unchanged.
 
 local pres = require("config.presentation")
 local layout = require("src.render.layout")
 local atlas = require("src.render.atlas")
 local anim = require("src.render.anim")
+local fx = require("src.render.fx")
+local palette = require("src.render.palette")
+local terrain_view = require("src.render.terrain_view")
+local post_mod = require("src.render.post")
+local hud = require("src.ui.hud")
 
 local M = {}
 
-local font
+local world_canvas, post
 
-local COLORS = {
-  bg = { 0.07, 0.08, 0.10 },
-  field = { 0.12, 0.13, 0.15 },
-  grid = { 0.15, 0.16, 0.19 },
-  block = { 0.42, 0.45, 0.52 },
-  block_hi = { 0.60, 0.63, 0.70 },
-  block_lo = { 0.25, 0.27, 0.32 },
-  -- G2 PLACEHOLDER terrain (distinct flat/patterned looks per type)
-  brick = { 0.62, 0.30, 0.20 },
-  brick_mortar = { 0.33, 0.17, 0.13 },
-  brick_hi = { 0.78, 0.44, 0.30 },
-  steel = { 0.55, 0.60, 0.66 },
-  steel_hi = { 0.86, 0.89, 0.93 },
-  steel_lo = { 0.30, 0.33, 0.38 },
-  water = { 0.12, 0.27, 0.55 },
-  water_hi = { 0.30, 0.50, 0.80 },
-  forest = { 0.13, 0.36, 0.16 },
-  forest_dark = { 0.07, 0.22, 0.09 },
-  forest_hi = { 0.24, 0.52, 0.24 },
-  ice = { 0.72, 0.84, 0.90 },
-  ice_hi = { 0.95, 0.98, 1.00 },
-  p1 = { 0.95, 0.75, 0.20 },
-  p2 = { 0.20, 0.80, 0.70 },
-  outline = { 0.03, 0.03, 0.04 },
-  bullet = { 1, 1, 1 },
-  enemy_bullet = { 1, 0.45, 0.35 },
-  text = { 0.72, 0.74, 0.80 },
-  title = { 1, 0.35, 0.35 },
-  hot = { 1, 0.9, 0.4 },
-}
+local FX = atlas.FX
 
-local function color(c, a)
-  love.graphics.setColor(c[1], c[2], c[3], a or 1)
-end
-
-local function rect(x, y, w, h)
-  love.graphics.rectangle("fill", x, y, w, h)
-end
-
--- G3 R1 sprites (assets/sprites/units.*): players are the Lancer in their
--- slot's colours, the turret dummy is the emplacement, the target dummy
--- the target. Sprite name, variant, direction and frame per tank.
+-- Sprite, variant and direction per tank (R1 sprites): players are the
+-- Lancer in their slot's colours, the turret dummy the emplacement, the
+-- target dummy the target.
 local function tank_sprite(t)
   if t.kind == "player" then
     return "lancer", t.slot == 1 and "p1" or "p2", t.facing
@@ -67,225 +50,215 @@ local function tank_sprite(t)
   end
   return "target", "neutral", "up"
 end
+M.tank_sprite = tank_sprite
 
--- Draws one tank sprite at its integer pixel box: no rotation or scale (the
--- four directions are separate images) and colour (1, 1, 1, 1), so each
--- texel lands unchanged.
-local function draw_tank(lg, t, anim_state)
-  local name, variant, dir = tank_sprite(t)
-  local s = atlas.sprite(name)
-  local frame = anim.track_frame(anim_state, t.id, s.frames)
-  local x = t.x + math.floor((t.size - s.w) / 2)
-  local y = t.y + math.floor((t.size - s.h) / 2)
-  lg.draw(atlas.image(), atlas.quad(name, variant, dir, frame), x, y)
-end
-
--- Ground-layer cell looks (one 6 px cell at 24 px tiles, 8 px at 32 px).
-local GROUND = {
-  block = function(c)
-    color(COLORS.block_lo)
-    rect(c.x, c.y, c.w, c.h)
-    color(COLORS.block)
-    rect(c.x, c.y, c.w - 1, c.h - 1)
-    color(COLORS.block_hi)
-    rect(c.x, c.y, c.w - 1, 1)
-  end,
-  brick = function(c)
-    -- running bond: a mortar line below, a joint offset on odd rows
-    color(COLORS.brick)
-    rect(c.x, c.y, c.w, c.h)
-    color(COLORS.brick_hi)
-    rect(c.x, c.y, c.w - 1, 1)
-    color(COLORS.brick_mortar)
-    rect(c.x, c.y + c.h - 1, c.w, 1)
-    rect(c.x + (c.row % 2 == 0 and c.w - 1 or 0), c.y, 1, c.h - 1)
-  end,
-  steel = function(c)
-    color(COLORS.steel_lo)
-    rect(c.x, c.y, c.w, c.h)
-    color(COLORS.steel)
-    rect(c.x, c.y, c.w - 1, c.h - 1)
-    color(COLORS.steel_hi)
-    rect(c.x, c.y, c.w - 1, 1)
-    rect(c.x, c.y, 1, c.h - 1)
-  end,
-  water = function(c)
-    color(COLORS.water)
-    rect(c.x, c.y, c.w, c.h)
-    color(COLORS.water_hi)
-    if (c.col + c.row) % 2 == 0 then
-      rect(c.x + 1, c.y + 2, c.w - 3, 1)
-    end
-  end,
-  ice = function(c)
-    color(COLORS.ice)
-    rect(c.x, c.y, c.w, c.h)
-    color(COLORS.ice_hi)
-    rect(c.x + c.w - 2, c.y + 1, 1, 1)
-    rect(c.x + 1, c.y + c.h - 2, 1, 1)
-  end,
-}
-
-local function draw_forest_cell(c)
-  -- fully opaque in G2 (classic concealment); the edge hint is G3 art
-  color(COLORS.forest)
-  rect(c.x, c.y, c.w, c.h)
-  color(COLORS.forest_dark)
-  rect(c.x + 1, c.y + 1, 2, 2)
-  color(COLORS.forest_hi)
-  rect(c.x + c.w - 3, c.y + c.h - 3, 1, 1)
+local function fxquad(name, variant, frame)
+  return atlas.quad(name, variant, "up", frame, FX)
 end
 
 -- Layer painters, called in layout.LAYERS order with the draw context
--- { lg, st, w, view, fx0, fy0, fs }.
+-- { lg, st, w, p (presentation), view, fx0, fy0, fs }.
 M.PAINTERS = {}
 
 function M.PAINTERS.ground(d)
-  color(COLORS.field)
-  rect(d.fx0, d.fy0, d.fs, d.fs)
-  color(COLORS.grid)
-  for i = 0, pres.FIELD_TILES do
-    rect(d.fx0 + i * pres.TILE_PX, d.fy0, 1, d.fs)
-    rect(d.fx0, d.fy0 + i * pres.TILE_PX, d.fs, 1)
+  local lg = d.lg
+  palette.set(lg, "void")
+  lg.rectangle("fill", 0, 0, pres.CANVAS_W, pres.CANVAS_H)
+  -- field frame: a bevelled steel rim around the battlefield
+  local x0, y0, s = d.fx0, d.fy0, d.fs
+  palette.set(lg, "metal3")
+  lg.rectangle("fill", x0 - 3, y0 - 3, s + 6, s + 6)
+  palette.set(lg, "metal4")
+  lg.rectangle("fill", x0 - 3, y0 - 3, s + 5, 1)
+  lg.rectangle("fill", x0 - 3, y0 - 3, 1, s + 5)
+  palette.set(lg, "ink")
+  lg.rectangle("fill", x0 - 1, y0 - 1, s + 2, s + 2)
+  lg.setColor(1, 1, 1, 1)
+  local tv = d.p.terrain
+  terrain_view.sync(tv, lg, d.w.cells)
+  terrain_view.draw_static(tv, lg, x0, y0)
+  terrain_view.draw_animated(tv, lg, d.w.cells, d.w.tick, x0, y0)
+end
+
+function M.PAINTERS.decals(d)
+  local lg, img = d.lg, atlas.image(FX)
+  local timg = atlas.image(atlas.TERRAIN)
+  for _, dc in ipairs(d.p.fx.decals) do
+    if dc.on then
+      local stages = 3
+      local frame = fx.decal_frame(dc, stages)
+      lg.draw(
+        timg,
+        atlas.quad(dc.sprite, "classic", "up", frame, atlas.TERRAIN),
+        d.fx0 + dc.x,
+        d.fy0 + dc.y
+      )
+    end
   end
-  for _, c in ipairs(d.view.cells) do
-    GROUND[c.kind](c)
+  local _ = img
+end
+
+function M.PAINTERS.shadows(d)
+  local lg, img = d.lg, atlas.image(FX)
+  for _, t in ipairs(d.view.tanks) do
+    local name, _, dir = tank_sprite(t)
+    local x, y = t.x + 2, t.y + 2
+    lg.draw(img, fxquad("shadow_" .. name, dir, (x + y) % 2 + 1), x, y)
   end
 end
 
 function M.PAINTERS.tanks(d)
-  local flashing = {}
-  for _, f in ipairs(d.st.fx) do
-    if f.type == "tank_hit" and f.ttl % 4 >= 2 then
-      flashing[f.tank] = true
-    end
-  end
-  -- A hit tank blinks: its sprite is skipped on flash ticks.
-  d.lg.setColor(1, 1, 1, 1)
+  local lg = d.lg
+  local units = atlas.image()
+  local fimg = atlas.image(FX)
+  local reduced = d.p.fx.flash == "reduced"
   for _, t in ipairs(d.view.tanks) do
-    if not flashing[t.id] then
-      draw_tank(d.lg, t, d.st.anim)
+    local name, variant, dir = tank_sprite(t)
+    local s = atlas.sprite(name)
+    local x = t.x + math.floor((t.size - s.w) / 2)
+    local y = t.y + math.floor((t.size - s.h) / 2)
+    if t.kind ~= "player" and fx.flashing(d.p.fx, t.id) then
+      lg.draw(fimg, fxquad("hitflash_" .. name, dir, reduced and 2 or 1), x, y)
+    else
+      local frame = anim.track_frame(d.p.anim, t.id, s.frames)
+      lg.draw(units, atlas.quad(name, variant, dir, frame), x, y)
     end
   end
+end
+
+-- Projectile variant: turret shots are "enemy"; player shots by speed and
+-- power (level 3 power shots break steel).
+local function bullet_variant(b, tu)
+  if b.faction ~= "player" then
+    return "enemy"
+  elseif b.power then
+    return "power"
+  elseif b.speed >= tu.bullet_speed_fast then
+    return "fast"
+  end
+  return "player"
+end
+M.bullet_variant = bullet_variant
+
+-- Projectile sprite and trail positions around the sim box (3 x 3 px at
+-- 24 px tiles): the 4 x 6 sprite is centred on the box (long axis along
+-- travel), the 2 x 3 trail sits right behind it.
+function M.bullet_geometry(b)
+  local bx, by = b.x, b.y
+  if b.dir == "up" then
+    return "bullet_v", 1, bx - 1, by - 2, "trail_v", 1, bx, by + 4
+  elseif b.dir == "down" then
+    return "bullet_v", 2, bx - 1, by - 1, "trail_v", 3, bx, by - 4
+  elseif b.dir == "left" then
+    return "bullet_h", 1, bx - 2, by - 1, "trail_h", 1, bx + 4, by
+  end
+  return "bullet_h", 2, bx - 1, by - 1, "trail_h", 3, bx - 4, by
 end
 
 function M.PAINTERS.bullets(d)
-  for _, b in ipairs(d.view.bullets) do
-    color(COLORS.outline)
-    rect(b.x - 1, b.y - 1, b.size + 2, b.size + 2)
-    color(b.faction == "player" and COLORS.bullet or COLORS.enemy_bullet)
-    rect(b.x, b.y, b.size, b.size)
+  local lg, img = d.lg, atlas.image(FX)
+  local tu = d.w.tuning
+  local shimmer = d.w.tick % 2
+  for i, b in ipairs(d.view.bullets) do
+    local src = d.w.bullets[i]
+    local v = bullet_variant(src, tu)
+    local sname, sframe, sx, sy, tname, tframe, tx, ty = M.bullet_geometry(b)
+    lg.draw(img, fxquad(tname, v, tframe + shimmer), tx, ty)
+    lg.draw(img, fxquad(sname, v, sframe), sx, sy)
   end
+end
+
+local function draw_particles(d, layer)
+  local lg, img = d.lg, atlas.image(FX)
+  for _, p in ipairs(d.p.fx.pool) do
+    if p.on and p.layer == layer then
+      local x, y = fx.position(p)
+      if x then
+        lg.draw(img, fxquad(p.sprite, p.variant, p.frame), d.fx0 + x, d.fy0 + y)
+      end
+    end
+  end
+end
+
+function M.PAINTERS.fx_below(d)
+  draw_particles(d, "below")
 end
 
 function M.PAINTERS.forest(d)
-  for _, c in ipairs(d.view.forest) do
-    draw_forest_cell(c)
-  end
+  terrain_view.draw_canopy(d.p.terrain, d.lg, d.fx0, d.fy0)
 end
 
 function M.PAINTERS.effects(d)
-  -- event sparks (presentation only)
-  for _, f in ipairs(d.st.fx) do
-    if f.x and f.type ~= "tank_hit" and f.type ~= "shot" then
-      local x = d.fx0 + layout.px(f.x, pres.TILE_PX)
-      local y = d.fy0 + layout.px(f.y, pres.TILE_PX)
-      local r = math.max(1, math.floor(3 * f.ttl / f.max))
-      color(f.type == "bullet_cancel" and COLORS.hot or COLORS.bullet, f.ttl / f.max)
-      rect(x - r, y, 2 * r + 1, 1)
-      rect(x, y - r, 1, 2 * r + 1)
+  draw_particles(d, "above")
+  local lg, img = d.lg, atlas.image(FX)
+  for id in pairs(d.p.fx.blocked) do
+    local t = d.w.tanks[id]
+    if t then
+      local x = d.fx0 + layout.px(t.spawn_x, pres.TILE_PX) - 2
+      local y = d.fy0 + layout.px(t.spawn_y, pres.TILE_PX) - 2
+      lg.draw(img, fxquad("spawn_mark", "classic", math.floor(d.w.tick / 8) % 2 + 1), x, y)
     end
   end
 end
 
-function M.PAINTERS.hud(d)
-  local lg, st, w = d.lg, d.st, d.w
-  lg.setFont(font)
-  color(COLORS.title)
-  lg.print("PLACEHOLDER", 8, 6)
-  lg.print(st.title or "ARENA", 8, 16)
-  local p1, p2 = w.tanks[1], w.tanks[2]
-  color(COLORS.p1)
-  lg.print(("P1  L%d  hit %d"):format(p1.level, p1.hits), 8, 40)
-  color(COLORS.p2)
-  lg.print(("P2  L%d  hit %d"):format(p2.level, p2.hits), 8, 52)
-  color(COLORS.text)
-  local dummies = {}
-  for _, t in ipairs(w.tanks) do
-    if t.kind ~= "player" then
-      dummies[#dummies + 1] = tostring(t.hits)
-    end
-  end
-  lg.print("dummy hits " .. table.concat(dummies, "/"), 8, 70)
-  lg.print(("shots %d  cancels %d"):format(st.counts.shots, st.counts.cancels), 8, 82)
-  lg.print(("cells destroyed %d"):format(st.counts.destroyed or 0), 8, 94)
-  lg.print(("tick %d"):format(w.tick), 8, 106)
-  color(COLORS.hot)
-  lg.print(("LEVEL %d (F7)"):format(w.player_level), 8, 148)
-  color(COLORS.text)
-  lg.print("P1 WASD+Space", 8, 256)
-  lg.print("P2 Arrows+RCtrl", 8, 268)
-  lg.print("F2 restart F5 tune", 8, 280)
-  lg.print("F6 arena F7 level", 8, 292)
-  lg.print("F8 save replay", 8, 304)
-  lg.print("F3 stats Esc quit", 8, 316)
-  if st.modified then
-    color(COLORS.title)
-    lg.print("TUNING MODIFIED", 8, 124)
-  end
-  if st.save_status then
-    color(st.save_status.ok and COLORS.hot or COLORS.title)
-    lg.print(st.save_status.text, 8, 136)
-  end
+function M.PAINTERS.post(d)
+  d.lg.setCanvas(d.screen_canvas)
+  post_mod.present(post, d.lg, world_canvas)
+end
 
-  local rx = d.fx0 + d.fs + 8
-  if st.edit.open then
-    color(COLORS.hot)
-    lg.print("TUNING (debug copy)", rx, 6)
-    color(COLORS.text)
-    lg.print("[ ] select  - = adjust", rx, 18)
-    lg.print("Backspace reset", rx, 30)
-    for i, row in ipairs(st.edit:rows()) do
-      if row.selected then
-        color(COLORS.hot)
-      elseif row.changed then
-        color(COLORS.title)
-      else
-        color(COLORS.text)
-      end
-      lg.print(("%s %s"):format(row.label, row.value), rx, 46 + (i - 1) * 12)
-    end
-  end
+function M.PAINTERS.hud(d)
+  hud.draw(d.lg, d.st)
+end
+
+function M.PAINTERS.debug(d)
+  hud.draw_debug(d.lg, d.st)
 end
 
 function M.draw(st)
   local lg = love.graphics
-  if not font then
-    -- Drawn into the internal canvas: rasterise at 1x, not at display DPI.
-    font = lg.newFont(10, "mono", 1)
-    font:setFilter("nearest", "nearest")
+  if not world_canvas then
+    world_canvas = lg.newCanvas(pres.CANVAS_W, pres.CANVAS_H, { dpiscale = 1 })
+    world_canvas:setFilter("nearest", "nearest")
+    post = post_mod.new()
   end
   local w = st.world
   local d = {
     lg = lg,
     st = st,
     w = w,
+    p = st.pres,
     view = layout.build(w, pres.TILE_PX, pres.FIELD_X, pres.FIELD_Y),
     fx0 = pres.FIELD_X,
     fy0 = pres.FIELD_Y,
     fs = pres.FIELD_PX,
+    screen_canvas = lg.getCanvas(),
   }
-  lg.clear(COLORS.bg[1], COLORS.bg[2], COLORS.bg[3], 1)
+  lg.setCanvas(world_canvas)
+  lg.setColor(1, 1, 1, 1)
   for _, name in ipairs(layout.LAYERS) do
+    lg.setColor(1, 1, 1, 1)
     M.PAINTERS[name](d)
   end
   lg.setColor(1, 1, 1, 1)
 end
 
--- Drops the cached font and atlases (tests that swap the graphics backend).
+-- The world canvas and the passes the post stack executed last frame
+-- (render checks and tests).
+function M.world_canvas()
+  return world_canvas
+end
+
+function M.post_report()
+  return post and post.executed or {}
+end
+
+-- Drops the cached canvases, atlases and palette (tests that swap the
+-- graphics backend).
 function M.reset()
-  font = nil
+  world_canvas, post = nil, nil
   atlas.reset()
+  palette.reset()
+  hud.reset()
 end
 
 return M
