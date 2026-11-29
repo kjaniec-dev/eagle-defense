@@ -393,6 +393,32 @@ local function check_scene_frames(label, st, ticks)
       expect(f.fallbacks == "", label .. ": fallback " .. f.fallbacks)
       expect(f.executed == "composite", label .. ": executed " .. f.executed)
       local lit = check_exact(f, ("%s t%d %s"):format(label, t, preset), true)
+      -- effects are light sources, never lit by their own light: the light
+      -- texel under the centre of every drawn particle is neutral
+      local lit_fx, fx_n = 0, 0
+      local fxmeta = require("src.render.atlas").get(require("src.render.atlas").FX).meta
+      local fxdata = arena_view.fx_imagedata()
+      for _, p in ipairs(st.pres.fx.pool) do
+        local fr = p.on and fx.draw_frame(st.pres.fx, p)
+        if fr and p.w >= 7 then
+          local x, y = fx.position(p)
+          local hw, hh = math.floor(p.w / 2), math.floor(p.h / 2)
+          local cx, cy = FX0 + x + hw, FY0 + y + hh
+          local r = fxmeta.sprites[p.sprite].rects[p.variant].up[fr]
+          local _, _, _, alpha = fxdata:getPixel(r[1] + hw, r[2] + hh)
+          -- only where the effect itself covers its centre (a ring is hollow)
+          if in_field(cx, cy) and alpha > 0 then
+            fx_n = fx_n + 1
+            if px(f.light, math.floor(cx / 2), math.floor(cy / 2)) ~= 128 then
+              lit_fx = lit_fx + 1
+            end
+          end
+        end
+      end
+      expect(
+        lit_fx == 0,
+        ("%s t%d %s: %d of %d effect centres are lit"):format(label, t, preset, lit_fx, fx_n)
+      )
       local shaded, tank_px = shaded_tank_pixels(st, f)
       expect(tank_px > 0, label .. ": no tank pixels checked")
       expect(

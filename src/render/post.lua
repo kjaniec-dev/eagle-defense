@@ -249,7 +249,19 @@ end
 -- Silhouette copies of the units and fx atlases (same size and layout, so
 -- the same quads apply): R, A = 1 where a texel is opaque, else 0. Built
 -- once per post stack; used to erase the shade mask under the sprites.
-local silhouette_data = {} -- atlas image path -> ImageData (built once)
+local silhouette_data = {} -- atlas image path .. kind -> ImageData (built once)
+
+-- Texel values per silhouette kind: { opaque, transparent } RGBA.
+local N = M.NEUTRAL / 255
+local KINDS = {
+  -- R = 1 where opaque: erases the shade mask (blend subtract)
+  units = { { 1, 0, 0, 1 }, { 0, 0, 0, 0 } },
+  fx = { { 1, 0, 0, 1 }, { 0, 0, 0, 0 } },
+  -- neutral light where opaque, no-ops elsewhere: blend darken then
+  -- lighten sets the light level under an effect to neutral
+  fx_dark = { { N, N, N, 1 }, { 1, 1, 1, 1 } },
+  fx_bright = { { N, 0, 0, 1 }, { 0, 0, 0, 0 } },
+}
 
 function M.silhouettes(post, lg)
   if post.silhouette then
@@ -257,20 +269,24 @@ function M.silhouettes(post, lg)
   end
   local atlas = require("src.render.atlas")
   local out = {}
-  for key, path in pairs({ units = atlas.UNITS, fx = atlas.FX }) do
+  for key, path in pairs({
+    units = atlas.UNITS,
+    fx = atlas.FX,
+    fx_dark = atlas.FX,
+    fx_bright = atlas.FX,
+  }) do
     local image_path = atlas.get(path).meta.image
-    local data = silhouette_data[image_path]
+    local data = silhouette_data[image_path .. key]
     if not data then
       local src = love.image.newImageData(image_path)
+      local v = KINDS[key]
       data = love.image.newImageData(src:getWidth(), src:getHeight(), "rgba8")
       data:mapPixel(function(x, y)
         local _, _, _, a = src:getPixel(x, y)
-        if a > 0 then
-          return 1, 0, 0, 1
-        end
-        return 0, 0, 0, 0
+        local c = v[a > 0 and 1 or 2]
+        return c[1], c[2], c[3], c[4]
       end)
-      silhouette_data[image_path] = data
+      silhouette_data[image_path .. key] = data
     end
     local img = lg.newImage(data, { dpiscale = 1 })
     img:setFilter("nearest", "nearest")
@@ -329,6 +345,9 @@ end
 --   draw_shadows   function(lg): draws the shade masks (shade canvas bound)
 --   erase          function(lg): redraws everything above the shadows with
 --                  silhouette images (blend subtract set by the caller)
+--   unlit          function(lg, kind): redraws the particles with the
+--                  silhouette kind "fx_dark" / "fx_bright" (light canvas,
+--                  scaled 0.5; blend set by the caller)
 --   forest         the forest mesh (field pixels) or nil
 function M.render(post, lg, f)
   ensure(post, lg)
@@ -436,6 +455,18 @@ function M.render(post, lg, f)
         end
       end
       lg.setStencilTest()
+    end
+    if f.unlit then
+      -- effects are light sources, never lit themselves: the light level
+      -- under every particle is set back to neutral (darken, then lighten)
+      lg.setColor(1, 1, 1, 1)
+      lg.push()
+      lg.scale(0.5, 0.5)
+      lg.setBlendMode("darken", "premultiplied")
+      f.unlit(lg, "fx_dark")
+      lg.setBlendMode("lighten", "premultiplied")
+      f.unlit(lg, "fx_bright")
+      lg.pop()
     end
     lg.setScissor()
 

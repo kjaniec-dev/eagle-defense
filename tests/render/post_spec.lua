@@ -137,6 +137,27 @@ describe("post stack (R3) on the graphics stub", function()
     assert(ok, err)
   end)
 
+  it("sets the light under effects back to neutral: darken, then lighten, at half scale", function()
+    local _, restore, lg, post, world, screen, forest = setup()
+    local ok, err = pcall(function()
+      local seen = {}
+      frame(post, lg, world, screen, forest, {
+        unlit = function(_, kind)
+          seen[#seen + 1] = { kind, lg.getCanvas(), lg.getBlendMode() }
+        end,
+      })
+      assert.are.same({
+        { "fx_dark", post.light, "darken" },
+        { "fx_bright", post.light, "lighten" },
+      }, seen)
+      local sil = post_mod.silhouettes(post, lg)
+      assert.is_not_nil(sil.fx_dark)
+      assert.is_not_nil(sil.fx_bright)
+    end)
+    restore()
+    assert(ok, err)
+  end)
+
   it(
     "uses the forest stencil only for masked lights, and zeroes the forest in the shade",
     function()

@@ -460,6 +460,15 @@ function M.PAINTERS.post(d)
       end
       d.silhouette = nil
     end,
+    -- particles are light sources and keep their own colours: the light
+    -- under them is neutral (the same painters, silhouette images)
+    unlit = function(_, kind)
+      local sil = post_mod.silhouettes(post, lg)
+      d.silhouette = { fx = sil[kind], units = sil.units }
+      M.PAINTERS.fx_below(d)
+      M.PAINTERS.effects(d)
+      d.silhouette = nil
+    end,
   })
 end
 
