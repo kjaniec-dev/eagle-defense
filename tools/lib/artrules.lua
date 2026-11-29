@@ -254,7 +254,8 @@ function M.hue_exception_problems(decl)
       end
     end
     if not ok then
-      problems[#problems + 1] = ("hue exception %s in %s (%s) is not an owner-approved scope"):format(
+      local msg = "hue exception %s in %s (%s) is not an owner-approved scope"
+      problems[#problems + 1] = msg:format(
         table.concat(ex.colors or {}, "/"),
         table.concat(ex.sprites or {}, "/"),
         tostring(ex.band)
