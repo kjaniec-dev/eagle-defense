@@ -1,6 +1,6 @@
 # G3 — Visual vertical slice: implementation plan (v1, APPROVED)
 
-Status: **APPROVED** (owner, 2026-11-28) after an independent review of `7cd1739` (PASS with bounded clarifications). The owner approved G3-D1 … G3-D12 with the clarifications C1–C8 recorded in **§18**, which are binding and take precedence over any earlier text in this plan where the two differ. Implementation runs on `g3/visual-slice`. R1 was approved on 2026-11-29 (§18.12); **R2 is authorised and stops at the R2 art review gate** (§18.10). The owner approved the independent R2 review and authorised **one complete R2 fix pass** on 2026-11-29 (§18.13). R3 (GLSL lighting, bloom, CRT) is not started, and neither is G4.
+Status: **APPROVED** (owner, 2026-11-28) after an independent review of `7cd1739` (PASS with bounded clarifications). The owner approved G3-D1 … G3-D12 with the clarifications C1–C8 recorded in **§18**, which are binding and take precedence over any earlier text in this plan where the two differ. Implementation runs on `g3/visual-slice`. R1 was approved on 2026-11-29 (§18.12); **R2 is authorised and stops at the R2 art review gate** (§18.10). The owner approved the independent R2 review and authorised **one complete R2 fix pass** on 2026-11-29 (§18.13). After an independent review of the fix pass, the owner granted **final R2 art approval** and **authorised R3** on 2026-11-29 (§18.14). R3 stops at the independent R3 review and the owner's visual approval; G4 is not started.
 
 This draft already includes an internal pre-review by an independent, read-only Opus reviewer. Its 4 blockers and 14 should-fix items are resolved in the text: the golden diff guard, forest concealment under lighting and bloom, the turret skin, the HUD module location, measurable thresholds, a tick-only presentation clock, a non-vacuous purity test, pixel checks under LÖVE, art sources kept out of the shipped `assets/`, capture sizes on Retina and Xvfb, the render check on the terrain layer, post-FX inside the smoke-checked canvas, the palette-LUT method, an animated terrain layer, measurable performance metrics, the "before" renderer, and the rule scopes from ART_DIRECTION.
 
@@ -652,3 +652,43 @@ An independent review of Draft PR #5 at `a217676341c507d050a3defbdb5504320ea9dcb
 - **R2-03/R2-04, T1–T3** (`333878c`, `113508c`): 40 × 40 explosion sprites (peak fireball 37–40 px; two asymmetric variants; fire cooling into smoke; dust ring; debris along the shell's travel; caps unchanged); blob-dissolve smoke; flash control full/reduced/off applied at draw time; concealment by source with clipped hidden shells and shadows and classified markers; the `bullets_over` pass and the shared occlusion rule `tools/lib/occlusion.lua`.
 - **R2-05/R2-06** (`10254cd`): secondary labels ≥ 4.83 : 1 and dimmer than every value; environment label from the arena's terrain at load (G1: BLOCK YARD); DUMMY HIT %.
 - **Validation:** `make check` exit 0 (601 tests); `tools/g3_mutations.sh` 39 of 39 detected; readability 1936 pairs, worst 7.58 : 1 / 7.22 : 1; 8 goldens byte-identical; smoke hashes `581f15d4`, `ac2a42a0`; frozen units atlas unchanged; diff guard against `86660ad` empty. Sandbox evidence only.
+
+### 18.14 R2 final approval and R3 authorisation (2026-11-29)
+
+An independent review of Draft PR #5 at `58b7115957350b6ca44c8dce98a8d92d149122f8` returned **PASS**. The owner grants **final R2 art approval** and authorises **R3, the final visual vertical slice**.
+
+| Decision | Ruling |
+|---|---|
+| R2-01 … R2-06, T1 … T3 | Accepted |
+| Reserved-hue exceptions | Approved with the exact existing scope (§18.13); the 48-colour master palette is unchanged |
+| Peak fireball | 40 px maximum |
+| Water, steel, smoke, terrain, HUD | Accepted |
+| HUD labels BLOCK YARD and DUMMY HIT % | Kept |
+| Flash modes full / reduced / off | Accepted |
+| Forest concealment and projectile occlusion rules | Accepted |
+| R2 iteration | **Closed.** No further R2 iteration |
+
+**R2 visual baseline frozen.** The accepted `terrain`, `fx` and `ui` atlases join the frozen R1 `units` atlas. `art/src/atlases.lua` records their decoded RGBA sha256 as `frozen_rgba_sha256`, and `make art-check` fails if a rebuild differs:
+
+| Atlas | Decoded RGBA sha256 |
+|---|---|
+| `units` (R1) | `31473cca6e45dc99e9a0b349fc18658648061d889427199bca4c9e27a1e20aee` |
+| `terrain` | `7b44ca7c451f252e5cbce0ad582903e176f58fd21b1641d06031e3d5e1284f44` |
+| `fx` | `f49a24a75b9a003c04c4bb3c81ab0d17e12e460fe6242d69b451e587a3b8f7d1` |
+| `ui` | `8a3d355b7e8ce5cc0db5329b1cd61226f2d84f191f66052a40db750909631845` |
+
+Changing any of them needs an explicit owner decision and a newly recorded hash. R3 adds lighting data (the palette LUT, light and emissive stamps) without editing these atlases.
+
+**R3 scope (owner, binding).** Implement the approved plan (§10, C2, C3, C5, C7) and these clarifications:
+
+- **Model assignment (mandatory).** Opus leads: shader contracts, the Lua rendering architecture, integration, the showcase arena, performance tooling, tests, an independent review of all shader code, evidence and documentation. **Fable 5.2** implements the dedicated GLSL and does shader debugging and optimisation. Model availability is verified before shader work is dispatched; if Fable 5.2 cannot be invoked, work stops at the shader assignment gate with the task brief for the owner, and no model is silently substituted or claimed.
+- **Shader scope.** Palette-ramp dynamic lighting on the approved 320 × 180 light canvas with the palette LUT; ambient lighting; dynamic muzzle, projectile, impact, explosion and HQ-beacon lights; controlled emissive bloom with bounded intensity; final compositing; an optional CRT pass (default off); independent effect toggles and a complete shader-off fallback. The target is premium 16/32-bit pixel art with restrained modern lighting, never blurred or excessively dark; lighting visibly affects nearby terrain in combat while readability is preserved.
+- **Hard rendering constraints.** 640 × 360 internal resolution; 24 px tiles and 6 px destruction cells; pixel-perfect integer scaling; the frozen R1 and R2 assets; the 48-colour master palette; no double multiplication of light; bloom only from controlled emissive sources; the HUD unaffected by world lighting and bloom; palette-pure output with bloom off; neutral-light identity verified on real LÖVE canvases.
+- **Forest and accessibility.** No light, bloom, trail or persistent effect reveals a fully hidden tank or projectile outside the canopy; the differential concealment tests extend to real shader-on output. The full / reduced / off flash modes also govern transient lighting and bloom impulses (no disabled flash returns through the shader pipeline), and toggles are tested during active explosions.
+- **Projectile readability.** The R2 occlusion (two-tick maximum) and contrast tests extend to real shader-on frames, including the 40 px fireball with simultaneous effects, moving projectiles, forest boundaries and bloom on.
+- **Showcase arena** `g3_showcase` (§8.4): every Classic terrain type, P1/P2, the Sentinel, Wasp, Hammer and Bastion skins on existing target dummies, the neutral turret emplacement, the original HQ emblem as presentation-only decor over the existing `X` block; no enemy AI, damage stages or HQ gameplay. Its approved golden replay and smoke expectation are added, and F6 cycles three arenas without changing the default arena.
+- **Technical validation.** Protected baseline `86660ad73bdb64b189373d260b91b85888f5cc64`; the eight goldens byte-for-byte; tuning id `949c2b01`; smoke hashes `581f15d4` (G1) and `ac2a42a0` (G2); only the showcase golden is added. Presentation purity and terrain classification checks extended; shaders validated in desktop GL and GLES modes; requested passes proven compiled and executed; induced fallback tests kept separate from shader-on acceptance; DPI checks and mutation coverage extended; runtime shader files verified in the packaged `.love`.
+- **Performance.** The G3-D7/C7 budgets; tooling with warm-up, sample size, frame pacing, update/draw CPU times, draw calls, canvas switches and retained memory after a controlled GC. A deterministic 60 Hz simulation and stable 60 FPS are mandatory; 120 FPS and 240 FPS uncapped are optimisation targets. Sandbox structural counts are kept separate from native GPU performance; the native Mac commands and the 10-minute soak are prepared for the owner.
+- **Owner comparison.** Three lighting presets (subtle, balanced, cinematic); **balanced is the proposed default**, subject to owner approval.
+- **Boundaries.** No change to the simulation, tuning, existing arenas or existing golden fixtures. No G4 gameplay, CI, BMAD, unrelated infrastructure or merge. Work stops at the independent R3 review and the owner's visual approval.
+

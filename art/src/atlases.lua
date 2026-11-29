@@ -19,16 +19,21 @@ return {
         "units/hq.lua",
       },
     },
+    -- R2 environment, effects and HUD baseline, frozen by the owner's final
+    -- R2 approval (G3_PLAN §18.14): art-check fails when a rebuild differs.
     terrain = {
       width = 1024,
+      frozen_rgba_sha256 = "7b44ca7c451f252e5cbce0ad582903e176f58fd21b1641d06031e3d5e1284f44",
       sources = { "terrain.lua" },
     },
     fx = {
       width = 256,
+      frozen_rgba_sha256 = "f49a24a75b9a003c04c4bb3c81ab0d17e12e460fe6242d69b451e587a3b8f7d1",
       sources = { "fx.lua" },
     },
     ui = {
       width = 128,
+      frozen_rgba_sha256 = "8a3d355b7e8ce5cc0db5329b1cd61226f2d84f191f66052a40db750909631845",
       sources = { "ui.lua" },
     },
   },
