@@ -10,7 +10,7 @@
 -- relies on them; every terrain cell is dominated by its own group):
 --   ground  asph1 asph2 asph3 asph4        brick  brick1..brick5
 --   steel   metal3 metal4 metal5 steel5 white
---   block   steel1 steel2 steel3 orange    water  water1..water5 foam
+--   block   steel1 steel2 steel3 orange    water  water1..water5 (+ foam)
 --   ice     ice2 ice3 steel4               forest leaf1..leaf5
 -- void and ink are shared (outlines, deep cracks).
 --
@@ -19,6 +19,7 @@
 -- pattern never repeats or re-tiles after destruction (G3_PLAN §6).
 
 local noise = require("tools.lib.artgen.noise")
+local plan = require("src.render.terrain_plan")
 
 local M = {}
 
@@ -585,130 +586,134 @@ function M.block_band(spec, c)
 end
 
 ------------------------------------------------------------------------------
--- Water: 96 x 96 seamless tile, `frames` animation frames. A static base of
--- soft depth bands (periodic noise), and wave crests on a staggered lattice
--- that drift right one pixel per frame while they rise, peak and fall, so
--- the loop is seamless. Shimmer glints on a few crest peaks.
-
--- crest stamps of varied length: row 1 the lit crest, row 2 its shoulders
-local CRESTS = {
-  { ".122.", "1...1" },
-  { ".1221.", "1....1" },
-  { ".12221.", "1.....1" },
-  { ".1222221.", "1.......1" },
-}
-local CREST_LIFE = { 0, 1, 2, 2, 2, 1, 0, 0 } -- per phase: off, shoulder, peak
+-- Water (R2-01): a field-sized (312 x 312) depth texture, sampled per cell
+-- at the cell's absolute position like the ground, so it never repeats
+-- across the field. Its depth zones follow the runtime's large-scale depth
+-- map (src/render/terrain_plan.water_depth: deep = water1, shallow =
+-- water3), broken up by finer value noise and an ordered dither. The
+-- animated wave crests are not part of the texture: the runtime places
+-- short crest stamps (water_crest) on a non-repeating field over it.
 
 function M.water(spec, c)
+  local W1, W2, W3 = c.P("water1"), c.P("water2"), c.P("water3")
+  local S = spec.seed
+  local g = grid(spec.w, spec.h)
+  -- integer weights (x 300 of a 0..255 tone), so no float rounding can
+  -- move a pixel across a threshold on another platform
+  local WF, WD, WC, WB = spec.fine, spec.depth, spec.contrast, spec.dither
+  local T1, T2 = spec.deep * 300, spec.shallow * 300
+  for y = 0, spec.h - 1 do
+    for x = 0, spec.w - 1 do
+      local fine3 = value(x, y, 24, S + 1) * 2 + value(x, y, 10, S + 2)
+      local depth = plan.water_depth(x, y)
+      local v = fine3 * WF + depth * 3 * WD + (depth - 128) * 3 * WC + (bayer(x, y) * 2 - 15) * WB
+      g.px[y * spec.w + x + 1] = v < T1 and W1 or (v < T2 and W2 or W3)
+    end
+  end
+  return { { variant = "classic", frame = 0, grid = g } }
+end
+
+-- Wave crest stamps (9 x 2; variant "len<n>" = a crest n px long, left
+-- aligned). Row 1 is the crest, row 2 its shoulders. Frame 0: rising or
+-- falling (a water4 line); frame 1: the peak (water5 crest, water4
+-- shoulders); frame 2: the peak with a foam sparkle. Only water4, water5
+-- and foam: no reserved-hue colour (water1..3 stay in water and shore).
+local CREST_STAMPS = {
+  [5] = { ".122.", "1...1" },
+  [6] = { ".1221.", "1....1" },
+  [7] = { ".12221.", "1.....1" },
+  [9] = { ".1222221.", "1.......1" },
+}
+
+function M.water_crest(spec, c)
   local out = {}
-  local W1, W2, W3, W4, W5, FOAM =
-    c.P("water1"), c.P("water2"), c.P("water3"), c.P("water4"), c.P("water5"), c.P("foam")
-  local P, S = spec.w, spec.seed
-  local base = grid(P, P)
-  for y = 0, P - 1 do
-    for x = 0, P - 1 do
-      local v = (value(x, y, 32, S + 1, P) * 2 + value(x, y, 12, S + 2, P)) / 3
-      v = v + (bayer(x, y) - 7.5) * 0.8
-      local col = v < 84 and W1 or (v < 150 and W2 or W3)
-      base.px[y * P + x + 1] = col
-    end
-  end
-  -- crest lattice: rows every 6 px, crests every 16 px, staggered
-  local crests = {}
-  for row = 0, P / 6 - 1 do
-    for k = 0, P / 16 - 1 do
-      if rand(k, row, S + 8, 5) > 0 then
-        crests[#crests + 1] = {
-          x = k * 16 + (row % 2) * 8 + rand(k, row, S + 4, 6),
-          y = row * 6 + 1 + rand(k, row, S + 5, 3),
-          phase = rand(k, row, S + 6, 8),
-          stamp = CRESTS[rand(k, row, S + 9, #CRESTS) + 1],
-        }
-      end
-    end
-  end
-  for f = 0, spec.frames - 1 do
-    local g = grid(P, P)
-    for i = 1, P * P do
-      g.px[i] = base.px[i]
-    end
-    for ci, cr in ipairs(crests) do
-      local ph = (f + cr.phase) % 8
-      local life = CREST_LIFE[ph + 1]
-      if life > 0 then
-        for ry, row in ipairs(cr.stamp) do
-          for rx = 1, #row do
-            local ch = row:sub(rx, rx)
-            if ch ~= "." then
-              local px = (cr.x + ph + rx - 1) % P
-              local py = (cr.y + ry - 1) % P
-              local col
-              if ch == "2" then
-                col = life == 2 and W5 or W4
-              else
-                col = life == 2 and W4 or W3
-              end
-              if ch == "2" and life == 2 and rand(ci, ph, S + 7, 7) == 0 and rx == 3 then
-                col = FOAM
-              end
-              g.px[py * P + px + 1] = col
-            end
+  local W4, W5, FOAM = c.P("water4"), c.P("water5"), c.P("foam")
+  for _, len in ipairs(plan.CREST_LEN) do
+    local stamp = assert(CREST_STAMPS[len], "water_crest: no stamp of length " .. len)
+    for f = 0, 2 do
+      local g = grid(spec.w, spec.h)
+      for ry, row in ipairs(stamp) do
+        for rx = 1, #row do
+          local ch = row:sub(rx, rx)
+          local col
+          if f == 0 then
+            col = ch == "2" and W4 or nil
+          elseif ch == "2" then
+            col = (f == 2 and rx == 3) and FOAM or W5
+          elseif ch == "1" then
+            col = W4
+          end
+          if col then
+            set(g, rx - 1, ry - 1, col)
           end
         end
       end
+      out[#out + 1] = { variant = "len" .. len, frame = f, grid = g }
     end
-    out[#out + 1] = { variant = "classic", frame = f, grid = g }
   end
   return out
 end
 
 -- Shore overlays for water cells (6 x 6). Variant = side of the land:
 -- n/w banks: the bank's shadow on the water (static); s/e banks: foam that
--- laps the shore (animated, `frames` frames); ne/nw/se/sw: the outer corner
--- where only the diagonal neighbour is land.
+-- laps the shore; ne/nw/se/sw: the outer corner where only the diagonal
+-- neighbour is land. Frames: `variants` foam profiles x 8 phases (frame =
+-- profile * 8 + phase); the runtime picks the profile and a phase offset
+-- per cell (terrain_plan.foam_frame). Each foam pixel breathes in and out
+-- on a triangle from its own offset (never jumping back), so the loop is
+-- continuous. At most one row of foam per bank, so a shore cell stays water
+-- by palette majority (foam counts for ice). The deeper rows are water5,
+-- dithered, never the mid-tone water4: a bank cell's median stays dark or
+-- light, so projectiles keep their contrast on it (C1).
+local FOAM_REACH = { 0, 0, 1, 2, 3, 3, 2, 1 }
+
 function M.shore(spec, c)
   local out = {}
   local W1, W2, W4, W5, FOAM =
     c.P("water1"), c.P("water2"), c.P("water4"), c.P("water5"), c.P("foam")
-  for f = 0, spec.frames - 1 do
-    for _, side in ipairs({ "n", "w", "s", "e" }) do
-      local g = grid(6, 6)
-      for a = 0, 5 do
-        if side == "n" or side == "w" then
-          local x, y = side_xy(side, a, 0)
-          set(g, x, y, W1)
-          local x2, y2 = side_xy(side, a, 1)
-          set(g, x2, y2, (x2 + y2) % 2 == 0 and W1 or W2)
-        else
-          -- lapping foam: the foam line breathes in and out per frame
-          local reach = (rand(a, 0, spec.seed, 3) + f) % 4
-          local x, y = side_xy(side, a, 0)
-          set(g, x, y, (reach == 3 and rand(a, f, spec.seed + 1, 2) == 0) and W5 or FOAM)
-          local x2, y2 = side_xy(side, a, 1)
-          if reach >= 2 then
-            set(g, x2, y2, reach == 3 and FOAM or W5)
-          elseif reach == 1 then
-            set(g, x2, y2, W4)
-          end
-          if reach == 3 then
-            local x3, y3 = side_xy(side, a, 2)
-            set(g, x3, y3, W4)
+  local phases = #FOAM_REACH
+  assert(phases == plan.FOAM_PHASES and spec.variants == plan.FOAM_VARIANTS, "shore: frame layout")
+  for k = 0, spec.variants - 1 do
+    for ph = 0, phases - 1 do
+      local f = k * phases + ph
+      for _, side in ipairs({ "n", "w", "s", "e" }) do
+        local g = grid(6, 6)
+        for a = 0, 5 do
+          if side == "n" or side == "w" then
+            local x, y = side_xy(side, a, 0)
+            set(g, x, y, W1)
+            local x2, y2 = side_xy(side, a, 1)
+            set(g, x2, y2, (x2 + y2) % 2 == 0 and W1 or W2)
+          else
+            local off = rand(a, k, spec.seed, 3) + (k == 2 and math.floor(a / 3) or 0)
+            local reach = FOAM_REACH[(ph + off) % phases + 1]
+            local x, y = side_xy(side, a, 0)
+            set(g, x, y, reach >= 1 and FOAM or W5)
+            local x2, y2 = side_xy(side, a, 1)
+            if reach >= 2 or (reach == 1 and a % 2 == ph % 2) then
+              set(g, x2, y2, W5)
+            end
+            if reach == 3 and a % 2 == 1 then
+              local x3, y3 = side_xy(side, a, 2)
+              set(g, x3, y3, W5)
+            end
           end
         end
+        out[#out + 1] = { variant = side, frame = f, grid = g }
       end
-      out[#out + 1] = { variant = side, frame = f, grid = g }
-    end
-    for _, corner in ipairs({ "nw", "ne", "sw", "se" }) do
-      local g = grid(6, 6)
-      local x = corner:sub(2, 2) == "w" and 0 or 5
-      local y = corner:sub(1, 1) == "n" and 0 or 5
-      if corner:sub(1, 1) == "n" then
-        set(g, x, y, W1)
-      else
-        set(g, x, y, f % 2 == 0 and FOAM or W5)
-        set(g, x + (x == 0 and 1 or -1), y, W4)
+      for _, corner in ipairs({ "nw", "ne", "sw", "se" }) do
+        local g = grid(6, 6)
+        local x = corner:sub(2, 2) == "w" and 0 or 5
+        local y = corner:sub(1, 1) == "n" and 0 or 5
+        if corner:sub(1, 1) == "n" then
+          set(g, x, y, W1)
+        else
+          local reach = FOAM_REACH[(ph + k) % phases + 1]
+          set(g, x, y, reach >= 2 and FOAM or W5)
+          set(g, x + (x == 0 and 1 or -1), y, W4)
+        end
+        out[#out + 1] = { variant = corner, frame = f, grid = g }
       end
-      out[#out + 1] = { variant = corner, frame = f, grid = g }
     end
   end
   return out

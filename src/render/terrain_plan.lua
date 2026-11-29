@@ -29,9 +29,10 @@ M.WATER, M.FOREST, M.ICE = C.water, C.forest, C.ice
 
 -- Presentation clock (ticks per frame); src/render/anim.lua documents the
 -- tick-only rule (G3_PLAN §7.3).
-M.WATER_PX = 96 -- the water tile repeats every 96 px (4 tiles)
-M.WATER_TICKS = 9 -- 8 water frames: a 72-tick loop
-M.FOAM_TICKS = 12 -- 4 foam frames
+M.WATER_TICKS = 9 -- 8 crest life phases: a 72-tick loop
+M.FOAM_TICKS = 6 -- 8 foam phases: a 48-tick loop
+M.FOAM_PHASES = 8
+M.FOAM_VARIANTS = 3 -- foam profiles per bank side (shore frames = 3 x 8)
 M.GLINT_PERIOD = 150
 M.GLINT_TICKS = 5 -- 5 glint frames
 M.GLINT_ONE_IN = 23 -- about one ice cell in 23 has a glint slot
@@ -49,6 +50,103 @@ function M.hash(c, r, salt, n)
   local h = (c * 928371 + r * 123457 + salt * 7919 + 17) % 1000003
   h = (h * h + c * 31 + r) % 999983
   return h % n
+end
+
+-- Large-scale water depth at field pixel (x, y), in [0, 255] (255 = the
+-- shallowest): integer value noise on two coarse lattices that never wrap
+-- inside the field (R2-01). The water texture generator
+-- (tools/lib/artgen/terrain.lua) shades its depth zones from it and the
+-- crest field below thins out in deep zones, so both follow one map.
+M.DEPTH_LATTICE = { 78, 30 }
+
+-- Smoothstep value noise on a square lattice of `l` px, in [0, 255]. All
+-- integer arithmetic (exact in doubles), so every platform and the JIT agree.
+local function lattice_noise(x, y, l, salt)
+  local gx, gy = math.floor(x / l), math.floor(y / l)
+  local fx, fy = x - gx * l, y - gy * l
+  local l2 = l * l
+  local wx = math.floor(fx * fx * (3 * l - 2 * fx) / l) -- 0 .. l2
+  local wy = math.floor(fy * fy * (3 * l - 2 * fy) / l)
+  local a = M.hash(gx + 3, gy + 3, salt, 256)
+  local b = M.hash(gx + 4, gy + 3, salt, 256)
+  local c = M.hash(gx + 3, gy + 4, salt, 256)
+  local d = M.hash(gx + 4, gy + 4, salt, 256)
+  local top = a * (l2 - wx) + b * wx
+  local bot = c * (l2 - wx) + d * wx
+  return math.floor((top * (l2 - wy) + bot * wy) / (l2 * l2))
+end
+
+function M.water_depth(x, y)
+  local big = lattice_noise(x, y, M.DEPTH_LATTICE[1], 31)
+  local mid = lattice_noise(x, y, M.DEPTH_LATTICE[2], 32)
+  return math.floor((big * 3 + mid) / 4)
+end
+
+-- Wave crests (R2-01): a field of short crests anchored at absolute
+-- positions, never a repeating tile. Crest row r lies inside cell row r
+-- (its two pixel rows are at y offsets 1..4), anchors run about every
+-- CREST_SPACING px with a hashed jitter and a half-spacing stagger on odd
+-- rows; a hash against the local depth decides whether a crest exists.
+-- Each crest rises, peaks and falls over CREST_LIFE while it drifts one
+-- pixel right per phase, with its own hashed phase. A water cell draws
+-- the parts of the crests that overlap it, clipped to the cell, so a
+-- crest is continuous across water cells and never spills onto land.
+M.CREST_SPACING = 15
+M.CREST_JITTER = 7
+M.CREST_LEN = { 5, 6, 7, 9 } -- sprite water_crest, variants "len5" ...
+M.CREST_LIFE = { 0, 1, 2, 2, 2, 1, 0, 0 } -- per phase: off, shoulder, peak
+M.CREST_SPARKLE_ONE_IN = 7
+
+-- The crest of row r, slot k: x, y, stamp index, phase; nil if none.
+function M.crest(k, r)
+  local ax = k * M.CREST_SPACING
+    + (r % 2) * math.floor(M.CREST_SPACING / 2)
+    + M.hash(k, r, 21, M.CREST_JITTER)
+  local ay = r * M.CELL + 1 + M.hash(k, r, 22, 3)
+  local density = 22 + math.floor(M.water_depth(ax + 4, ay) * 72 / 255)
+  if M.hash(k, r, 23, 100) >= density then
+    return nil
+  end
+  return ax, ay, M.hash(k, r, 25, #M.CREST_LEN) + 1, M.hash(k, r, 24, 8)
+end
+
+-- The crests that can overlap each cell (any phase), by 1-based cell
+-- index. The crest field depends on positions only, so it is computed
+-- once at load: constant data, not state (the animated layer stays a pure
+-- function of the cells and the tick).
+local CELL_CRESTS = {}
+do
+  local reach = M.CREST_LEN[#M.CREST_LEN] + M.CREST_JITTER + 8
+  local half = math.floor(M.CREST_SPACING / 2)
+  for r = 0, M.N - 1 do
+    local row = {}
+    for c = 0, M.N - 1 do
+      local x = c * M.CELL
+      local here = {}
+      local k0 = math.floor((x - reach - half) / M.CREST_SPACING)
+      for k = k0, math.floor((x + 5) / M.CREST_SPACING) do
+        local cr = row[k]
+        if cr == nil then
+          local ax, ay, stamp, phase = M.crest(k, r)
+          cr = false
+          if ax then
+            local sparkle = {}
+            for ph = 0, 7 do
+              sparkle[ph] = M.hash(k * 8 + ph, r, 26, M.CREST_SPARKLE_ONE_IN) == 0
+            end
+            local len = M.CREST_LEN[stamp]
+            cr = { ax = ax, ay = ay, len = len, v = "len" .. len, phase = phase, sparkle = sparkle }
+          end
+          row[k] = cr
+        end
+        -- keep only crests that reach this cell in some visible phase
+        if cr and cr.ax + 1 < x + M.CELL and cr.ax + 5 + cr.len > x then
+          here[#here + 1] = cr
+        end
+      end
+      CELL_CRESTS[r * M.N + c + 1] = here
+    end
+  end
 end
 
 -- Code at (c, r), or nil outside the field.
@@ -83,7 +181,7 @@ local function base(code, c, r)
     local k = M.hash(math.floor(c / 4), math.floor(r / 4), 5, M.BLOCK_VARIANTS)
     return "block", "module", k + 1, (c % 4) * M.CELL, (r % 4) * M.CELL
   elseif code == C.water then
-    return "water", "classic", 1, x % M.WATER_PX, y % M.WATER_PX
+    return "water", "classic", 1, x, y -- field-sized: no tile repeat
   elseif code == C.ice then
     return "ice", "classic", 1, x, y
   end
@@ -102,6 +200,33 @@ local function shadows(list, cells, c, r, surface, x, y)
   end
   if not w and not n and WALL[at(cells, c - 1, r - 1) or -1] then
     op(list, "shadow", surface, 3, 0, 0, 6, 6, x, y)
+  end
+end
+
+-- Shore foam frame (1-based) of water cell (c, r) at foam phase `phase`:
+-- one of FOAM_VARIANTS foam profiles per cell, and a per-cell phase offset
+-- that advances one step per cell along the bank (the foam runs along the
+-- shore as a wave) plus a hashed jitter, so neighbouring banks never lap
+-- in lockstep (R2-01).
+function M.foam_frame(c, r, phase)
+  local k = M.hash(c, r, 16, M.FOAM_VARIANTS)
+  local off = c + r + M.hash(c, r, 15, 3)
+  return k * M.FOAM_PHASES + (phase + off) % M.FOAM_PHASES + 1
+end
+
+-- The clipped crest parts over water cell (c, r) at crest frame `wf`.
+local function crests(list, c, r, wf, x)
+  for _, cr in ipairs(CELL_CRESTS[r * M.N + c + 1]) do
+    local ph = (wf - 1 + cr.phase) % 8
+    local life = M.CREST_LIFE[ph + 1]
+    if life > 0 then
+      local cx = cr.ax + ph
+      local lo, hi = math.max(cx, x), math.min(cx + cr.len, x + M.CELL)
+      if lo < hi then
+        local f = (life == 2 and cr.sparkle[ph]) and 3 or life
+        op(list, "water_crest", cr.v, f, lo - cx, 0, hi - lo, 2, lo, cr.ay)
+      end
+    end
   end
 end
 
@@ -221,19 +346,31 @@ function M.all_static(cells, orig)
   return list
 end
 
--- Animated operations for tick `tick`: water (base frame + shores with
--- lapping foam) and the sparse ice glints. Drawn every frame over the cache.
+-- A water cell with land on its south or east side: its lapping foam
+-- replaces the crests there (a crest over the foam rows would make the
+-- bank a bright, mid-tone patch, C1 readability).
+local function foam_bank(cells, c, r)
+  local s, e = at(cells, c, r + 1), at(cells, c + 1, r)
+  return (s ~= nil and s ~= C.water) or (e ~= nil and e ~= C.water)
+end
+
+-- Animated operations for tick `tick`: water (the depth base, the crest
+-- parts over the cell and the shores with lapping foam) and the sparse ice
+-- glints. Drawn every frame over the cache.
 function M.animated_ops(cells, tick, list)
   list = list or {}
   local wf = math.floor(tick / M.WATER_TICKS) % 8 + 1
-  local ff = math.floor(tick / M.FOAM_TICKS) % 4 + 1
+  local fp = math.floor(tick / M.FOAM_TICKS) % M.FOAM_PHASES
   for r = 0, M.N - 1 do
     for c = 0, M.N - 1 do
       local code = cells[r * M.N + c + 1]
       if code == C.water then
         local x, y = c * M.CELL, r * M.CELL
-        op(list, "water", "classic", wf, x % M.WATER_PX, y % M.WATER_PX, 6, 6, x, y)
-        shore(list, cells, c, r, ff, x, y)
+        op(list, "water", "classic", 1, x, y, 6, 6, x, y)
+        if not foam_bank(cells, c, r) then
+          crests(list, c, r, wf, x)
+        end
+        shore(list, cells, c, r, M.foam_frame(c, r, fp), x, y)
       elseif code == C.ice and M.hash(c, r, 7, M.GLINT_ONE_IN) == 0 then
         local slot = M.hash(c, r, 8, M.GLINT_PERIOD)
         local phase = (tick + slot) % M.GLINT_PERIOD

@@ -2,7 +2,7 @@
 -- complete projectile silhouette (outline + core, as built) against
 -- representative terrain patches (shader-off; the shader-on half of C1 is
 -- R3): every asphalt patch, brick intact and chipped, every steel plate,
--- every water frame, ice with and without a glint, the forest edge band
+-- water as drawn (every crest and foam phase), ice with and without a glint, the forest edge band
 -- and a scorch decal. Per patch the silhouette passes when every core
 -- colour has a contrast of >= 7 : 1 with the outline, and at least one of
 -- the two silhouette tones has a WCAG contrast of >= 4.5 : 1 against the
@@ -12,6 +12,9 @@
 local artbuild = require("tools.lib.artbuild")
 local artrules = require("tools.lib.artrules")
 local fs = require("tools.lib.fs")
+local terrainsheet = require("tools.lib.terrainsheet")
+local plan = require("src.render.terrain_plan")
+local terrain = require("src.sim.terrain")
 
 local CORE_OUTLINE_MIN = 7
 local PATCH_MIN = 4.5
@@ -68,9 +71,29 @@ describe("projectile readability (C1)", function()
     patches[#patches + 1] =
       { "steel plate " .. f, median(find("terrain", "steel", "plate", f), 0, 0, 12, 12) }
   end
+  -- water as drawn (R2-01): the field texture with the crests of every
+  -- crest phase, and the shore foam of every foam phase, composed by the
+  -- runtime plan; a field of water with land islands, sampled at 24 x 24
+  -- patches in deep, middle and shallow zones and along the banks
+  local wcells = {}
+  for i = 1, plan.N * plan.N do
+    local c, r = (i - 1) % plan.N, math.floor((i - 1) / plan.N)
+    local land = (c % 13 == 6 and r % 11 == 5) or (c % 13 == 5 and r % 11 == 6)
+    wcells[i] = land and terrain.CODE.empty or terrain.CODE.water
+  end
   for f = 0, 7 do
-    patches[#patches + 1] =
-      { "water frame " .. f, median(find("terrain", "water", "classic", f), 0, 0, 96, 96) }
+    local tick = f * plan.WATER_TICKS
+    local g = terrainsheet.field(out, wcells, wcells, tick)
+    for k = 0, 8 do
+      local x, y = (k * 101) % 288, (k * 67 + 13) % 288
+      patches[#patches + 1] = { ("water t%d %d,%d"):format(tick, x, y), median(g, x, y, 24, 24) }
+    end
+    -- single foam cells by the islands (6, 5) and (5, 6): an s bank, an e
+    -- bank, and an inner corner with both
+    local bank = terrainsheet.field(out, wcells, wcells, f * plan.FOAM_TICKS)
+    patches[#patches + 1] = { "water s bank t" .. f, median(bank, 36, 24, 6, 6) }
+    patches[#patches + 1] = { "water e bank t" .. f, median(bank, 24, 36, 6, 6) }
+    patches[#patches + 1] = { "water s+e bank t" .. f, median(bank, 30, 30, 6, 6) }
   end
   local ice = find("terrain", "ice")
   patches[#patches + 1] = { "ice", median(ice, 120, 120, 24, 24) }
