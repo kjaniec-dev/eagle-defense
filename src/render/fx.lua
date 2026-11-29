@@ -299,7 +299,8 @@ local function on_event(st, e, world)
         end
       end
       local left = M.EXPLOSION_CAP - (st.stats.spawned - before)
-      sparks(st, cx, cy, math.min(14, math.max(0, left)), { 16, 40 }, { 8, 18 }, EMBER)
+      -- embers fill the explosion up to its cap (24 asked, trimmed to the cap)
+      sparks(st, cx, cy, math.min(24, math.max(0, left)), { 16, 40 }, { 8, 18 }, EMBER)
       decal(st, "scorch", (cx + cy) % 2, cx - 12, cy - 12, M.SCORCH_TICKS)
     else
       -- dummies are never destroyed: a hit flash and impact sparks

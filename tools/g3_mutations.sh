@@ -47,7 +47,7 @@ MUTATIONS=(
           n = n + 1|        if true then
           n = n + 1|busted tests/render/fx_spec.lua'
   'debris-cap-raised|src/render/fx.lua|M.DEBRIS_CAP = 12|M.DEBRIS_CAP = 1000|busted tests/render/fx_spec.lua'
-  'explosion-cap-removed|src/render/fx.lua|        if st.stats.spawned - before < M.EXPLOSION_CAP then|        if true then|busted tests/render/fx_spec.lua'
+  'explosion-cap-removed|src/render/fx.lua|math.min(24, math.max(0, left))|24|busted tests/render/fx_spec.lua'
   'reduced-flash-ignored|src/render/fx.lua|      if st.flash ~= "reduced" then
         anim(st, "flash"|      if true then
         anim(st, "flash"|busted tests/render/fx_spec.lua'

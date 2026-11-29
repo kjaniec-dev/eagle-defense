@@ -86,8 +86,8 @@ describe("render.fx pool", function()
       { { type = "tank_hit", tank = 1, by = 2, bullet = 1, friendly = false, x = 0, y = 0 } },
       w
     )
-    assert.is_true(st.stats.spawned <= fx.EXPLOSION_CAP)
-    assert.is_true(st.stats.spawned >= 20) -- flash, fireball, smoke, debris, embers
+    -- flash, fireball, smoke, debris and embers ask for more than the cap
+    assert.are.equal(fx.EXPLOSION_CAP, st.stats.spawned)
     local st2 = fx.new(1)
     local many = {}
     for i = 1, 40 do
