@@ -460,7 +460,10 @@ local function check_scene_frames(label, st, ticks)
       local on = render(st, settings(true, true, preset))
       local off = render(st, settings(false, false, preset))
       local n, first = diff(on.screen, off.screen, function(x, y)
-        return not (x >= FX0 - 3 and y >= FY0 - 3 and x < FX0 + FS + 3 and y < FY0 + FS + 3)
+        -- everything but the battlefield (and the 2 px a drop shadow can
+        -- reach past its right and bottom edge): the panels, the backdrop
+        -- and the field's bevelled rim, which no light or bloom may touch
+        return not (x >= FX0 and y >= FY0 and x < FX0 + FS + 2 and y < FY0 + FS + 2)
       end)
       expect(
         n == 0,
