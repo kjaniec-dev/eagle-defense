@@ -403,6 +403,33 @@ end
 
 local light_bullets = {}
 
+-- The light-emitting effects (lights.LIT_SPRITES) as silhouettes into the
+-- light canvas, which the post stack has scaled by 0.5: each is drawn at
+-- four half-pixel offsets, so every light texel whose 2 x 2 block holds
+-- one of the effect's pixels is covered (the union; blend darken or
+-- lighten).
+-- Smoke, sparks and debris are not light sources and are lit normally.
+function M.draw_unlit(d, img)
+  local lg, st = d.lg, d.p.fx
+  for _, p in ipairs(st.pool) do
+    if p.on and lights.LIT_SPRITES[p.sprite] and p.layer ~= "none" then
+      local f = fx.draw_frame(st, p)
+      if f then
+        local x, y = fx.position(p)
+        local q = fxquad(p.sprite, p.variant, f)
+        -- light texel T samples sprite texel 2T + 1 - x - o: the offsets
+        -- o = +-0.5 put the samples at the centres of both covered texels
+        -- (o = 0 / 1 would sample on texel edges, numerically fragile)
+        x, y = d.fx0 + x, d.fy0 + y
+        lg.draw(img, q, x - 0.5, y - 0.5)
+        lg.draw(img, q, x + 0.5, y - 0.5)
+        lg.draw(img, q, x - 0.5, y + 0.5)
+        lg.draw(img, q, x + 0.5, y + 0.5)
+      end
+    end
+  end
+end
+
 -- World layers above "shadows" (layout.LAYERS) whose pixels the shade mask
 -- must never darken; the canopy is covered by the forest-cell zeroing.
 M.ERASE_LAYERS = { "tanks", "bullets", "fx_below", "effects", "bullets_over" }
@@ -460,14 +487,10 @@ function M.PAINTERS.post(d)
       end
       d.silhouette = nil
     end,
-    -- particles are light sources and keep their own colours: the light
-    -- under them is neutral (the same painters, silhouette images)
+    -- effects that emit light keep their own colours: the light under them
+    -- is neutral (src/render/post.lua; silhouette images)
     unlit = function(_, kind)
-      local sil = post_mod.silhouettes(post, lg)
-      d.silhouette = { fx = sil[kind], units = sil.units }
-      M.PAINTERS.fx_below(d)
-      M.PAINTERS.effects(d)
-      d.silhouette = nil
+      M.draw_unlit(d, post_mod.silhouettes(post, lg)[kind])
     end,
   })
 end

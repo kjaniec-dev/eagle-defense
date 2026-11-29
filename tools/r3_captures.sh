@@ -15,7 +15,7 @@
 # shader-off reference), lights (--bloom=off), bloom (--lights=off),
 # subtle, cinematic, flash-reduced, flash-off, crt (--review-crt, window).
 # Linux runs under Xvfb with software GL (llvmpipe): SANDBOX evidence only.
-# Usage: tools/r3_captures.sh [OUT_DIR]   (default build/r3-captures)
+# Usage: tools/r3_captures.sh [OUT_DIR] [--anim-only]   (default build/r3-captures)
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="${1:-$ROOT/build/r3-captures}"
@@ -24,6 +24,9 @@ LOVE="${LOVE:-love}"
 export SDL_AUDIODRIVER="${SDL_AUDIODRIVER:-dummy}"
 mkdir -p "$OUT/raw" "$OUT/anim"
 META="$OUT/captures.txt"
+ANIM_ONLY=0
+[[ "${2:-}" == "--anim-only" ]] && ANIM_ONLY=1
+[[ $ANIM_ONLY -eq 1 ]] && META="$OUT/captures-anim.txt"
 {
   echo "# G3 R3 review captures (SANDBOX evidence: Linux, Xvfb, llvmpipe)"
   echo "commit: $(git -C "$ROOT" rev-parse HEAD)$([[ -n "$(git -C "$ROOT" status --porcelain)" ]] && echo ' (dirty tree)')"
@@ -71,6 +74,7 @@ SCENES=(
   "g2_terrain_t62|62|--arena=g2_terrain"
 )
 for entry in "${SCENES[@]}"; do
+  [[ $ANIM_ONLY -eq 1 ]] && break
   IFS='|' read -r scene tick extra <<<"$entry"
   # shellcheck disable=SC2086
   {
@@ -95,6 +99,7 @@ for entry in "${SCENES[@]}"; do
 done
 
 # 1440p (4x) window captures and the CRT comparison (window, evidence only)
+[[ $ANIM_ONLY -eq 1 ]] || {
 shot "showcase_explosion_t406-on-1440p" 406 2560x1440 --script=showcase
 shot "showcase_combat_t310-on-1440p" 310 2560x1440 --script=showcase
 shot "showcase_combat_t310-crt" 310 1920x1080 --script=showcase --crt=on --review-crt
@@ -102,6 +107,7 @@ grep -q 'crt=on' "$OUT/raw/showcase_combat_t310-crt.log" || { echo "r3-captures:
 "$LOVE" "$ROOT/tools/build_sprites" --sidebyside "$OUT/compare-crt-off-vs-on-window" \
   "$OUT/showcase_combat_t310-on-window.png" "$OUT/showcase_combat_t310-crt-window.png" \
   "CRT OFF (DEFAULT) 1080P WINDOW" "CRT ON 1080P WINDOW" >/dev/null || true
+}
 
 # Animation previews: per tick canvases cropped around the event, 3x.
 anim() { # anim NAME FROM TO RECT ARGS...
@@ -114,7 +120,8 @@ anim() { # anim NAME FROM TO RECT ARGS...
     --debug-hud=off "$@" "--capture=$from-$to" "--capture-dir=$dir" "--capture-rect=$rect" \
     --capture-zoom=3 "--smoke-out=$dir/last.png" >"$dir.log" 2>&1 || true
   grep -q '^SMOKE OK ' "$dir.log" || { echo "r3-captures: anim $name failed" >&2; tail -5 "$dir.log" >&2; exit 1; }
-  luajit "$ROOT/tools/r3_anim.lua" "$dir" "$OUT/anim/$name"
+  "$LOVE" "$ROOT/tools/r3_anim" "$dir" "$OUT/anim/$name" >>"$dir.log" 2>&1
+  [[ -s "$OUT/anim/$name.apng.png" ]] || { echo "r3-captures: anim $name: no APNG" >&2; exit 1; }
   echo "anim $name: ticks $from-$to rect $rect x3: love . --smoke=$to $* --capture=$from-$to" >>"$META"
 }
 anim explosion-balanced 400 446 212,92,96,96 --script=showcase

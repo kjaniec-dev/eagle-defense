@@ -345,8 +345,8 @@ end
 --   draw_shadows   function(lg): draws the shade masks (shade canvas bound)
 --   erase          function(lg): redraws everything above the shadows with
 --                  silhouette images (blend subtract set by the caller)
---   unlit          function(lg, kind): redraws the particles with the
---                  silhouette kind "fx_dark" / "fx_bright" (light canvas,
+--   unlit          function(lg, kind): draws the light-emitting effects with
+--                  the silhouette kind "fx_dark" / "fx_bright" (light canvas,
 --                  scaled 0.5; blend set by the caller)
 --   forest         the forest mesh (field pixels) or nil
 function M.render(post, lg, f)
@@ -458,7 +458,8 @@ function M.render(post, lg, f)
     end
     if f.unlit then
       -- effects are light sources, never lit themselves: the light level
-      -- under every particle is set back to neutral (darken, then lighten)
+      -- under every light-emitting effect is set back to neutral (darken,
+      -- then lighten)
       lg.setColor(1, 1, 1, 1)
       lg.push()
       lg.scale(0.5, 0.5)

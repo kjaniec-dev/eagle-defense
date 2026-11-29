@@ -394,13 +394,18 @@ local function check_scene_frames(label, st, ticks)
       expect(f.executed == "composite", label .. ": executed " .. f.executed)
       local lit = check_exact(f, ("%s t%d %s"):format(label, t, preset), true)
       -- effects are light sources, never lit by their own light: the light
-      -- texel under the centre of every drawn particle is neutral
-      local lit_fx, fx_n = 0, 0
+      -- texel under the opaque centre of every drawn light-emitting effect
+      -- is neutral
+      local lit_fx, fx_n, first_fx = 0, 0, nil
       local fxmeta = require("src.render.atlas").get(require("src.render.atlas").FX).meta
       local fxdata = arena_view.fx_imagedata()
+      local lit_sprites = require("src.render.lights").LIT_SPRITES
       for _, p in ipairs(st.pres.fx.pool) do
-        local fr = p.on and fx.draw_frame(st.pres.fx, p)
-        if fr and p.w >= 7 then
+        local fr = p.on
+          and lit_sprites[p.sprite]
+          and p.layer ~= "none"
+          and fx.draw_frame(st.pres.fx, p)
+        if fr then
           local x, y = fx.position(p)
           local hw, hh = math.floor(p.w / 2), math.floor(p.h / 2)
           local cx, cy = FX0 + x + hw, FY0 + y + hh
@@ -409,15 +414,32 @@ local function check_scene_frames(label, st, ticks)
           -- only where the effect itself covers its centre (a ring is hollow)
           if in_field(cx, cy) and alpha > 0 then
             fx_n = fx_n + 1
-            if px(f.light, math.floor(cx / 2), math.floor(cy / 2)) ~= 128 then
+            local lv = px(f.light, math.floor(cx / 2), math.floor(cy / 2))
+            if lv ~= 128 then
               lit_fx = lit_fx + 1
+              first_fx = first_fx
+                or ("%s frame %d at %d,%d layer %s light %d"):format(
+                  p.sprite,
+                  fr,
+                  cx,
+                  cy,
+                  p.layer,
+                  lv
+                )
             end
           end
         end
       end
       expect(
         lit_fx == 0,
-        ("%s t%d %s: %d of %d effect centres are lit"):format(label, t, preset, lit_fx, fx_n)
+        ("%s t%d %s: %d of %d effect centres are lit (first: %s)"):format(
+          label,
+          t,
+          preset,
+          lit_fx,
+          fx_n,
+          tostring(first_fx)
+        )
       )
       local shaded, tank_px = shaded_tank_pixels(st, f)
       expect(tank_px > 0, label .. ": no tank pixels checked")
@@ -1203,7 +1225,7 @@ function M.run(suite, screen_canvas, faults, outdir)
     check_identity()
     local st = new_state("g1_arena")
     st.frame_of = args.SCRIPTS.explosion.frame
-    check_scene_frames("explosion", st, { 497 })
+    check_scene_frames("explosion", st, { 497, 503 })
     check_conceal()
     check_toggles()
   else

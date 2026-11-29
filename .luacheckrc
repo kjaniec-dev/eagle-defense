@@ -28,6 +28,8 @@ files["tools/mockup/"] = { std = "luajit+love", globals = { "love" } }
 files["tools/build_sprites/"] = { std = "luajit+love", globals = { "love" } }
 -- Review-capture verifier: a headless LÖVE app directory (PNG decode only).
 files["tools/review_verify/"] = { std = "luajit+love", globals = { "love" } }
+-- G3 R3 APNG assembler for the animation previews (LÖVE, CPU only).
+files["tools/r3_anim/"] = { std = "luajit+love", globals = { "love" } }
 -- G3 art sources: data-only tables (long pixel rows).
 files["art/"] = { max_line_length = false }
 
