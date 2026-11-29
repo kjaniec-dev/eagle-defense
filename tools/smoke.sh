@@ -118,7 +118,7 @@ smoke_one() {
   # Post stack (R3, C5): post on must have executed the composite and every
   # bloom pass (no fallback); post off is the plain blit, the reference.
   if [[ "$post" == "on" ]]; then
-    grep -q " passes=composite+bloom_blur+bloom_blur+bloom_down+bloom_add " "$log" || {
+    grep -q " passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add " "$log" || {
       echo "smoke[$arena $size]: post on did not execute every pass" >&2
       exit 1
     }

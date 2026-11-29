@@ -191,6 +191,53 @@ function M.collect(ls, q)
   return ls
 end
 
+-- Every light stamp (r, s) and emissive radius any source can ask for
+-- under any preset and flash mode, so the post stack builds them all up
+-- front and texture memory never changes during play (C7).
+function M.stamp_set(lighting)
+  local lights, emissive, seen = {}, {}, {}
+  local function add(spec, preset, fixed)
+    local r = math.ceil(scale_radius(spec[1], preset) / M.LIGHT_DIV)
+    for _, flash in ipairs({ "full", "reduced" }) do
+      for _, transient in ipairs({ true, false }) do
+        local s = scale_steps(spec[2], preset, transient, flash, fixed)
+        local key = r * 8 + s
+        if not seen[key] then
+          seen[key] = true
+          lights[#lights + 1] = { r, s }
+        end
+      end
+    end
+    if spec[3] and spec[3] > 0 then
+      emissive[spec[3]] = true
+    end
+  end
+  for _, name in ipairs(lighting.order) do
+    local preset = lighting.presets[name]
+    for kind, src in pairs(lighting.sources) do
+      if kind == "projectile" then
+        add({ src.light.radius, src.light.steps, src.emissive.radius }, preset, src.fixed_steps)
+      elseif kind == "beacon" then
+        add(src.low, preset)
+        add(src.high, preset)
+      else
+        for _, spec in ipairs(src.frames) do
+          add(spec, preset)
+        end
+      end
+    end
+  end
+  local radii = {}
+  for r in pairs(emissive) do
+    radii[#radii + 1] = r
+  end
+  table.sort(radii)
+  table.sort(lights, function(a, b)
+    return a[1] * 8 + a[2] < b[1] * 8 + b[2]
+  end)
+  return lights, radii
+end
+
 -- 2 x 2 ordered dither thresholds.
 local BAYER = { [0] = { [0] = 0.0, 0.5 }, { [0] = 0.75, 0.25 } }
 

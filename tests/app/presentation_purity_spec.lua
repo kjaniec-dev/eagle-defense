@@ -233,7 +233,10 @@ describe("presentation purity (nine goldens, full presentation attached)", funct
           assert(#batches >= 1, "the animated terrain layer was not drawn")
           local blits, canopy = 0, 0
           local post = arena_view.post_state()
-          local lit = post.executed[1] == "composite"
+          local lit = false
+          for _, pass in ipairs(post.executed) do
+            lit = lit or pass == "composite"
+          end
           for _, c in ipairs(stub.draws_of("Canvas")) do
             if c.args[1] == world_canvas then
               blits = blits + 1

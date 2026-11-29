@@ -170,7 +170,13 @@ function M.new(ctx)
       end
       events = kept
     end
-    presentation.update(self.pres, events, self.world)
+    local fw = self.world
+    if ctx.present_extra then
+      -- perf stress only: presentation-only events through a read-only
+      -- proxy world (src/app/perf.lua); the simulation never sees them
+      events, fw = ctx.present_extra(self.world.tick, events, self.world)
+    end
+    presentation.update(self.pres, events, fw)
   end
 
   function state:keypressed(key)

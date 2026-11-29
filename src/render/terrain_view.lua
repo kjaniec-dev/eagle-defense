@@ -74,7 +74,7 @@ local function add_ops(batch, ops)
   end
 end
 
-local function full(view, lg, cells)
+local function full(view, lg, cells, keep)
   local prev = lg.getCanvas()
   lg.setCanvas(view.canvas)
   lg.clear(0, 0, 0, 1)
@@ -87,13 +87,15 @@ local function full(view, lg, cells)
   view.batch:clear()
   add_ops(view.batch, plan.canopy_ops(cells))
   lg.draw(view.batch, 0, 0)
-  lg.setCanvas(prev)
+  if not keep then
+    lg.setCanvas(prev)
+  end
   view.drawn = copy(cells)
   view.dirty = {}
   view.stats.full = view.stats.full + 1
 end
 
-local function partial(view, lg, cells)
+local function partial(view, lg, cells, keep)
   local list = plan.sorted(view.dirty)
   if #list == 0 then
     return
@@ -120,7 +122,9 @@ local function partial(view, lg, cells)
   add_ops(view.batch, ops)
   lg.draw(view.batch, 0, 0)
   lg.setScissor()
-  lg.setCanvas(prev)
+  if not keep then
+    lg.setCanvas(prev)
+  end
   view.dirty = {}
   view.stats.partial = view.stats.partial + 1
   view.stats.cells_redrawn = view.stats.cells_redrawn + #list
@@ -128,16 +132,18 @@ end
 
 -- Brings the cache up to date with `cells` (called once per drawn frame,
 -- before the terrain is drawn). Returns true if a missed-event rebuild ran.
-function M.sync(view, lg, cells)
+-- With `keep`, the target canvas is left on the cache after a redraw (the
+-- caller sets its own target next: one canvas switch fewer per frame).
+function M.sync(view, lg, cells, keep)
   ensure(view, lg)
   if not view.drawn then
-    full(view, lg, cells)
+    full(view, lg, cells, keep)
     return false
   end
-  partial(view, lg, cells)
+  partial(view, lg, cells, keep)
   if not view.no_recovery and #plan.diff(view.drawn, cells) > 0 then
     view.stats.recovered = view.stats.recovered + 1
-    full(view, lg, cells)
+    full(view, lg, cells, keep)
     return true
   end
   return false

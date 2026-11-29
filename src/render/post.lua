@@ -134,6 +134,18 @@ local function ensure(post, lg)
   post.lut = lg.newImage(M.LUT, { dpiscale = 1 })
   post.lut:setFilter("nearest", "nearest")
   post.lut:setWrap("clamp", "clamp")
+  -- every stamp up front, and the light canvas's stencil buffer, so the
+  -- texture memory of a running game never changes (C7)
+  local stamps, radii = lights_mod.stamp_set(lighting)
+  for _, rs in ipairs(stamps) do
+    M.light_image(post, lg, rs[1], rs[2])
+  end
+  for _, r in ipairs(radii) do
+    M.emissive_image(post, lg, r)
+  end
+  local prev = lg.getCanvas()
+  lg.setCanvas({ post.light, stencil = true })
+  lg.setCanvas(prev)
 end
 
 -- Every internal canvas of the post stack with its size in texels (the
@@ -175,7 +187,7 @@ end
 
 -- Light stamp image (R = level * 32 / 255, alpha 0: blend add keeps the
 -- canvas alpha).
-local function light_image(post, lg, r, s)
+function M.light_image(post, lg, r, s)
   local key = r * 8 + s
   local img = post.stamps[key]
   if not img then
@@ -191,7 +203,7 @@ local function light_image(post, lg, r, s)
   return img
 end
 
-local function emissive_image(post, lg, r)
+function M.emissive_image(post, lg, r)
   local img = post.estamps[r]
   if not img then
     local st = lights_mod.emissive_stamp(r)
@@ -292,6 +304,47 @@ function M.render(post, lg, f)
     push(fallbacks, "composite")
   end
 
+  local bloom = M.bloom_active(post, s)
+  if s.bloom and not bloom then
+    push(fallbacks, "bloom")
+  end
+  if bloom then
+    local ls = f.ls
+    lg.setCanvas(post.emissive)
+    lg.clear(0, 0, 0, 0)
+    lg.setBlendMode("add", "premultiplied")
+    for i = 1, ls.ne do
+      local e = ls.emissive[i]
+      lg.setColor(e.cr * e.a, e.cg * e.a, e.cb * e.a, e.a)
+      lg.draw(M.emissive_image(post, lg, e.r), e.x - e.r, e.y - e.r)
+    end
+    lg.setColor(1, 1, 1, 1)
+    lg.setBlendMode("replace", "premultiplied")
+
+    local blur = post.shaders.bloom_blur
+    blur:send("u_texel", { 1 / M.EMIT_W, 1 / M.EMIT_H })
+    lg.setShader(blur)
+    blur:send("u_dir", { 1, 0 })
+    lg.setCanvas(post.bloom_a)
+    lg.clear(0, 0, 0, 0)
+    lg.draw(post.emissive, 0, 0)
+    push(executed, "bloom_blur")
+    blur:send("u_dir", { 0, 1 })
+    lg.setCanvas(post.emissive)
+    lg.clear(0, 0, 0, 0)
+    lg.draw(post.bloom_a, 0, 0)
+    push(executed, "bloom_blur")
+
+    local down = post.shaders.bloom_down
+    down:send("u_texel", { 1 / M.EMIT_W, 1 / M.EMIT_H })
+    lg.setShader(down)
+    lg.setCanvas(post.bloom_b)
+    lg.clear(0, 0, 0, 0)
+    lg.draw(post.emissive, 0, 0, 0, 0.5, 0.5)
+    lg.setShader()
+    push(executed, "bloom_down")
+  end
+
   if lit then
     -- shade: drop shadows (k ramp steps), never on a forest cell (C3)
     lg.setCanvas(post.shade)
@@ -322,7 +375,7 @@ function M.render(post, lg, f)
       if l.masked then
         masked = masked + 1
       else
-        lg.draw(light_image(post, lg, l.r, l.s), l.x - l.r, l.y - l.r)
+        lg.draw(M.light_image(post, lg, l.r, l.s), l.x - l.r, l.y - l.r)
       end
     end
     if masked > 0 then
@@ -335,7 +388,7 @@ function M.render(post, lg, f)
       for i = 1, ls.n do
         local l = ls.lights[i]
         if l.masked then
-          lg.draw(light_image(post, lg, l.r, l.s), l.x - l.r, l.y - l.r)
+          lg.draw(M.light_image(post, lg, l.r, l.s), l.x - l.r, l.y - l.r)
         end
       end
       lg.setStencilTest()
@@ -362,45 +415,7 @@ function M.render(post, lg, f)
     push(executed, "blit")
   end
 
-  local bloom = M.bloom_active(post, s)
-  if s.bloom and not bloom then
-    push(fallbacks, "bloom")
-  end
   if bloom then
-    local ls = f.ls
-    lg.setCanvas(post.emissive)
-    lg.clear(0, 0, 0, 0)
-    lg.setBlendMode("add", "premultiplied")
-    for i = 1, ls.ne do
-      local e = ls.emissive[i]
-      lg.setColor(e.cr * e.a, e.cg * e.a, e.cb * e.a, e.a)
-      lg.draw(emissive_image(post, lg, e.r), e.x - e.r, e.y - e.r)
-    end
-    lg.setColor(1, 1, 1, 1)
-    lg.setBlendMode("replace", "premultiplied")
-
-    local blur = post.shaders.bloom_blur
-    blur:send("u_texel", { 1 / M.EMIT_W, 1 / M.EMIT_H })
-    lg.setShader(blur)
-    blur:send("u_dir", { 1, 0 })
-    lg.setCanvas(post.bloom_a)
-    lg.clear(0, 0, 0, 0)
-    lg.draw(post.emissive, 0, 0)
-    push(executed, "bloom_blur")
-    blur:send("u_dir", { 0, 1 })
-    lg.setCanvas(post.emissive)
-    lg.clear(0, 0, 0, 0)
-    lg.draw(post.bloom_a, 0, 0)
-    push(executed, "bloom_blur")
-
-    local down = post.shaders.bloom_down
-    down:send("u_texel", { 1 / M.EMIT_W, 1 / M.EMIT_H })
-    lg.setShader(down)
-    lg.setCanvas(post.bloom_b)
-    lg.clear(0, 0, 0, 0)
-    lg.draw(post.emissive, 0, 0, 0, 0.5, 0.5)
-    push(executed, "bloom_down")
-
     local add = post.shaders.bloom_add
     local cap = preset.bloom.cap
     if f.flash ~= "full" then

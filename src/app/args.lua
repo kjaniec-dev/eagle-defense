@@ -13,7 +13,8 @@
 --                      script (evidence only, never gameplay): explosion
 --   --render-check=PATH  replay a golden in the real app and check the
 --                      terrain cells, palette and placement (G3 C4)
---   --shader-check=SUITE  real-app shader checks (R3): all | fallback
+--   --shader-check=SUITE  real-app shader checks (R3): all | quick |
+--                      readability | fallback
 --   --fault=NAME[,NAME]  debug-only faults for mutation proofs (G3 C4):
 --                      drop-terrain-event, no-terrain-recovery,
 --                      bad-shader:<pass> (an invalid GLSL source for one
@@ -23,6 +24,16 @@
 --   --bloom=on|off     capped emissive bloom (default on)
 --   --crt=on|off       CRT pass at window resolution (default off)
 --   --preset=NAME      lighting preset: subtle, balanced (default), cinematic
+--   --perf=N           performance capture over N frames after warm-up
+--                      (src/app/perf.lua; stress script; default arena
+--                      g3_showcase); --soak=SECONDS for the soak test
+--   --vsync=on|off     vsync for perf runs (default: conf.lua, on)
+--   --perf-out=PATH    write the perf report there (default: save dir)
+--   --capture=A-B      evidence: also write the canvas of every tick A..B
+--   --capture-dir=DIR  where (default: save dir); --capture-rect=X,Y,W,H
+--                      crops, --capture-zoom=N enlarges (nearest)
+--   --review-crt       evidence only: run the CRT pass in a smoke capture
+--                      (the window pixel check is then not applicable)
 
 local viewport = require("src.render.viewport")
 
@@ -53,6 +64,8 @@ function M.parse(argv)
   for _, a in ipairs(argv or {}) do
     if a == "--hud-preview" then
       opts.hud_preview = true
+    elseif a == "--review-crt" then
+      opts.review_crt = true
     end
     local key, value = a:match("^%-%-([%w%-]+)=(.*)$")
     if key == "smoke" then
@@ -92,8 +105,9 @@ function M.parse(argv)
     elseif key == "render-check" then
       opts.render_check = value
     elseif key == "shader-check" then
-      if value ~= "all" and value ~= "fallback" and value ~= "readability" then
-        error("--shader-check expects all, fallback or readability, got " .. value, 0)
+      local suites = { all = true, fallback = true, readability = true, quick = true }
+      if not suites[value] then
+        error("--shader-check expects all, quick, readability or fallback, got " .. value, 0)
       end
       opts.shader_check = value
     elseif key == "flash" then
@@ -131,6 +145,32 @@ function M.parse(argv)
       opts.bloom = on_off(key, value)
     elseif key == "crt" then
       opts.crt = on_off(key, value)
+    elseif key == "perf" or key == "soak" then
+      local n = tonumber(value)
+      if not n or n < 1 or n ~= math.floor(n) then
+        error("--" .. key .. " expects a positive integer, got " .. tostring(value), 0)
+      end
+      opts[key] = n
+    elseif key == "vsync" then
+      opts.vsync = on_off(key, value)
+    elseif key == "perf-out" then
+      opts.perf_out = value
+    elseif key == "capture" then
+      local from, to = value:match("^(%d+)%-(%d+)$")
+      if not from then
+        error("--capture expects A-B (ticks), got " .. value, 0)
+      end
+      opts.capture = { tonumber(from), tonumber(to) }
+    elseif key == "capture-dir" then
+      opts.capture_dir = value
+    elseif key == "capture-rect" then
+      local x, y, w, h = value:match("^(%d+),(%d+),(%d+),(%d+)$")
+      if not x then
+        error("--capture-rect expects X,Y,W,H, got " .. value, 0)
+      end
+      opts.capture_rect = { tonumber(x), tonumber(y), tonumber(w), tonumber(h) }
+    elseif key == "capture-zoom" then
+      opts.capture_zoom = tonumber(value)
     elseif key == "preset" then
       if not M.PRESETS[value] then
         error("--preset expects subtle, balanced or cinematic, got " .. value, 0)
@@ -254,7 +294,37 @@ end
 local EXPLOSION_P1_FIRE = { [20] = true, [160] = true }
 local EXPLOSION_P2_FIRE = { [440] = true, [470] = true }
 
+-- "showcase" (g3_showcase arena, evidence only): P1 drives up its column
+-- into the turret's lane (rows 10-11), fires twice on the way (steel
+-- impacts) and is hit by the turret's shot (tick 403 in the pure
+-- simulation), then respawns; P2 fires up through the forest and the water
+-- at the Hammer dummy every 34 ticks (hit flashes, muzzle flashes).
+local SHOWCASE_P1_FIRE = { [300] = true, [330] = true }
+local SHOWCASE_P2_FIRE = {}
+for t = 30, 900, 34 do
+  SHOWCASE_P2_FIRE[t] = true
+end
+
 M.SCRIPTS = {
+  showcase = {
+    arena = "g3_showcase",
+    frame = function(tick)
+      return {
+        {
+          dir = tick <= 262 and "up" or nil,
+          fire = held(SHOWCASE_P1_FIRE, tick),
+          fire_pressed = SHOWCASE_P1_FIRE[tick] == true,
+          pause_pressed = false,
+        },
+        {
+          dir = nil,
+          fire = held(SHOWCASE_P2_FIRE, tick),
+          fire_pressed = SHOWCASE_P2_FIRE[tick] == true,
+          pause_pressed = false,
+        },
+      }
+    end,
+  },
   explosion = {
     arena = "g1_arena",
     frame = function(tick)

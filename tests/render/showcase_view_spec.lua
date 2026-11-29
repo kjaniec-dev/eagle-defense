@@ -442,7 +442,7 @@ describe("showcase rendering, lit path (R3)", function()
       lg.setCanvas(nil)
       st:draw()
       local post = arena_view.post_state()
-      assert.are.equal("composite", post.executed[1])
+      assert.are.equal("composite", post.executed[#post.executed - 1])
       for id, want in pairs(EXPECTED_SKINS) do
         local _ = id
         assert.is_not_nil(post.shadow_masks["shadow_" .. want[1] .. "/down"], want[1])

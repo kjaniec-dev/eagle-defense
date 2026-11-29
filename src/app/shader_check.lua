@@ -28,6 +28,8 @@
 --   toggles     during an active explosion: bloom off -> palette-pure,
 --               lights off -> the blit frame exactly, flash off -> no
 --               impulses, and every toggle back restores the frame exactly
+-- Suite "quick" (mutation runs): compile, identity, one composite scene,
+-- conceal and toggles. Suite "readability": the C1 check alone.
 -- Suite "fallback" (induced, run with --fault=bad-shader:<pass>): the pass is
 -- disabled and logged, and the frame equals the shader-off reference of
 -- what is left (C5).
@@ -54,6 +56,7 @@ local M = {}
 
 M.SHADERS = { "composite", "bloom_blur", "bloom_down", "bloom_add", "crt" }
 local FX0, FY0, FS = pres.FIELD_X, pres.FIELD_Y, pres.FIELD_PX
+local W, H = pres.CANVAS_W, pres.CANVAS_H
 
 -- ---------------------------------------------------------------- canvases
 
@@ -428,6 +431,37 @@ end
 -- screen.canvas is compared over the battlefield frame (the HUD shows
 -- player status, which differs when a player is absent by design); the
 -- light and emissive canvases over their whole area.
+-- Evidence (--capture-dir with --shader-check): writes a frame's screen,
+-- light and emissive canvases as PNGs (light and emissive scaled to 640 x
+-- 360 with nearest sampling; light R shown as grey).
+local OUTDIR
+local function dump(name, f)
+  if not OUTDIR then
+    return
+  end
+  local function write(suffix, data)
+    local fh = io.open(("%s/%s-%s.png"):format(OUTDIR, name, suffix), "wb")
+    if fh then
+      fh:write(data:encode("png"):getString())
+      fh:close()
+    end
+  end
+  write("screen", f.screen.data)
+  for _, k in ipairs({ "light", "emissive" }) do
+    local src = f[k]
+    local sx = W / src.w
+    local out = love.image.newImageData(W, H)
+    out:mapPixel(function(x, y)
+      local r, g, b = px(src, math.floor(x / sx), math.floor(y / sx))
+      if k == "light" then
+        return r / 255, r / 255, r / 255, 1
+      end
+      return r / 255, g / 255, b / 255, 1
+    end)
+    write(k, out)
+  end
+end
+
 local function compare_frames(label, a, b)
   for _, k in ipairs({ "screen", "light", "emissive" }) do
     local n, first = diff(a[k], b[k], k == "screen" and in_field or nil)
@@ -465,6 +499,8 @@ local function check_conceal()
     end
     local without = render(st, s, world_with(st.world, { bullets = others }))
     compare_frames("conceal shell", with, without)
+    dump("conceal-shell-with", with)
+    dump("conceal-shell-without", without)
     line(
       (
         "conceal: hidden shell %d at tick %d: screen/light/emissive"
@@ -495,6 +531,8 @@ local function check_conceal()
   local a = render(st2, s, world_with(st2.world, { tanks = tanks_in }))
   local b = render(st2, s, world_with(st2.world, { tanks = tanks_out }))
   compare_frames("conceal tank", a, b)
+  dump("conceal-tank-with", a)
+  dump("conceal-tank-without", b)
 
   -- that tank's explosion: every frame of it changes nothing
   local base = render(st2, s, world_with(st2.world, { tanks = tanks_out }))
@@ -555,6 +593,9 @@ local function check_conceal()
       end
     end
     frames = frames + 1
+    if frames == 6 then
+      dump("conceal-explosion-frame6", f)
+    end
     fx.update(st2.pres.fx, {}, fw)
   end
   line(
@@ -972,7 +1013,7 @@ local function check_toggles()
   end
   expect(fireball, "toggles: no active explosion at tick 497")
   expect(
-    full.executed == "composite+bloom_blur+bloom_blur+bloom_down+bloom_add",
+    full.executed == "bloom_blur+bloom_blur+bloom_down+composite+bloom_add",
     "toggles: " .. full.executed
   )
   local nobloom = render(st, settings(true, false))
@@ -981,13 +1022,22 @@ local function check_toggles()
   local blit = render(st, settings(false, false))
   local nolights = render(st, settings(false, true))
   expect(
-    nolights.executed == "blit+bloom_blur+bloom_blur+bloom_down+bloom_add",
+    nolights.executed == "bloom_blur+bloom_blur+bloom_down+blit+bloom_add",
     "toggles lights off: " .. nolights.executed
   )
   local n = diff(nolights.screen, blit.screen, function(x, y)
     return not in_field(x, y)
   end)
-  expect(n == 0, "toggles lights off: outside the battlefield differs from the blit frame")
+  local _, first_out = diff(nolights.screen, blit.screen, function(x, y)
+    return not in_field(x, y)
+  end)
+  expect(
+    n == 0,
+    ("toggles lights off: %d pixels outside the field differ from the blit (first %s)"):format(
+      n,
+      tostring(first_out)
+    )
+  )
   local n_blit = diff(blit.screen, blit.world, function(x, y)
     return in_field(x, y)
   end)
@@ -1065,8 +1115,9 @@ end
 M.check_readability = check_readability
 
 -- Runs a suite; returns ok and the report line.
-function M.run(suite, screen_canvas, faults)
+function M.run(suite, screen_canvas, faults, outdir)
   SCREEN = screen_canvas
+  OUTDIR = outdir
   load_tables()
   local renderer = table.concat({ love.graphics.getRendererInfo() }, " / ")
   local t0 = love.timer.getTime()
@@ -1074,6 +1125,15 @@ function M.run(suite, screen_canvas, faults)
     check_fallback(faults)
   elseif suite == "readability" then
     check_readability()
+  elseif suite == "quick" then
+    -- mutation runs (tools/g3_mutations.sh): one scene per check
+    check_compile()
+    check_identity()
+    local st = new_state("g1_arena")
+    st.frame_of = args.SCRIPTS.explosion.frame
+    check_scene_frames("explosion", st, { 497 })
+    check_conceal()
+    check_toggles()
   else
     check_compile()
     check_identity()

@@ -22,7 +22,8 @@ function App.load(argv)
     App.rc = render_check.new(App.opts.render_check)
     App.opts.arena = App.rc.replay.arena
   end
-  if App.opts.smoke or App.rc or App.opts.shader_check then
+  App.perf_mode = App.opts.perf or App.opts.soak
+  if App.opts.smoke or App.rc or App.opts.shader_check or App.perf_mode then
     io.stdout:setvbuf("no")
     -- In smoke runs an error must fail the process instead of showing the
     -- interactive error screen.
@@ -48,7 +49,7 @@ function App.load(argv)
   App.exit_code = nil
 
   local ctx = {}
-  ctx.arena = App.opts.arena or args_mod.DEFAULT_ARENA
+  ctx.arena = App.opts.arena or (App.perf_mode and "g3_showcase") or args_mod.DEFAULT_ARENA
   ctx.flash = App.opts.flash
   ctx.debug_hud = App.opts.debug_hud
   ctx.hud_preview = App.opts.hud_preview
@@ -60,6 +61,12 @@ function App.load(argv)
     preset = App.opts.preset,
   }
   require("src.render.arena_view").configure({ faults = App.opts.shader_faults })
+  if App.perf_mode then
+    local perf = require("src.app.perf")
+    App.cap = perf.new(App.opts)
+    ctx.present_extra = perf.stress_events
+    ctx.debug_hud = false
+  end
   if App.rc then
     ctx.player_level = App.rc.replay.player_level
     ctx.debug_hud = false
@@ -90,9 +97,12 @@ function App.load(argv)
   App.machine:start("boot")
 
   love.graphics.setDefaultFilter("nearest", "nearest")
-  if App.opts.window_w then
-    local _, _, flags = love.window.getMode()
-    love.window.setMode(App.opts.window_w, App.opts.window_h, flags)
+  if App.opts.window_w or App.opts.vsync ~= nil then
+    local w, h, flags = love.window.getMode()
+    if App.opts.vsync ~= nil then
+      flags.vsync = App.opts.vsync and 1 or 0
+    end
+    love.window.setMode(App.opts.window_w or w, App.opts.window_h or h, flags)
   end
   if App.opts.smoke then
     print(("SMOKE start ticks=%d"):format(App.opts.smoke))
@@ -105,6 +115,8 @@ local function on_tick(tick)
     frame = render_check.frame(App.rc, tick)
   elseif App.opts.script then
     frame = args_mod.SCRIPTS[App.opts.script].frame(tick)
+  elseif App.perf_mode then
+    frame = require("src.app.perf").stress_frame(tick)
   elseif App.opts.smoke then
     frame = args_mod.smoke_frame(tick, App.opts.arena or args_mod.DEFAULT_ARENA)
   else
@@ -134,6 +146,95 @@ local function write_file(path, bytes)
   f:close()
   return true
 end
+
+-- Evidence: writes the canvas of every tick in --capture=A-B (cropped by
+-- --capture-rect, enlarged by --capture-zoom) as <dir>/tick-NNNN.png.
+local function capture_tick()
+  local c = App.opts.capture
+  local tick = App.loop.tick
+  App.captured = App.captured or {}
+  if tick < c[1] or tick > c[2] or App.captured[tick] then
+    return
+  end
+  App.captured[tick] = true
+  local src = App.screen.canvas:newImageData()
+  local r = App.opts.capture_rect or { 0, 0, src:getWidth(), src:getHeight() }
+  local z = App.opts.capture_zoom or 1
+  local out = love.image.newImageData(r[3] * z, r[4] * z)
+  out:mapPixel(function(x, y)
+    return src:getPixel(r[1] + math.floor(x / z), r[2] + math.floor(y / z))
+  end)
+  local dir = App.opts.capture_dir or love.filesystem.getSaveDirectory()
+  local f = io.open(("%s/tick-%04d.png"):format(dir, tick), "wb")
+  if f then
+    f:write(out:encode("png"):getString())
+    f:close()
+  else
+    print("capture: cannot write to " .. dir)
+  end
+end
+
+-- Perf capture: one frame's timings (see src/app/perf.lua).
+local function perf_frame(t_update, t_draw, t_presented, gstats)
+  local perf = require("src.app.perf")
+  local done = perf.record(App.cap, {
+    presented = t_presented,
+    update = t_update,
+    draw = t_draw,
+    tick = App.loop.tick,
+    dropped = App.loop.dropped,
+    stats = gstats,
+  }, { gc = collectgarbage })
+  if not done then
+    return
+  end
+  local _, _, flags = love.window.getMode()
+  local view = require("src.render.arena_view")
+  local settings = App.machine.current.post or {}
+  local pw, ph = love.graphics.getPixelDimensions()
+  local renderer = table.concat({ love.graphics.getRendererInfo() }, " / ")
+  local rep = perf.report(App.cap, {
+    refresh = flags.refreshrate and flags.refreshrate > 0 and flags.refreshrate or 60,
+    vsync = flags.vsync ~= 0,
+    post = ("lights=%s,bloom=%s,preset=%s,passes=%s"):format(
+      settings.lights and "on" or "off",
+      settings.bloom and "on" or "off",
+      tostring(settings.preset),
+      table.concat(view.post_report(), "+")
+    ),
+    window = ("%dx%d@%.2f"):format(pw, ph, love.graphics.getDPIScale()),
+    native = love.system.getOS() == "OS X",
+  })
+  local lines = {}
+  for _, f in ipairs(rep.fields) do
+    lines[#lines + 1] = f[1] .. ": " .. tostring(f[2])
+  end
+  lines[#lines + 1] = "renderer: " .. renderer
+  lines[#lines + 1] = "os: " .. love.system.getOS()
+  lines[#lines + 1] = "problems: "
+    .. (#rep.problems == 0 and "none" or table.concat(rep.problems, "; "))
+  local text = table.concat(lines, "\n") .. "\n"
+  local out = App.opts.perf_out
+  if out then
+    local fh = io.open(out, "wb")
+    if fh then
+      fh:write(text)
+      fh:close()
+    end
+  else
+    love.filesystem.write("perf.txt", text)
+  end
+  io.write(text)
+  print(
+    ("PERF %s mode=%s problems=%d"):format(
+      #rep.problems == 0 and "OK" or "FAIL",
+      App.cap.mode,
+      #rep.problems
+    )
+  )
+  App.exit_code = #rep.problems == 0 and 0 or 1
+end
+App.perf_frame = perf_frame
 
 local function smoke_report(window_image)
   local screen = App.screen
@@ -185,7 +286,11 @@ local function smoke_report(window_image)
   end
 
   local problems, fields
-  if screen.mode == "integer" then
+  if screen.crt_executed then
+    -- evidence capture with --review-crt: the CRT pass changes the window
+    -- on purpose, so the upscale pixel check does not apply to it
+    problems, fields = {}, { { "crt", "on(window pixel check not applicable: evidence capture)" } }
+  elseif screen.mode == "integer" then
     problems, fields = upscale_check.run(setup, canvas_px, window_px)
   else
     local pre_image = screen.prescaled:newImageData()
@@ -298,7 +403,9 @@ end
 
 function App.draw()
   local settings = App.machine.current and App.machine.current.post
-  local want_crt = settings and settings.crt and not App.opts.smoke and not App.rc
+  local want_crt = settings
+    and settings.crt
+    and (App.opts.review_crt or (not App.opts.smoke and not App.rc and not App.opts.shader_check))
   App.screen:set_crt(want_crt and crt_shader() or nil)
   App.screen:begin()
   App.machine:dispatch("draw")
@@ -315,9 +422,14 @@ function App.draw()
     local ok = require("src.app.shader_check").run(
       App.opts.shader_check,
       App.screen.canvas,
-      App.opts.shader_faults
+      App.opts.shader_faults,
+      App.opts.capture_dir
     )
     App.exit_code = ok and 0 or 1
+  end
+
+  if App.opts.capture then
+    capture_tick()
   end
 
   if App.opts.smoke and not App.smoke_done and App.loop.tick >= App.opts.smoke then
@@ -437,18 +549,27 @@ function App.run()
       end
     end
 
+    local t0 = love.timer.getTime()
     App.frame(love.timer.step())
+    local t1 = love.timer.getTime()
 
     if love.graphics.isActive() then
       love.graphics.origin()
       App.draw()
+      local t2 = love.timer.getTime()
+      local gstats = App.cap and love.graphics.getStats()
       love.graphics.present()
+      if App.cap and App.exit_code == nil then
+        App.perf_frame(t1 - t0, t2 - t1, love.timer.getTime(), gstats)
+      end
     end
 
     if App.exit_code ~= nil then
       return App.exit_code
     end
-    love.timer.sleep(0.001)
+    if not App.perf_mode then
+      love.timer.sleep(0.001) -- (perf runs measure the loop without it)
+    end
   end
 end
 

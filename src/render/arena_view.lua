@@ -396,13 +396,28 @@ function M.PAINTERS.post(d)
     post_mod.present(post, lg, world_canvas)
     return
   end
+  if not d.fxdata then
+    d.fxdata = M.fx_imagedata()
+  end
   if forest_for ~= d.p then
+    -- per arena load: the forest mesh, and every shade mask and skin flash
+    -- this arena can need, so texture memory stays constant in play (C7)
     forest_for = d.p
     forest_mesh =
       post_mod.forest_mesh(lg, d.w.cells, terrain_codes.CODE.forest, conceal.N, conceal.CELL)
-  end
-  if not d.fxdata then
-    d.fxdata = M.fx_imagedata()
+    local meta = atlas.get(FX).meta
+    for _, t in ipairs(d.w.tanks) do
+      local name, variant = tank_sprite(t, d.p.skins)
+      local rects = meta.sprites["shadow_" .. name].rects
+      for _, dir in ipairs({ "up", "right", "down", "left" }) do
+        if rects[dir] then
+          post_mod.shadow_mask(post, lg, d.fxdata, meta, "shadow_" .. name, dir)
+        end
+      end
+      if d.p.skins and d.p.skins[t.id] then
+        skin_flash.get(name, variant)
+      end
+    end
   end
   d.light_bullets = light_bullets
   local ls = collect_lights(d)
@@ -466,6 +481,8 @@ function M.draw(st)
   local lg = love.graphics
   local d = M.context(st)
   last_terrain = st.pres.terrain
+  -- terrain cache first, then the world canvas (one switch fewer, C7)
+  terrain_view.sync(st.pres.terrain, lg, st.world.cells, true)
   lg.setCanvas(world_canvas)
   lg.setColor(1, 1, 1, 1)
   for _, name in ipairs(layout.LAYERS) do
