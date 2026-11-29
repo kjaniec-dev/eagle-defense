@@ -201,9 +201,76 @@ end
 
 local TURNS = { up = 0, right = 1, down = 2, left = 3 }
 
+-- The owner-approved reserved-hue exceptions (G3_PLAN §18.13, 2026-11-29):
+-- exactly these colours, sprites and bands. A declaration in
+-- art/src/hue_exceptions.lua is honoured only when its status is approved
+-- and every exception equals one of these scopes exactly.
+M.APPROVED_HUE_EXCEPTIONS = {
+  {
+    colors = { "brick1", "brick2" },
+    sprites = { "brick", "brick_edge", "brick_chip", "rubble" },
+    band = "powerup_red",
+  },
+  {
+    colors = { "water1", "water2", "water3" },
+    sprites = { "water", "shore" },
+    band = "enemy_steel",
+  },
+}
+
+local function same_list(a, b)
+  if #a ~= #b then
+    return false
+  end
+  for i = 1, #a do
+    if a[i] ~= b[i] then
+      return false
+    end
+  end
+  return true
+end
+
+-- Problems of a hue-exception declaration (empty when it is approved and
+-- every exception matches an owner-approved scope exactly).
+function M.hue_exception_problems(decl)
+  local problems = {}
+  if not decl then
+    return problems
+  end
+  if type(decl.status) ~= "string" or not decl.status:match("^APPROVED") then
+    problems[#problems + 1] = ("hue exceptions not approved (status %q)"):format(
+      tostring(decl.status)
+    )
+  end
+  for _, ex in ipairs(decl.exceptions or {}) do
+    local ok = false
+    for _, ap in ipairs(M.APPROVED_HUE_EXCEPTIONS) do
+      if
+        ex.band == ap.band
+        and same_list(ex.colors or {}, ap.colors)
+        and same_list(ex.sprites or {}, ap.sprites)
+      then
+        ok = true
+      end
+    end
+    if not ok then
+      problems[#problems + 1] = ("hue exception %s in %s (%s) is not an owner-approved scope"):format(
+        table.concat(ex.colors or {}, "/"),
+        table.concat(ex.sprites or {}, "/"),
+        tostring(ex.band)
+      )
+    end
+  end
+  return problems
+end
+
 -- The declared exception (art/src/hue_exceptions.lua) covering colour
--- `cname` of the reserved band `band` in sprite `sprite`, or nil.
+-- `cname` of the reserved band `band` in sprite `sprite`, or nil. Nothing
+-- is covered unless the whole declaration is approved (above).
 function M.hue_exception(decl, sprite, cname, band)
+  if #M.hue_exception_problems(decl) > 0 then
+    return nil
+  end
   for _, ex in ipairs(decl and decl.exceptions or {}) do
     if ex.band == band then
       local c_ok, s_ok = false, false
@@ -356,7 +423,11 @@ function M.check(out)
       end
     end
   end
-  -- declared hue exceptions: reported on every run; a stale one is an error
+  -- declared hue exceptions: reported on every run; a stale, unapproved or
+  -- widened one is an error
+  for _, msg in ipairs(M.hue_exception_problems(out.hue_exceptions)) do
+    fail("%s", msg)
+  end
   if out.hue_exceptions then
     for _, ex in ipairs(out.hue_exceptions.exceptions) do
       local keys = {}

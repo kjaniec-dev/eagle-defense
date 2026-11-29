@@ -1,5 +1,6 @@
 -- Reserved-hue rule exceptions for terrain (G3_PLAN §11.1.4, ART_DIRECTION
--- §2.2). Data only. STATUS: PENDING EXPLICIT OWNER APPROVAL (G3 R2).
+-- §2.2). Data only. STATUS: APPROVED by the owner on 2026-11-29 (G3_PLAN
+-- §18.13, ART_DIRECTION §2.2), with exactly the scopes below.
 --
 -- The rule (tools/lib/artrules.lua) forbids terrain colours in a reserved
 -- faction hue band with HSV saturation >= 0.45. R2 is the first round that
@@ -14,12 +15,12 @@
 -- They are dark mortar and brick shade, and deep saturated water: none reads
 -- as the power-up red/white pulse or as the low-saturation enemy grey-steel.
 -- The rule is NOT relaxed: art-check still fails for any other colour or
--- sprite, every use below is printed on every run as an exception pending
--- approval, and an exception that no longer matches a pixel is an error.
--- If the owner rejects these, the alternative is a palette change (also an
--- owner decision): recolour brick1/brick2 and water1-3 outside the bands.
+-- sprite, every use below is printed on every run, an exception that no
+-- longer matches a pixel is an error, and an exception whose status is not
+-- approved or whose scope differs from the owner-approved record in
+-- tools/lib/artrules.lua (APPROVED_HUE_EXCEPTIONS) is rejected.
 return {
-  status = "PENDING OWNER APPROVAL (G3 R2)",
+  status = "APPROVED (owner, 2026-11-29, G3_PLAN 18.13)",
   exceptions = {
     {
       colors = { "brick1", "brick2" },

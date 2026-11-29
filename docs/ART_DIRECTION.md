@@ -15,10 +15,11 @@ A polished 16/32-bit-era top-down arcade look. Think a premium late-SNES / GBA /
    - Power-up carriers flash with a red/white pulse.
    - Armor hit stages use a dedicated ramp.
    - Terrain never uses these hues at high saturation.
+   - *Approved exception (owner, 2026-11-29, G3_PLAN §18.13):* the concept A brick shade and mortar (`brick1`, `brick2`) and deep water (`water1`–`water3`) fall inside the power-up red and enemy-steel bands by hue angle. They are allowed in exactly the brick sprites (`brick`, `brick_edge`, `brick_chip`, `rubble`) and the water sprites (`water`, `shore`), as declared in `art/src/hue_exceptions.lua`. Every other reserved-hue use on terrain is still rejected, and the master palette is unchanged.
 3. Bullets and power-ups have the highest value contrast on screen.
-4. VFX never cover the HUD, and they never hide a bullet longer than 2 frames. The particle count per explosion is capped.
+4. VFX never cover the HUD, and they never hide a bullet longer than 2 frames (measured as two consecutive presentation ticks; forest concealment is not hiding by VFX). The particle count per explosion is capped, and the peak visible fireball is at most 40 px (owner, 2026-11-29).
 5. Forest is dense but has a subtle hint at its edges so that hidden tanks stay *fair*, similar to the classic.
-6. Every effect can be disabled: screen shake, bloom, CRT and flashes. There is a reduced-flash accessibility option.
+6. Every effect can be disabled: screen shake, bloom, CRT and flashes. Flash control has three modes (owner, 2026-11-29): **full**, **reduced** (no full-bright frames) and **off** (no transient flashes; essential gameplay feedback such as projectiles, impacts, debris, the fireball and smoke stays).
 
 ## 3. Technical art spec (concept A approved 2026-11-27; sprite details validated in G3)
 

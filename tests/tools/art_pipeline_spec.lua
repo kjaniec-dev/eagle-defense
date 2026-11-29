@@ -478,6 +478,52 @@ describe("artrules detects violations (non-vacuous)", function()
     assert.is_nil(artrules.reserved_hue(pal.colors[pal.index.brick3]))
     assert.is_nil(artrules.reserved_hue(pal.colors[pal.index.leaf4]))
   end)
+
+  it("honours only the owner-approved hue exceptions, with their exact scopes", function()
+    local decl = load(read("art/src/hue_exceptions.lua"))()
+    -- the committed declaration is approved and equals the approved record
+    assert.matches("^APPROVED", decl.status)
+    assert.are.same({}, artrules.hue_exception_problems(decl))
+    assert.are.equal(2, #decl.exceptions)
+    for i, ap in ipairs(artrules.APPROVED_HUE_EXCEPTIONS) do
+      assert.are.same(ap.colors, decl.exceptions[i].colors)
+      assert.are.same(ap.sprites, decl.exceptions[i].sprites)
+      assert.are.equal(ap.band, decl.exceptions[i].band)
+    end
+    assert.are.same({ "brick1", "brick2" }, artrules.APPROVED_HUE_EXCEPTIONS[1].colors)
+    assert.are.same({ "water1", "water2", "water3" }, artrules.APPROVED_HUE_EXCEPTIONS[2].colors)
+    assert.is_table(artrules.hue_exception(decl, "brick", "brick1", "powerup_red"))
+    assert.is_table(artrules.hue_exception(decl, "shore", "water3", "enemy_steel"))
+    -- outside the scope: another sprite, colour or band is not covered
+    assert.is_nil(artrules.hue_exception(decl, "steel", "brick1", "powerup_red"))
+    assert.is_nil(artrules.hue_exception(decl, "brick", "water1", "powerup_red"))
+    assert.is_nil(artrules.hue_exception(decl, "water", "water1", "p1_gold"))
+    local function variant(edit)
+      local d = load(read("art/src/hue_exceptions.lua"))()
+      edit(d)
+      return d
+    end
+    -- a pending (unapproved) declaration covers nothing and is a problem
+    local pending = variant(function(d)
+      d.status = "PENDING OWNER APPROVAL"
+    end)
+    assert.are.equal(1, #artrules.hue_exception_problems(pending))
+    assert.is_nil(artrules.hue_exception(pending, "brick", "brick1", "powerup_red"))
+    -- a widened scope (extra sprite, extra colour, new entry) is rejected
+    local wider = variant(function(d)
+      d.exceptions[1].sprites[#d.exceptions[1].sprites + 1] = "steel"
+    end)
+    assert.are.equal(1, #artrules.hue_exception_problems(wider))
+    assert.is_nil(artrules.hue_exception(wider, "brick", "brick1", "powerup_red"))
+    local more = variant(function(d)
+      d.exceptions[2].colors[#d.exceptions[2].colors + 1] = "water4"
+    end)
+    assert.are.equal(1, #artrules.hue_exception_problems(more))
+    local extra = variant(function(d)
+      d.exceptions[3] = { colors = { "gold3" }, sprites = { "ground" }, band = "p1_gold" }
+    end)
+    assert.are.equal(1, #artrules.hue_exception_problems(extra))
+  end)
 end)
 
 describe("review sheets and previews", function()
