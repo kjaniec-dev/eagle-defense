@@ -5,6 +5,9 @@ return {
   atlases = {
     units = {
       width = 256,
+      -- R1 hero baseline, frozen by the owner's final R1 approval
+      -- (G3_PLAN §18.12): art-check fails when the rebuild differs.
+      frozen_rgba_sha256 = "31473cca6e45dc99e9a0b349fc18658648061d889427199bca4c9e27a1e20aee",
       sources = {
         "units/lancer.lua",
         "units/sentinel.lua",

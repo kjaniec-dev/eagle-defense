@@ -1,6 +1,6 @@
 # G3 — Visual vertical slice: implementation plan (v1, APPROVED)
 
-Status: **APPROVED** (owner, 2026-11-28) after an independent review of `7cd1739` (PASS with bounded clarifications). The owner approved G3-D1 … G3-D12 with the clarifications C1–C8 recorded in **§18**, which are binding and take precedence over any earlier text in this plan where the two differ. Implementation runs on `g3/visual-slice`, **through art round R1 only**, then stops for owner art review (§18.10). G4 is not started.
+Status: **APPROVED** (owner, 2026-11-28) after an independent review of `7cd1739` (PASS with bounded clarifications). The owner approved G3-D1 … G3-D12 with the clarifications C1–C8 recorded in **§18**, which are binding and take precedence over any earlier text in this plan where the two differ. Implementation runs on `g3/visual-slice`. R1 was approved on 2026-11-29 (§18.12); **R2 is authorised and stops at the R2 art review gate** (§18.10). R3 (GLSL lighting, bloom, CRT) is not started, and neither is G4.
 
 This draft already includes an internal pre-review by an independent, read-only Opus reviewer. Its 4 blockers and 14 should-fix items are resolved in the text: the golden diff guard, forest concealment under lighting and bloom, the turret skin, the HUD module location, measurable thresholds, a tick-only presentation clock, a non-vacuous purity test, pixel checks under LÖVE, art sources kept out of the shipped `assets/`, capture sizes on Retina and Xvfb, the render check on the terrain layer, post-FX inside the smoke-checked canvas, the palette-LUT method, an animated terrain layer, measurable performance metrics, the "before" renderer, and the rule scopes from ART_DIRECTION.
 
@@ -605,3 +605,22 @@ Consequences for the pipeline (amending §8.2 for Bastion only):
 - The R1 A/B data is preserved unchanged in `art/blender/ab-r1/`; the blind sheets and the key stay in `docs/art/g3-r1/` as the record.
 - No threshold was relaxed in the fix pass; the worst pairwise IoU after it is 0.784 (§11.1.6 limit 0.80).
 
+
+### 18.12 R1 final approval and R2 authorisation (2026-11-29)
+
+An independent review of Draft PR #5 at `2ee6ec38b55f030c8916ff635cb04a4b79702d0c` returned **PASS**. The owner grants **final R1 art approval** and authorises **R2**.
+
+| Decision | Ruling |
+|---|---|
+| R1-01 … R1-07, T1 … T3 | Accepted |
+| Lancer | Hand-authored production asset |
+| Bastion | Blender-derived production asset; its violet armour palette is **kept** |
+| Hammer | Its distinctive muzzle brake is **kept** |
+| HQ | Octagonal plinth and asymmetric destroyed variant accepted |
+| Emplacement, training target | Accepted |
+| IoU threshold | Unchanged (≤ 0.80) |
+| R1 iteration | **Closed.** No further R1 iteration |
+
+**Hero asset baseline frozen.** The accepted `units` atlas is the R1 baseline: decoded RGBA sha256 `31473cca6e45dc99e9a0b349fc18658648061d889427199bca4c9e27a1e20aee` (256 × 304, 115 images). `art/src/atlases.lua` records this hash as `frozen_rgba_sha256`, and `make art-check` fails if the rebuilt atlas differs from it. Changing a hero sprite now needs an explicit owner decision and a new recorded hash.
+
+**R2 scope (owner, binding):** final-quality Classic terrain (asphalt, brick with continuous mortar and chipped or exposed damage, steel, a distinct X block, animated water with shores and foam, a varied forest canopy with fair edge hints, ice with animated highlights) that represents every simulation cell, including partial destruction; original pixel-art effects (projectiles, trails, muzzle flashes, brick debris, steel sparks, cancel flashes, multi-stage tank explosions, smoke and scorch decals, respawn); the production arcade HUD with preview-only widgets for future systems; the complete shader-off rendering architecture (terrain cache, dirty-neighbour updates, missed-event recovery), real-app cell-accurate checks, purity checks over the new pipeline, particle caps, a tick-only presentation clock, forest concealment and an independent flash control. **Opus implements all of R2.** GLSL lighting, bloom, CRT and Fable 5.2 shader work stay in R3. No G4 gameplay, CI, BMAD, unrelated infrastructure or merge. Work stops at the R2 art review gate.

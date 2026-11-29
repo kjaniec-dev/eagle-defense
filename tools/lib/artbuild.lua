@@ -190,7 +190,7 @@ function M.build(read)
       sources = sources,
       sprites = sprites,
     }
-    out.atlases[aname] = { grid = grid, meta = meta, images = images }
+    out.atlases[aname] = { grid = grid, meta = meta, images = images, spec = a }
     out.order[#out.order + 1] = aname
   end
   return out

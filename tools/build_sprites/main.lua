@@ -163,6 +163,24 @@ local function cmd_check()
         ("art-check: %s decoded RGBA identical (sha256 %s), metadata identical"):format(name, hash)
       )
     end
+    -- Frozen approved baselines (G3_PLAN §18.12): the rebuild itself must
+    -- equal the recorded hash, so a source edit cannot slip through by
+    -- regenerating the committed atlas too.
+    local frozen = a.spec and a.spec.frozen_rgba_sha256
+    if frozen then
+      local rebuilt = rgba_hash(to_imagedata(a.grid, out.palette))
+      if rebuilt ~= frozen then
+        add({
+          ("%s: rebuilt RGBA sha256 %s differs from the frozen approved baseline %s"):format(
+            name,
+            rebuilt,
+            frozen
+          ),
+        })
+      else
+        print(("art-check: %s matches the frozen approved baseline"):format(name))
+      end
+    end
   end
   local report = artrules.check(out)
   add(report.problems)
