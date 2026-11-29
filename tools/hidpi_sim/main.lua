@@ -90,6 +90,19 @@ lg.newImage = function(a, ...)
   return new_image(a, ...)
 end
 
+-- Image data read from a path (R3: shade and light silhouettes, skin
+-- flashes) resolves through the app root the same way.
+local new_image_data = love.image.newImageData
+love.image.newImageData = function(a, ...)
+  if type(a) == "string" then
+    local bytes = read_app_file(a)
+    if bytes then
+      a = love.filesystem.newFileData(bytes, a)
+    end
+  end
+  return new_image_data(a, ...)
+end
+
 -- Prove that the simulation is in effect (checked by tools/hidpi_sim.sh).
 print(
   (

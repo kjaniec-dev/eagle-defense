@@ -44,6 +44,7 @@ local M = {}
 
 local world_canvas, post, last_terrain
 local forest_for, forest_mesh -- the forest mesh of one presentation state
+local skins_for -- the presentation state whose skin flashes were built
 local post_opts = {} -- post stack options (fault injection), set by the app
 
 local FX = atlas.FX
@@ -437,6 +438,17 @@ M.ERASE_LAYERS = { "tanks", "bullets", "fx_below", "effects", "bullets_over" }
 function M.PAINTERS.post(d)
   local lg = d.lg
   local s = d.settings
+  if d.p.skins and skins_for ~= d.p then
+    -- every skin flash of this arena up front, in every post mode, so the
+    -- texture memory of a running game never changes (C7)
+    skins_for = d.p
+    for _, t in ipairs(d.w.tanks) do
+      if d.p.skins[t.id] then
+        local _, variant = tank_sprite(t, d.p.skins)
+        skin_flash.get(d.p.skins[t.id].sprite, variant)
+      end
+    end
+  end
   if not s.lights and not s.bloom then
     lg.setCanvas(d.screen_canvas)
     post_mod.present(post, lg, world_canvas)
@@ -453,15 +465,12 @@ function M.PAINTERS.post(d)
       post_mod.forest_mesh(lg, d.w.cells, terrain_codes.CODE.forest, conceal.N, conceal.CELL)
     local meta = atlas.get(FX).meta
     for _, t in ipairs(d.w.tanks) do
-      local name, variant = tank_sprite(t, d.p.skins)
+      local name = tank_sprite(t, d.p.skins)
       local rects = meta.sprites["shadow_" .. name].rects
       for _, dir in ipairs({ "up", "right", "down", "left" }) do
         if rects[dir] then
           post_mod.shadow_mask(post, lg, d.fxdata, meta, "shadow_" .. name, dir)
         end
-      end
-      if d.p.skins and d.p.skins[t.id] then
-        skin_flash.get(name, variant)
       end
     end
   end
@@ -604,7 +613,7 @@ M.DEFAULT_SETTINGS = { lights = false, bloom = false, crt = false, preset = ligh
 -- graphics backend).
 function M.reset()
   world_canvas, post, last_terrain = nil, nil, nil
-  forest_for, forest_mesh, fx_imagedata = nil, nil, nil
+  forest_for, forest_mesh, fx_imagedata, skins_for = nil, nil, nil, nil
   atlas.reset()
   skin_flash.reset()
   palette.reset()
