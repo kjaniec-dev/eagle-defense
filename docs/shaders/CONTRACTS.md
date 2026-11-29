@@ -34,20 +34,22 @@ Status: written by the lead (Opus) **before any GLSL**, as G3_PLAN §10.2 requir
 ```text
 world        sprites, canopy, particles                       (always; with lights off the
                                                                void checkerboard shadows go here)
-shade        tank shadow masks (lighten), forest cells zeroed  (lights on)
-light        clear 128 → field rect = 128 + 32·ambient → stamps (add, scissor field;
-             partial sources under a forest stencil)           (lights on)
 emissive     clear 0 → emissive stamps of visible sources      (bloom on)
-composite    world → screen.canvas (replace)                   (lights on)   | blit (lights off)
 B1 blur H    emissive → bloom_a                                (bloom on)
 B2 blur V    bloom_a → emissive                                (bloom on)
 B3 down      emissive → bloom_b                                (bloom on)
+shade        tank shadow masks (lighten), forest cells zeroed  (lights on)
+light        clear 128 → field rect = 128 + 32·ambient → stamps (add, scissor field;
+             partial sources under a forest stencil)           (lights on)
+composite    world → screen.canvas (replace)                   (lights on)   | blit (lights off)
 B4 add       emissive ×4 → screen.canvas (add, scissor field)  (bloom on)
 HUD          screen.canvas (alpha)                             (always)
 present      integer upscale; CRT shader at window resolution  (crt on; off by default)
 ```
 
-`post.executed` lists the passes that ran in the frame (`blit` or `composite`, then `bloom_blur`, `bloom_blur`, `bloom_down`, `bloom_add`; `crt` is reported by the screen). A shader-on run fails if a requested pass is missing from it (C5).
+The bloom chain runs before the composite so that the composite and the bloom add share one canvas switch: a frame with a terrain-cache update uses at most 11 canvas switches (budget 12, C7).
+
+`post.executed` lists the passes that ran in the frame in execution order (`bloom_blur`, `bloom_blur`, `bloom_down`, then `composite` or `blit`, then `bloom_add`; `crt` is reported by the screen). A shader-on run fails if a requested pass is missing from it (C5).
 
 ## 5. Per-shader contracts
 
@@ -90,3 +92,12 @@ present      integer upscale; CRT shader at window resolution  (crt on; off by d
 - **HUD isolation.** Light outside the battlefield is neutral and bloom is scissored to it, so every pixel outside the battlefield frame is identical with post on and off (tested), and the HUD is drawn after post-FX.
 - **Presets.** `subtle`, `balanced` (proposed default) and `cinematic` set the ambient offset, the light step scale and radius, and the bloom intensity and cap (`config/presentation.lua`).
 - **Fallbacks (C5).** Every shader is compiled under `pcall`; a failure logs the GLSL error, disables that pass and leaves the shader-off path (blit, no bloom) complete. `--fault=bad-shader:<name>` substitutes an invalid source for one pass (induced fallback tests only); any fallback in a normal shader-on run is a failure.
+
+## 7. Implementation notes (R3, recorded after the Fable 5.2 implementation and the Opus review)
+
+- **LUT row 7 is unreachable** under the approved C2 formula: the largest light byte is 255, so the largest offset is `floor(255.5 / 32) − 4 = +3` and the highest level is 6. The LUT keeps 8 rows as approved; changing the formula would need owner approval.
+- **The bloom cap is applied on the 8-bit grid** (`floor(u_cap · 255) / 255`), so the added value never exceeds `u_cap` byte for byte (a plain `min` would round 0.25 up to 64/255).
+- **Outline colours never brighten** (`art/src/light_ramps.lua`, chain `outline`, `no_brighten`): `void` and `ink` keep their value under any light and may only deepen in shade, so every gameplay silhouette keeps its dark 1 px outline (ART_DIRECTION §2.1). This was found necessary by the shader-on C1 check (the cinematic projectile light lifted the shell outline to 5.70 : 1).
+- **Projectile glow** keeps one light step in every preset (`fixed_steps`), and the cinematic bloom is 1.15 / 0.28, so every preset meets C1 on lit frames.
+- **Precision.** Mesa's GLES path really lowers `mediump` to 16-bit floats in the sandbox. The composite is exact there; blur and add are within 0.56/255 of desktop GL. The CRT scanline and mask phases need `highp` (present on every desktop GL and on Apple GPUs); without fragment `highp` they drift at scale 4.
+
