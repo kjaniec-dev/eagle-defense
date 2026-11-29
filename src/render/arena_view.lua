@@ -12,6 +12,8 @@
 --     fx_below  particles that are not clear of the forest (C3)
 --     forest    the canopy (above tanks and bullets, G2-D5)
 --     effects   particles clear of the forest; blocked-respawn markers
+--     bullets_over  projectiles again, over the effects, on non-forest
+--               cells only (T3: no effect hides a visible projectile)
 --   post        one plain blit of the world into screen.canvas (`replace`)
 --   hud         the production HUD (src/ui/hud.lua), drawn after post-FX so
 --               effects never cover it (ART_DIRECTION §2.4)
@@ -32,6 +34,7 @@ local palette = require("src.render.palette")
 local terrain_view = require("src.render.terrain_view")
 local post_mod = require("src.render.post")
 local hud = require("src.ui.hud")
+local conceal = require("src.render.conceal")
 
 local M = {}
 
@@ -98,12 +101,34 @@ function M.PAINTERS.decals(d)
   local _ = img
 end
 
+-- Canvas rectangle of the cells a field-pixel box overlaps, when the box is
+-- fully hidden in the forest (C3, T2), else nil. Drawing a hidden source's
+-- shadow, sprite overhang or trail clipped to it never puts a pixel on a
+-- cell that is not forest.
+local function hidden_clip(d, x, y, w, h)
+  if conceal.classify(d.w.cells, x, y, w, h) ~= "hidden" then
+    return nil
+  end
+  local C = conceal.CELL
+  local c0, r0 = math.floor(x / C), math.floor(y / C)
+  local c1, r1 = math.floor((x + w - 1) / C), math.floor((y + h - 1) / C)
+  return d.fx0 + c0 * C, d.fy0 + r0 * C, (c1 - c0 + 1) * C, (r1 - r0 + 1) * C
+end
+M.hidden_clip = hidden_clip
+
 function M.PAINTERS.shadows(d)
   local lg, img = d.lg, atlas.image(FX)
   for _, t in ipairs(d.view.tanks) do
     local name, _, dir = tank_sprite(t)
     local x, y = t.x + 2, t.y + 2
+    local cx, cy, cw, ch = hidden_clip(d, t.x - d.fx0, t.y - d.fy0, t.size, t.size)
+    if cx then
+      lg.setScissor(cx, cy, cw, ch)
+    end
     lg.draw(img, fxquad("shadow_" .. name, dir, (x + y) % 2 + 1), x, y)
+    if cx then
+      lg.setScissor()
+    end
   end
 end
 
@@ -111,14 +136,14 @@ function M.PAINTERS.tanks(d)
   local lg = d.lg
   local units = atlas.image()
   local fimg = atlas.image(FX)
-  local reduced = d.p.fx.flash == "reduced"
   for _, t in ipairs(d.view.tanks) do
     local name, variant, dir = tank_sprite(t)
     local s = atlas.sprite(name)
     local x = t.x + math.floor((t.size - s.w) / 2)
     local y = t.y + math.floor((t.size - s.h) / 2)
-    if t.kind ~= "player" and fx.flashing(d.p.fx, t.id) then
-      lg.draw(fimg, fxquad("hitflash_" .. name, dir, reduced and 2 or 1), x, y)
+    local hf = t.kind ~= "player" and fx.hitflash_frame(d.p.fx, t.id)
+    if hf then
+      lg.draw(fimg, fxquad("hitflash_" .. name, dir, hf), x, y)
     else
       local frame = anim.track_frame(d.p.anim, t.id, s.frames)
       lg.draw(units, atlas.quad(name, variant, dir, frame), x, y)
@@ -155,33 +180,110 @@ function M.bullet_geometry(b)
   return "bullet_h", 2, bx - 1, by - 1, "trail_h", 3, bx - 4, by
 end
 
-function M.PAINTERS.bullets(d)
-  local lg, img = d.lg, atlas.image(FX)
-  local tu = d.w.tuning
-  local shimmer = d.w.tick % 2
-  for i, b in ipairs(d.view.bullets) do
-    local src = d.w.bullets[i]
-    local v = bullet_variant(src, tu)
-    local sname, sframe, sx, sy, tname, tframe, tx, ty = M.bullet_geometry(b)
-    lg.draw(img, fxquad(tname, v, tframe + shimmer), tx, ty)
-    lg.draw(img, fxquad(sname, v, sframe), sx, sy)
+-- Draws projectile i (sprite and trail). A projectile fully hidden in the
+-- forest is clipped to its own forest cells, so its trail and sprite
+-- overhang never show past the canopy (T2); the canopy's see-through edge
+-- band still shows what lies under it (the fair edge hint).
+local function draw_bullet(d, img, i, b, shimmer)
+  local lg = d.lg
+  local v = bullet_variant(d.w.bullets[i], d.w.tuning)
+  local sname, sframe, sx, sy, tname, tframe, tx, ty = M.bullet_geometry(b)
+  local cx, cy, cw, ch = hidden_clip(d, b.x - d.fx0, b.y - d.fy0, b.size, b.size)
+  if cx then
+    lg.setScissor(cx, cy, cw, ch)
+  end
+  lg.draw(img, fxquad(tname, v, tframe + shimmer), tx, ty)
+  lg.draw(img, fxquad(sname, v, sframe), sx, sy)
+  if cx then
+    lg.setScissor()
   end
 end
 
-local function draw_particles(d, layer)
+function M.PAINTERS.bullets(d)
+  local img = atlas.image(FX)
+  local shimmer = d.w.tick % 2
+  for i, b in ipairs(d.view.bullets) do
+    draw_bullet(d, img, i, b, shimmer)
+  end
+end
+
+-- Canvas rectangle covering a projectile's sprite and trail.
+function M.bullet_bounds(b)
+  local sname, _, sx, sy, tname, _, tx, ty = M.bullet_geometry(b)
+  local sw, sh = sname == "bullet_v" and 4 or 6, sname == "bullet_v" and 6 or 4
+  local tw, th = tname == "trail_v" and 2 or 3, tname == "trail_v" and 3 or 2
+  local x0, y0 = math.min(sx, tx), math.min(sy, ty)
+  local x1, y1 = math.max(sx + sw, tx + tw), math.max(sy + sh, ty + th)
+  return x0, y0, x1 - x0, y1 - y0
+end
+
+-- T3: every projectile that is not fully hidden is drawn again over the
+-- effects. Where its sprite and trail touch a forest cell, it is drawn per
+-- non-forest cell under a scissor, so it never covers a canopy pixel.
+function M.PAINTERS.bullets_over(d)
   local lg, img = d.lg, atlas.image(FX)
-  for _, p in ipairs(d.p.fx.pool) do
-    if p.on and p.layer == layer then
-      local x, y = fx.position(p)
-      if x then
-        lg.draw(img, fxquad(p.sprite, p.variant, p.frame), d.fx0 + x, d.fy0 + y)
+  local shimmer = d.w.tick % 2
+  local cells, C, N = d.w.cells, conceal.CELL, conceal.N
+  for i, b in ipairs(d.view.bullets) do
+    local bx, by = b.x - d.fx0, b.y - d.fy0
+    if conceal.classify(cells, bx, by, b.size, b.size) ~= "hidden" then
+      local x, y, w, h = M.bullet_bounds(b)
+      local fx_, fy_ = x - d.fx0, y - d.fy0
+      if conceal.classify(cells, fx_, fy_, w, h) == "visible" then
+        draw_bullet(d, img, i, b, shimmer)
+      else
+        local v = bullet_variant(d.w.bullets[i], d.w.tuning)
+        local sname, sframe, sx, sy, tname, tframe, tx, ty = M.bullet_geometry(b)
+        for r = math.floor(fy_ / C), math.floor((fy_ + h - 1) / C) do
+          for c = math.floor(fx_ / C), math.floor((fx_ + w - 1) / C) do
+            local inside = c >= 0 and r >= 0 and c < N and r < N
+            if not inside or conceal.classify(cells, c * C, r * C, C, C) == "visible" then
+              lg.setScissor(d.fx0 + c * C, d.fy0 + r * C, C, C)
+              lg.draw(img, fxquad(tname, v, tframe + shimmer), tx, ty)
+              lg.draw(img, fxquad(sname, v, sframe), sx, sy)
+            end
+          end
+        end
+        lg.setScissor()
       end
+    end
+  end
+end
+
+-- Particles of one layer in fx.draw_pass order (debris under the fireball,
+-- the explosion flash over it). Frames come from fx.draw_frame, so the
+-- current flash mode applies to effects already running (T1).
+local function draw_particles(d, layer)
+  local lg, img, st = d.lg, atlas.image(FX), d.p.fx
+  for pass = 1, fx.PASSES do
+    for _, p in ipairs(st.pool) do
+      if p.on and p.layer == layer and fx.draw_pass(p) == pass then
+        local f = fx.draw_frame(st, p)
+        if f then
+          local x, y = fx.position(p)
+          lg.draw(img, fxquad(p.sprite, p.variant, f), d.fx0 + x, d.fy0 + y)
+        end
+      end
+    end
+  end
+end
+
+-- Blocked-respawn markers of one layer (fx.lua classifies the spawn box).
+local function draw_markers(d, layer)
+  local lg, img = d.lg, atlas.image(FX)
+  local frame = fx.marker_frame(d.p.fx, d.w.tick)
+  for _, t in ipairs(d.w.tanks) do
+    if d.p.fx.blocked[t.id] == layer then
+      local x = d.fx0 + layout.px(t.spawn_x, pres.TILE_PX) - 2
+      local y = d.fy0 + layout.px(t.spawn_y, pres.TILE_PX) - 2
+      lg.draw(img, fxquad("spawn_mark", "classic", frame), x, y)
     end
   end
 end
 
 function M.PAINTERS.fx_below(d)
   draw_particles(d, "below")
+  draw_markers(d, "below")
 end
 
 function M.PAINTERS.forest(d)
@@ -190,15 +292,7 @@ end
 
 function M.PAINTERS.effects(d)
   draw_particles(d, "above")
-  local lg, img = d.lg, atlas.image(FX)
-  for id in pairs(d.p.fx.blocked) do
-    local t = d.w.tanks[id]
-    if t then
-      local x = d.fx0 + layout.px(t.spawn_x, pres.TILE_PX) - 2
-      local y = d.fy0 + layout.px(t.spawn_y, pres.TILE_PX) - 2
-      lg.draw(img, fxquad("spawn_mark", "classic", math.floor(d.w.tick / 8) % 2 + 1), x, y)
-    end
-  end
+  draw_markers(d, "above")
 end
 
 function M.PAINTERS.post(d)
@@ -214,7 +308,10 @@ function M.PAINTERS.debug(d)
   hud.draw_debug(d.lg, d.st)
 end
 
-function M.draw(st)
+-- The draw context of one frame (layer painters receive it). Creates the
+-- world canvas on first use. Tests call painters with it one layer at a
+-- time.
+function M.context(st)
   local lg = love.graphics
   if not world_canvas then
     world_canvas = lg.newCanvas(pres.CANVAS_W, pres.CANVAS_H, { dpiscale = 1 })
@@ -222,7 +319,7 @@ function M.draw(st)
     post = post_mod.new()
   end
   local w = st.world
-  local d = {
+  return {
     lg = lg,
     st = st,
     w = w,
@@ -233,6 +330,11 @@ function M.draw(st)
     fs = pres.FIELD_PX,
     screen_canvas = lg.getCanvas(),
   }
+end
+
+function M.draw(st)
+  local lg = love.graphics
+  local d = M.context(st)
   last_terrain = st.pres.terrain
   lg.setCanvas(world_canvas)
   lg.setColor(1, 1, 1, 1)

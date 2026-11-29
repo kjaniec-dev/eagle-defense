@@ -240,7 +240,7 @@ describe("app.states.arena", function()
     }, st.world)
     assert.is_true(st.pres.fx.stats.active > 0) -- sparks and the cancel flash
     assert.is_true(fxm.flashing(st.pres.fx, 3)) -- the dummy's hit flash
-    assert.is_true(st.pres.fx.blocked[1])
+    assert.are.equal("above", st.pres.fx.blocked[1]) -- open spawn: marker over the canopy layer
     for _ = 1, 40 do
       pres.update(st.pres, {}, st.world)
     end

@@ -1,22 +1,35 @@
--- Presentation effects (G3_PLAN §5, §7.1, §7.3; clarifications C2, C3, C5).
--- Pure Lua: no `love`. It consumes the sim events drained each tick and
--- reads the world; it never writes either (tests/app/presentation_purity_spec
--- replays all eight goldens with it attached).
+-- Presentation effects (G3_PLAN §5, §7.1, §7.3; clarifications C2, C3, C5;
+-- R2 fix pass §18.13). Pure Lua: no `love`. It consumes the sim events
+-- drained each tick and reads the world; it never writes either
+-- (tests/app/presentation_purity_spec replays all eight goldens with it
+-- attached).
 --
 --   * Clock: the sim tick only. `update` runs once per simulated tick from
 --     the arena state; `draw` code reads the state and never advances it.
 --   * Pool: CAP particle slots, allocated once in `new` and reused; a spawn
 --     takes a free slot or is dropped (counted in stats.dropped). Caps: the
 --     whole pool (CAP), each explosion (EXPLOSION_CAP), each destruction
---     event (DEBRIS_CAP) and the decal ring (DECAL_CAP).
+--     event (DEBRIS_CAP) and the decal ring (DECAL_CAP). Spawns never depend
+--     on the flash mode, so the caps hold in every mode.
 --   * RNG: a presentation instance of src/core/rng, seeded per arena load;
 --     the sim RNG is never touched.
---   * Concealment (C3): every particle is re-classified each tick at its own
---     pixel box; anything not fully outside the forest is drawn below the
---     canopy ("below"), so no effect ever draws over a canopy pixel.
---   * Flash control (C5): opts.flash = "reduced" drops the full-bright
---     frames (the explosion flash, the cancel burst's white frame, the
---     first muzzle frame) and uses the dimmer dummy hit flash.
+--   * Concealment (C3, T2): every particle is re-classified each tick at its
+--     own pixel box; anything not fully outside the forest is drawn below
+--     the canopy ("below"). A particle whose SOURCE was fully hidden in the
+--     forest when it was emitted (a hidden tank's muzzle flash or
+--     explosion, a hidden bullet's impact or cancel, a respawn under the
+--     canopy) is drawn only while its own box is fully hidden, never where
+--     it could show past the canopy ("none"), so no trail, flash or
+--     escaping particle reveals a hidden source. Blocked-respawn markers are
+--     classified the same way by their spawn box.
+--   * Flash control (C5, T1): st.flash is "full", "reduced" or "off" and is
+--     applied when a frame is chosen for drawing (`draw_frame`,
+--     `hitflash_frame`, `marker_frame`), so a mode change also applies to
+--     effects already running. Reduced drops every full-bright frame
+--     (FLASH_MAP); off also drops the muzzle flash, the cancel burst and the
+--     dummy hit flash and stops the marker pulse, while the essential
+--     feedback (projectiles, impacts, sparks, debris, the fireball, smoke,
+--     scorch and the respawn) stays.
 --
 -- Positions are field pixels (origin at the battlefield's top-left), kept
 -- in 1/16 px fixed point for motion; draws use the integer pixel.
@@ -33,6 +46,39 @@ M.DEBRIS_CAP = 12
 M.DECAL_CAP = 160
 M.SUB = 16
 M.TILE_PX = 24
+
+-- The explosion sprites are 40 x 40: the approved peak visible fireball
+-- (owner, 2026-11-29, G3_PLAN §18.13); presentation only.
+M.BLAST_PX = 40
+M.FIREBALL_FRAMES = 10
+M.FIREBALL_TPF = 3
+M.PUFF_FRAMES = 7
+
+M.FLASH_MODES = { "full", "reduced", "off" }
+
+-- Frame substitutions per flash mode: map[sprite][frame] = the frame drawn
+-- instead, or false to draw nothing. Frames not listed draw unchanged.
+-- Every frame with a full-bright area (tests/render/flash_spec.lua derives
+-- them from the built atlas) is mapped away in "reduced" and "off".
+M.FLASH_MAP = {
+  full = {},
+  reduced = {
+    flash = { false, false },
+    muzzle = { 2 },
+    cancel = { 2 },
+    impact = { 2 },
+    fireball = { 3, 3 },
+    spawn = { [7] = 6 },
+  },
+  off = {
+    flash = { false, false },
+    muzzle = { false, false },
+    cancel = { false, false },
+    impact = { 2 },
+    fireball = { 3, 3 },
+    spawn = { [7] = 6 },
+  },
+}
 
 -- Lifetimes in ticks.
 M.HIT_FLASH_TICKS = 8
@@ -68,12 +114,14 @@ local function new_particle()
     delay = 0,
     colors = nil,
     layer = "below",
+    concealed = false, -- emitted by a source fully hidden in the forest
   }
 end
 
 -- A new effects state for one arena load.
 function M.new(seed, opts)
   opts = opts or {}
+  assert(not opts.flash or M.FLASH_MAP[opts.flash], "fx: unknown flash mode")
   local pool = {}
   for i = 1, M.CAP do
     pool[i] = new_particle()
@@ -88,10 +136,11 @@ function M.new(seed, opts)
     decals = decals,
     decal_next = 1,
     hitflash = {}, -- tank id -> ticks left
-    blocked = {}, -- tank id -> true while its respawn is blocked
+    blocked = {}, -- tank id -> marker layer ("above", "below", "none") while blocked
     rng = rng_mod.new(seed or 1),
     tick = 0,
     flash = opts.flash or "full",
+    emitter_hidden = false, -- concealment of the event being consumed (T2)
     stats = { spawned = 0, dropped = 0, active = 0, peak = 0 },
   }
 end
@@ -108,6 +157,7 @@ local function take(st)
       p.age, p.delay, p.z, p.vz, p.gz, p.vx, p.vy, p.drag = 0, 0, 0, 0, 0, 0, 0, 0
       p.colors = nil
       p.frame, p.frames, p.tpf = 1, 1, 1
+      p.concealed = st.emitter_hidden
       st.stats.spawned = st.stats.spawned + 1
       return p
     end
@@ -187,22 +237,124 @@ end
 
 local DIR_BACK = { up = { 0, 1 }, down = { 0, -1 }, left = { 1, 0 }, right = { -1, 0 } }
 
+-- Field-pixel box of a tank (its sim box).
+local function tank_box(t)
+  local s = px(t.size or 256)
+  return px(t.x), px(t.y), s, s
+end
+
+-- Field-pixel box of a bullet centred on the sim point (ux, uy).
+local function bullet_box(world, ux, uy)
+  local s = math.max(1, px(world.tuning and world.tuning.bullet_size or 24))
+  return px(ux) - math.floor(s / 2), px(uy) - math.floor(s / 2), s, s
+end
+
+-- True when the source box is fully under the forest canopy (C3).
+local function hidden(world, x, y, w, h)
+  return conceal.classify(world.cells, x, y, w, h) == "hidden"
+end
+
+-- The concealment of an event's source (T2): the shooter for a muzzle
+-- flash, the bullet for impacts, cancels and hits, the target tank for an
+-- explosion, the spawn box for a respawn. Terrain destruction never comes
+-- from a hidden source (forest is not destructible, the cells are visible).
+local function source_hidden(e, world)
+  local t = e.type
+  if t == "shot" then
+    local shooter = world.tanks[e.tank]
+    if shooter then
+      return hidden(world, tank_box(shooter))
+    end
+    return hidden(world, bullet_box(world, e.x, e.y))
+  elseif t == "bullet_cancel" or t == "bullet_hit_solid" then
+    return hidden(world, bullet_box(world, e.x, e.y))
+  elseif t == "tank_hit" then
+    local target = world.tanks[e.tank]
+    if target and target.kind == "player" and not e.friendly then
+      return hidden(world, tank_box(target))
+    end
+    return hidden(world, bullet_box(world, e.x, e.y))
+  elseif t == "tank_respawn" then
+    local s = px(256)
+    return hidden(world, px(e.x), px(e.y), s, s)
+  end
+  return false
+end
+M.source_hidden = source_hidden
+
+-- The tank explosion at the target's box (R2-03): a full-bright flash (drawn
+-- only with flash "full"), the 40 px fireball (one of two asymmetric
+-- variants), a dust shock ring, smoke puffs that take over as the fireball
+-- cools, metal debris thrown away from the hit (biased along the shell's
+-- travel), and embers filling the explosion up to its cap. The tank has
+-- left the field this tick and respawns on the next one (G1-D2).
+local function explosion(st, e, target)
+  local cx, cy = px(target.x) + 12, px(target.y) + 12
+  local B = M.BLAST_PX
+  local before = st.stats.spawned
+  local fb = rnd(st, 0, 1) == 0 and "a" or "b"
+  anim(st, "fireball", fb, M.FIREBALL_FRAMES, M.FIREBALL_TPF, B, B, cx, cy)
+  anim(st, "flash", "classic", 2, 2, B, B, cx, cy)
+  anim(st, "shock", "classic", 5, 2, B, B, cx, cy, 1)
+  -- push: from the hit point through the tank's centre (the shell's travel)
+  local hx, hy = px(e.x), px(e.y)
+  local pushx = hx < cx - 3 and 1 or (hx > cx + 3 and -1 or 0)
+  local pushy = hy < cy - 3 and 1 or (hy > cy + 3 and -1 or 0)
+  -- smoke puffs rise from the rim as the fireball cools (its frames 6-9)
+  for k = 1, 7 do
+    local p = anim(
+      st,
+      "smoke",
+      "v" .. (k % 2),
+      M.PUFF_FRAMES,
+      5,
+      16,
+      16,
+      cx + rnd(st, -10, 10) + pushx * 3,
+      cy + rnd(st, -10, 10) + pushy * 3,
+      15 + k * 2
+    )
+    if p then
+      p.vx, p.vy, p.drag = rnd(st, -4, 4) + pushx * 2, -rnd(st, 2, 6) + pushy * 2, 0
+    end
+  end
+  for k = 1, 10 do
+    if st.stats.spawned - before < M.EXPLOSION_CAP then
+      local ang = rnd(st, 0, 359) * math.pi / 180
+      local big = k <= 3
+      local sp = big and rnd(st, 18, 32) or rnd(st, 10, 28)
+      mover(
+        st,
+        "chunk",
+        "metal",
+        rnd(st, 1, 6),
+        cx + rnd(st, -3, 3),
+        cy + rnd(st, -3, 3),
+        math.floor(math.cos(ang) * sp + 0.5) + pushx * 10,
+        math.floor(math.sin(ang) * sp + 0.5) + pushy * 10,
+        rnd(st, 34, 52),
+        nil,
+        big and rnd(st, 26, 36) or rnd(st, 14, 26)
+      )
+    end
+  end
+  local left = M.EXPLOSION_CAP - (st.stats.spawned - before)
+  -- embers fill the explosion up to its cap (24 asked, trimmed to the cap)
+  sparks(st, cx, cy, math.min(24, math.max(0, left)), { 16, 44 }, { 10, 22 }, EMBER)
+  decal(st, "scorch", (cx + cy) % 2, cx - 12, cy - 12, M.SCORCH_TICKS)
+end
+
 -- Effects of one sim event. `world` is read only.
 local function on_event(st, e, world)
   local t = e.type
+  st.emitter_hidden = source_hidden(e, world)
   if t == "shot" then
     local b = DIR_BACK[e.dir] or { 0, 0 }
     local cx, cy = px(e.x) + b[1] * 2, px(e.y) + b[2] * 2
-    local p = anim(st, "muzzle", e.dir, 3, 2, 9, 9, cx, cy)
-    if p and st.flash == "reduced" then
-      p.age = 2 -- skip the full-bright first frame
-    end
+    anim(st, "muzzle", e.dir, 3, 2, 9, 9, cx, cy)
   elseif t == "bullet_cancel" then
     local cx, cy = px(e.x), px(e.y)
-    local p = anim(st, "cancel", "classic", 5, 2, 11, 11, cx, cy)
-    if p and st.flash == "reduced" then
-      p.age = 2
-    end
+    anim(st, "cancel", "classic", 5, 2, 11, 11, cx, cy)
     sparks(st, cx, cy, 6, { 10, 22 }, { 6, 12 }, SPARK_HOT)
   elseif t == "bullet_hit_solid" then
     local cx, cy = px(e.x), px(e.y)
@@ -254,54 +406,7 @@ local function on_event(st, e, world)
     if e.friendly then
       sparks(st, px(e.x), px(e.y), 3, { 8, 16 }, { 4, 7 }, SPARK_HOT)
     elseif target.kind == "player" then
-      -- multi-stage explosion at the tank's box (the tank has left the
-      -- field this tick and respawns on the next one, G1-D2)
-      local cx, cy = px(target.x) + 12, px(target.y) + 12
-      local before = st.stats.spawned
-      if st.flash ~= "reduced" then
-        anim(st, "flash", "classic", 2, 2, 32, 32, cx, cy)
-      end
-      anim(st, "fireball", "classic", 8, 3, 32, 32, cx, cy, st.flash ~= "reduced" and 2 or 0)
-      for k = 1, 7 do
-        local p = anim(
-          st,
-          "smoke",
-          "v" .. (k % 2),
-          6,
-          5,
-          12,
-          12,
-          cx + rnd(st, -7, 7),
-          cy + rnd(st, -7, 7),
-          8 + k * 3
-        )
-        if p then
-          p.vx, p.vy, p.drag = rnd(st, -3, 3), -rnd(st, 2, 5), 0
-        end
-      end
-      for _ = 1, 8 do
-        if st.stats.spawned - before < M.EXPLOSION_CAP then
-          local ang = rnd(st, 0, 359) * math.pi / 180
-          local sp = rnd(st, 10, 26)
-          mover(
-            st,
-            "chunk",
-            "metal",
-            rnd(st, 1, 6),
-            cx,
-            cy,
-            math.floor(math.cos(ang) * sp + 0.5),
-            math.floor(math.sin(ang) * sp + 0.5),
-            rnd(st, 30, 46),
-            nil,
-            rnd(st, 14, 28)
-          )
-        end
-      end
-      local left = M.EXPLOSION_CAP - (st.stats.spawned - before)
-      -- embers fill the explosion up to its cap (24 asked, trimmed to the cap)
-      sparks(st, cx, cy, math.min(24, math.max(0, left)), { 16, 40 }, { 8, 18 }, EMBER)
-      decal(st, "scorch", (cx + cy) % 2, cx - 12, cy - 12, M.SCORCH_TICKS)
+      explosion(st, e, target)
     else
       -- dummies are never destroyed: a hit flash and impact sparks
       st.hitflash[e.tank] = M.HIT_FLASH_TICKS
@@ -311,9 +416,20 @@ local function on_event(st, e, world)
     st.blocked[e.tank] = nil
     anim(st, "spawn", "classic", 8, 3, 32, 32, px(e.x) + 12, px(e.y) + 12)
   elseif t == "respawn_blocked" then
-    st.blocked[e.tank] = true
+    st.blocked[e.tank] = "none" -- classified at the end of the tick
   end
+  st.emitter_hidden = false
 end
+
+-- Layer of a particle at field pixel box (x, y, w, h) this tick (C3, T2).
+local function layer_of(cells, p, x, y)
+  local cls = conceal.classify(cells, x, y, p.w, p.h)
+  if p.concealed then
+    return cls == "hidden" and "below" or "none"
+  end
+  return cls == "visible" and "above" or "below"
+end
+M.layer_of = layer_of
 
 -- One presentation tick: ages and moves the particles, consumes the tick's
 -- events, re-classifies concealment. `world` and `events` are read only.
@@ -375,7 +491,16 @@ function M.update(st, events, world)
     if p.on then
       active = active + 1
       local x, y = math.floor(p.x / SUB), math.floor(p.y / SUB) - math.floor(p.z / SUB)
-      p.layer = conceal.classify(cells, x, y, p.w, p.h) == "visible" and "above" or "below"
+      p.layer = layer_of(cells, p, x, y)
+    end
+  end
+  -- blocked-respawn markers (28 x 28 around the 24 px spawn box): hidden
+  -- spawn -> not drawn; partly under the canopy -> below it; else above
+  for _, t in ipairs(world.tanks) do
+    if st.blocked[t.id] then
+      local s = px(256)
+      local cls = conceal.classify(cells, px(t.spawn_x), px(t.spawn_y), s, s)
+      st.blocked[t.id] = cls == "hidden" and "none" or (cls == "visible" and "above" or "below")
     end
   end
   st.stats.active = active
@@ -409,6 +534,58 @@ end
 function M.flashing(st, id)
   local left = st.hitflash[id]
   return left ~= nil and math.floor((M.HIT_FLASH_TICKS - left) / 2) % 2 == 0
+end
+
+-- The frame to draw for particle `p` under the current flash mode, or nil
+-- when it is not drawn (delayed, or mapped away by FLASH_MAP).
+function M.draw_frame(st, p)
+  if p.delay > 0 then
+    return nil
+  end
+  local map = (M.FLASH_MAP[st.flash] or M.FLASH_MAP.full)[p.sprite]
+  if map then
+    local r = map[p.frame]
+    if r == false then
+      return nil
+    elseif r then
+      return r
+    end
+  end
+  return p.frame
+end
+
+-- Hit-flash frame of dummy `id` this tick: 1 full, 2 dim (reduced), nil
+-- when none is drawn. Off draws no hit flash at all (the impact sparks and
+-- the HUD counter stay as the hit feedback).
+function M.hitflash_frame(st, id)
+  if st.flash == "off" or not M.flashing(st, id) then
+    return nil
+  end
+  return st.flash == "reduced" and 2 or 1
+end
+
+-- Frame of a blocked-respawn marker at presentation tick `tick`: it pulses
+-- (1/2 every 8 ticks), and holds steady with flash control off.
+function M.marker_frame(st, tick)
+  if st.flash == "off" then
+    return 1
+  end
+  return math.floor(tick / 8) % 2 + 1
+end
+
+-- Draw pass of a particle within its layer: ground-level debris and the
+-- dust ring first (1, so they pass under the fireball), then the rest (2),
+-- then flash-class sprites (3, the explosion flash over its fireball).
+local PASS = { chunk = 1, shock = 1, flash = 3 }
+M.PASSES = 3
+function M.draw_pass(p)
+  return PASS[p.sprite] or 2
+end
+
+-- Sets the flash mode (F10 and tests); applies to running effects too.
+function M.set_flash(st, mode)
+  assert(M.FLASH_MAP[mode], "fx: unknown flash mode " .. tostring(mode))
+  st.flash = mode
 end
 
 return M

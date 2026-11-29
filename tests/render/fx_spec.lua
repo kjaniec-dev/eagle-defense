@@ -130,7 +130,7 @@ describe("render.fx pool", function()
     assert.are.equal(go(), go())
   end)
 
-  it("reduced flash never shows the explosion flash or the first bright frames", function()
+  it("reduced flash never draws the explosion flash or the first bright frames", function()
     local w = H.world({ arena = H.arena_data({}, H.entities({ 12, 20 }, { 0, 0 })) })
     local st = fx.new(1, { flash = "reduced" })
     fx.update(st, {
@@ -138,21 +138,34 @@ describe("render.fx pool", function()
       { type = "shot", tank = 2, bullet = 3, dir = "up", x = 3000, y = 3000 },
       { type = "bullet_cancel", a = 4, b = 5, x = 1000, y = 1000 },
     }, w)
-    for _, p in ipairs(active(st)) do
-      assert.are_not.equal("flash", p.sprite)
-      if p.sprite == "muzzle" or p.sprite == "cancel" then
-        assert.is_true(p.age >= 2) -- starts past the full-bright frame
+    local drawn = {}
+    for _ = 1, 40 do
+      for _, p in ipairs(active(st)) do
+        local f = fx.draw_frame(st, p)
+        if f then
+          drawn[p.sprite .. ":" .. f] = true
+          assert.are_not.equal("flash", p.sprite)
+          if p.sprite == "muzzle" or p.sprite == "cancel" then
+            assert.is_true(f >= 2) -- never the full-bright first frame
+          elseif p.sprite == "fireball" then
+            assert.is_true(f >= 3) -- never the white-hot frames
+          end
+        end
       end
+      fx.update(st, {}, w)
     end
+    assert.is_true(drawn["muzzle:2"] and drawn["cancel:2"] and drawn["fireball:3"])
     local full = fx.new(1)
     fx.update(
       full,
       { { type = "tank_hit", tank = 1, by = 2, bullet = 1, friendly = false, x = 0, y = 0 } },
       w
     )
-    assert.are.equal(1, #active(full, function(p)
+    local flash = active(full, function(p)
       return p.sprite == "flash"
-    end))
+    end)
+    assert.are.equal(1, #flash)
+    assert.are.equal(1, fx.draw_frame(full, flash[1]))
   end)
 end)
 
@@ -289,8 +302,8 @@ describe("effects in play (scenarios driven by InputFrames)", function()
               return q.sprite == "fireball"
             end)
             assert.are.equal(1, #fire)
-            local fx_x = math.floor(fire[1].x / fx.SUB) + 16
-            local fx_y = math.floor(fire[1].y / fx.SUB) + 16
+            local fx_x = math.floor(fire[1].x / fx.SUB) + fx.BLAST_PX / 2
+            local fx_y = math.floor(fire[1].y / fx.SUB) + fx.BLAST_PX / 2
             assert.are.same({ box_x + 12, box_y + 12 }, { fx_x, fx_y })
             local scorch
             for _, d in ipairs(p.fx.decals) do

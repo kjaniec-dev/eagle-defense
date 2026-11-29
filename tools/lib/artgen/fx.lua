@@ -247,8 +247,8 @@ function M.cancel(spec, c)
         elseif f <= 2 then
           if math.abs(d - R[f + 1]) < 0.7 and (ray or rand(x, y, spec.seed + f, 3) == 0) then
             set(g, x, y, c.P(f == 1 and "gold5" or "gold4"))
-          elseif d < 1.5 and f == 1 then
-            set(g, x, y, c.P("white"))
+          elseif d < 1.1 and f == 1 then
+            set(g, x, y, c.P("white")) -- a small hot core (not full-bright, T1)
           end
         else
           if math.abs(d - R[f + 1]) < 0.8 and ray and rand(x, y, spec.seed + f, 2) == 0 then
@@ -348,24 +348,43 @@ function M.chunk(spec, c)
   return out
 end
 
--- Explosion flash (32 x 32, 2 frames): a white core with gold rays.
--- Reduced-flash mode never draws it (C5).
+-- The explosion (G3 R2 fix pass R2-03/R2-04, owner 2026-11-29: the peak
+-- visible fireball is at most 40 px). Every explosion sprite is 40 x 40, so
+-- no frame can exceed the approved size; the runtime centres it on the
+-- tank's box (presentation only).
+M.BLAST = 40
+
+-- Blob-dissolve test: true where a pixel is eaten away at dissolve level
+-- `gone` in [0, 1]. Holes open as irregular clumps (smooth value noise on a
+-- 3-4 px lattice plus a fine hash), never as a regular checkerboard
+-- (R2-04); `bias` (0 = centre, 1 = rim) makes rims thin out first.
+local function dissolved(x, y, gone, seed, bias, cell)
+  if gone <= 0 then
+    return false
+  end
+  local n = noise.value(x, y, cell or 4, seed) + rand(x, y, seed + 1, 48) - 24
+  return n < gone * 300 * (0.55 + 0.9 * (bias or 0.5)) - 20
+end
+
+-- Explosion flash (40 x 40, 2 frames): a white core with gold rays. It is
+-- drawn only with flash control "full" (T1; src/render/fx.lua).
 function M.flash(spec, c)
   local out = {}
+  local C = (M.BLAST - 1) / 2
   for f = 0, 1 do
-    local g = grid(32, 32)
-    for y = 0, 31 do
-      for x = 0, 31 do
-        local dx, dy = x - 15.5, y - 15.5
+    local g = grid(M.BLAST, M.BLAST)
+    for y = 0, M.BLAST - 1 do
+      for x = 0, M.BLAST - 1 do
+        local dx, dy = x - C, y - C
         local d = math.sqrt(dx * dx + dy * dy)
         local ang = math.atan2(dy, dx)
-        local ray = math.abs(math.sin(ang * 4)) > 0.92
-        local r = f == 0 and 7 or 9
+        local ray = math.abs(math.sin(ang * 4 + 0.4)) > 0.93
+        local r = f == 0 and 8 or 10
         if d <= r - 2 then
-          set(g, x, y, c.P(f == 0 and "white" or (d < 3 and "white" or "gold5")))
+          set(g, x, y, c.P(f == 0 and "white" or (d < 4 and "white" or "gold5")))
         elseif d <= r and bayer(x, y) < (f == 0 and 12 or 7) then
           set(g, x, y, c.P("gold5"))
-        elseif ray and d <= r + 6 - f * 2 and bayer(x, y) < 10 then
+        elseif ray and d <= r + 8 - f * 2 and rand(x, y, spec.seed or 2190, 3) > 0 then
           set(g, x, y, c.P(f == 0 and "gold5" or "gold4"))
         end
       end
@@ -375,41 +394,192 @@ function M.flash(spec, c)
   return out
 end
 
--- Fireball (32 x 32, 8 frames): a lumpy flame ball that swells, burns from
--- white through gold, orange and red, then breaks up into a dark smoke ring
--- (dithered holes), lit from the top-left.
+-- Fireball (40 x 40, 10 frames, variants "a" and "b"): an asymmetric
+-- cluster of flame lobes that swells to the 40 px peak, burns from white
+-- through gold, orange and red, and cools from the rim inwards into dark
+-- smoke with glowing embers; the smoke then breaks up in clumps (R2-04).
+-- Lit from the top-left; the whole ball drifts slightly up-left as it
+-- rises. Only frames 1-2 are white-hot (flash control maps them away, T1).
+--   r      overall radius (px); heat  flame temperature scale
+--   smoke  the cooled fraction (temperature below it turns to smoke)
+--   gone   blob dissolve of the smoke
+local FIREBALL = {
+  { r = 9.0, heat = 1.15, smoke = 0.00, gone = 0.00 },
+  { r = 15.0, heat = 1.05, smoke = 0.00, gone = 0.00 },
+  { r = 20.0, heat = 0.94, smoke = 0.03, gone = 0.00 },
+  { r = 24.5, heat = 0.84, smoke = 0.08, gone = 0.00 },
+  { r = 26.5, heat = 0.74, smoke = 0.17, gone = 0.02 },
+  { r = 26.5, heat = 0.63, smoke = 0.30, gone = 0.06 },
+  { r = 25.5, heat = 0.52, smoke = 0.46, gone = 0.14 },
+  { r = 24.0, heat = 0.42, smoke = 0.64, gone = 0.27 },
+  { r = 23.0, heat = 0.32, smoke = 0.82, gone = 0.44 },
+  { r = 22.0, heat = 0.24, smoke = 1.00, gone = 0.62 },
+}
+-- Only the first two frames may burn white (full-bright, T1).
+M.FIREBALL_WHITE_FRAMES = 2
+M.FIREBALL_FRAMES = #FIREBALL
+
+-- Lobes of variant `v`: centre offsets and radii as fractions of r, chosen
+-- so every lobe stays inside the 40 px box (|offset| + radius <= 1).
+local function lobes(seed)
+  local st = noise.stream(seed)
+  local out = { { ox = 0, oy = 0, rr = 0.66 } }
+  for k = 1, 5 do
+    local a = (k * 1.257) + st(100) / 100
+    local off = 0.28 + st(24) / 100
+    local rr = 0.36 + st(26) / 100
+    if off + rr > 1.0 then
+      rr = 1.0 - off
+    end
+    out[#out + 1] = { ox = math.cos(a) * off, oy = math.sin(a) * off, rr = rr }
+  end
+  return out
+end
+
+-- Depth of a point in the lobe union: 1 at a lobe centre, 0 on its rim,
+-- negative outside every lobe.
+local function lobe_depth(ls, nx, ny)
+  local best = -1
+  for _, l in ipairs(ls) do
+    local dx, dy = nx - l.ox, ny - l.oy
+    local dd = 1 - math.sqrt(dx * dx + dy * dy) / l.rr
+    if dd > best then
+      best = dd
+    end
+  end
+  return best
+end
+
+local SMOKE_RAMP = { "asph4", "metal3", "metal4", "metal5" }
+
 function M.fireball(spec, c)
   local out = {}
-  local RAD = { 5, 8, 10.5, 12, 12.8, 13.2, 13.2, 12.8 }
-  local HOT = { 1.0, 0.95, 0.85, 0.72, 0.58, 0.44, 0.32, 0.22 }
-  for f = 0, 7 do
-    local g = grid(32, 32)
-    local r0 = RAD[f + 1]
-    for y = 0, 31 do
-      for x = 0, 31 do
-        local dx, dy = x - 15.5, y - 15.5
-        local ang = math.atan2(dy, dx)
-        local lump = 1
-          + (rand(math.floor((ang + 3.2) * 3), 0, spec.seed, 100) - 50) / 400
-          + (rand(math.floor((ang + 3.2) * 7), 1, spec.seed, 100) - 50) / 600
-        local d = math.sqrt(dx * dx + dy * dy) / (r0 * lump)
-        if d <= 1 then
-          local grain = (noise.value(x + f * 3, y - f * 2, 4, spec.seed + 2) - 128) / 700
-          local lit = -(dx + dy) / (r0 * 6)
-          local t = (1 - d) * 1.15 * HOT[f + 1] + grain + lit
-          -- the rim cools into smoke as the ball ages
-          local smoke = f >= 4 and d > 0.95 - (f - 4) * 0.13
-          local holes = f >= 5 and bayer(x, y) < (f - 4) * 3 and d > 0.4
-          if not holes then
-            if smoke then
-              local s = (dx + dy < 0) and "metal4" or "metal3"
-              if bayer(x, y) < 5 then
-                s = "asph4"
-              end
-              set(g, x, y, c.P(s))
-            else
-              set(g, x, y, flame(c, t))
+  local C = (M.BLAST - 1) / 2
+  for vi, v in ipairs({ "a", "b" }) do
+    local seed = spec.seed + vi * 31
+    local ls = lobes(seed)
+    for f, fr in ipairs(FIREBALL) do
+      local g = grid(M.BLAST, M.BLAST)
+      local r = fr.r
+      -- drift up-left as the ball rises (stays inside the box: r <= 19.5)
+      local cx = C - math.max(0, f - 5) * 0.25
+      local cy = C - math.max(0, f - 4) * 0.35
+      for y = 0, M.BLAST - 1 do
+        for x = 0, M.BLAST - 1 do
+          local dx, dy = x - cx, y - cy
+          local lump = (noise.value(x + vi * 50, y, 5, seed + 3) - 128) / 900
+          local depth = lobe_depth(ls, dx / r, dy / r) + lump
+          -- round off against the 40 px box (never a flat clipped edge)
+          local bx, by = x - C, y - C
+          depth = math.min(depth, (19.8 - math.sqrt(bx * bx + by * by)) / 4)
+          if depth > 0 then
+            local grain = (noise.value(x + f * 3, y - f * 2, 3, seed + 2) - 128) / 650
+            local lit = -(dx + dy) / (r * 5)
+            local t = math.min(1, depth * 1.3) * fr.heat + grain + lit * fr.heat * 0.6
+            if f > M.FIREBALL_WHITE_FRAMES then
+              t = math.min(t, 0.8) -- gold at most: no white after the flash frames
             end
+            -- the cool rim breaks up into soot before the core does
+            local rim = depth < 0.12 and f >= 3
+            if rim and dissolved(x, y + f, 0.35, seed + 13, 1) then
+              t = -1
+            end
+            if t < 0 then
+              t = -1 -- eaten away
+            elseif t < fr.smoke * 0.62 then
+              -- cooled: smoke (darker where it is fresh and in shadow)
+              if not dissolved(x + vi * 7, y + f, fr.gone, seed + 9, 1 - depth) then
+                local tone = 2 + math.floor(lit * 4 + 0.5) + (f >= 9 and 1 or 0)
+                tone = math.max(1, math.min(#SMOKE_RAMP, tone - (depth > 0.5 and 1 or 0)))
+                local col = SMOKE_RAMP[tone]
+                -- embers glowing through fresh smoke
+                if t > fr.smoke * 0.5 and f <= 8 and rand(x, y, seed + f, 5) == 0 then
+                  col = t > fr.smoke * 0.56 and "red" or "crimson"
+                end
+                set(g, x, y, c.P(col))
+              end
+            elseif depth > 0.35 or not dissolved(x, y, fr.gone * 0.6, seed + 11, 1 - depth) then
+              set(g, x, y, flame(c, t)) -- only the outer flame breaks up
+            end
+            if t == -1 then
+              set(g, x, y, 0)
+            end
+          end
+        end
+      end
+      out[#out + 1] = { variant = v, frame = f - 1, grid = g }
+    end
+  end
+  return out
+end
+
+-- Smoke puff (16 x 16, 7 frames, variants v0 and v1): it leaves the fire
+-- glowing from inside (crimson/red core under dark soot), turns into a
+-- grey ball that grows and lightens as it drifts, then breaks up in
+-- clumps (R2-04: blob dissolve, not a checkerboard fade).
+local PUFF = {
+  { r = 4.4, glow = 0.70, gone = 0.00, shade = -1 },
+  { r = 5.4, glow = 0.42, gone = 0.04, shade = -1 },
+  { r = 6.2, glow = 0.12, gone = 0.08, shade = 0 },
+  { r = 6.8, glow = 0.00, gone = 0.16, shade = 0 },
+  { r = 7.3, glow = 0.00, gone = 0.28, shade = 1 },
+  { r = 7.6, glow = 0.00, gone = 0.44, shade = 1 },
+  { r = 7.8, glow = 0.00, gone = 0.64, shade = 1 },
+}
+M.PUFF_FRAMES = #PUFF
+
+function M.smoke(spec, c)
+  local out = {}
+  for v = 0, 1 do
+    for f, fr in ipairs(PUFF) do
+      local g = grid(16, 16)
+      for y = 0, 15 do
+        for x = 0, 15 do
+          local dx, dy = x - 7.5, y - 7.5
+          local ang = math.atan2(dy, dx)
+          local lump = 1
+            + (rand(math.floor((ang + 3.2) * 3), v, spec.seed, 100) - 50) / 260
+            + (noise.value(x, y + v * 16, 3, spec.seed + 5) - 128) / 1100
+          local d = math.sqrt(dx * dx + dy * dy) / (fr.r * lump)
+          if d <= 1 and not dissolved(x + v * 16, y + f * 2, fr.gone, spec.seed + 7, d) then
+            local lit = -(dx + dy) / fr.r + (noise.value(x + f, y, 3, spec.seed + 9) - 128) / 260
+            local tone = 2 + fr.shade + (lit > 0.4 and 1 or 0) - (lit < -0.5 and 1 or 0)
+            local col = SMOKE_RAMP[math.max(1, math.min(#SMOKE_RAMP, tone))]
+            -- embers glowing through fresh soot: a few crimson clumps
+            if d < fr.glow and noise.value(x + v * 9, y, 2, spec.seed + 11) > 150 then
+              col = "crimson"
+            end
+            set(g, x, y, c.P(col))
+          end
+        end
+      end
+      out[#out + 1] = { variant = "v" .. v, frame = f - 1, grid = g }
+    end
+  end
+  return out
+end
+
+-- Shock ring (40 x 40, 5 frames): the blast kicks up a ring of dust that
+-- runs outwards across the ground and thins out in clumps. Dark, never
+-- bright, so it stays with every flash setting (impact feel, R2-03).
+function M.shock(spec, c)
+  local out = {}
+  local C = (M.BLAST - 1) / 2
+  local RAD = { 9, 12.5, 15.5, 17.5, 19 }
+  for f = 0, 4 do
+    local g = grid(M.BLAST, M.BLAST)
+    local r0 = RAD[f + 1]
+    for y = 0, M.BLAST - 1 do
+      for x = 0, M.BLAST - 1 do
+        local dx, dy = x - C, y - C
+        local d = math.sqrt(dx * dx + dy * dy)
+        local ang = math.atan2(dy, dx)
+        local wob = (noise.value(math.floor((ang + 3.2) * 12), f, 2, spec.seed) - 128) / 90
+        local band = math.abs(d - r0 - wob)
+        if band < 1.6 - f * 0.15 and d <= 19.5 then
+          if not dissolved(x, y, 0.18 + f * 0.17, spec.seed + 3, 0.5, 3) then
+            local col = (dx + dy < 0) and "metal3" or "asph4"
+            set(g, x, y, c.P(col))
           end
         end
       end
@@ -419,38 +589,9 @@ function M.fireball(spec, c)
   return out
 end
 
--- Smoke puff (12 x 12, 6 frames): a soft grey ball that grows, drifts and
--- thins out through ordered dither. Two variants of lumpiness.
-function M.smoke(spec, c)
-  local out = {}
-  for v = 0, 1 do
-    for f = 0, 5 do
-      local g = grid(12, 12)
-      local r = 2.4 + f * 0.65
-      for y = 0, 11 do
-        for x = 0, 11 do
-          local dx, dy = x - 5.5, y - 5.5
-          local ang = math.atan2(dy, dx)
-          local lump = 1 + (rand(math.floor((ang + 3.2) * 3), v, spec.seed, 100) - 50) / 300
-          local d = math.sqrt(dx * dx + dy * dy) / (r * lump)
-          if d <= 1 and bayer(x, y) >= math.max(0, f - 1) * 3 then
-            local lit = -(dx + dy) / r
-            local col = lit > 0.5 and "metal5" or (lit > -0.3 and "metal4" or "metal3")
-            if d > 0.85 and lit < 0 then
-              col = "asph4"
-            end
-            set(g, x, y, c.P(col))
-          end
-        end
-      end
-      out[#out + 1] = { variant = "v" .. v, frame = f, grid = g }
-    end
-  end
-  return out
-end
-
 -- Respawn (32 x 32, 8 frames): four corner brackets close in on the tank
--- box, a scan line sweeps down, and the box flashes as the tank resolves.
+-- box, a scan line sweeps down, and the box lights up as the tank resolves
+-- (frame 7, the only bright frame; flash control maps it away, T1).
 -- Neutral cool colours (no faction hue): foam, water5, white.
 function M.spawn(spec, c)
   local out = {}
@@ -458,7 +599,9 @@ function M.spawn(spec, c)
     local g = grid(32, 32)
     local inset = math.max(0, 6 - f) -- brackets converge onto the 24 px box at 4
     local lo, hi = 4 - inset, 27 + inset
-    local col = c.P(f % 2 == 0 and "foam" or "white")
+    -- steady bracket colour (no per-frame foam/white flicker, T1); only
+    -- the resolve frame (7) lights the box white
+    local col = c.P("foam")
     local L = 5
     for k = 0, L - 1 do
       for _, p in ipairs({

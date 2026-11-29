@@ -30,6 +30,7 @@ local pres = require("config.presentation")
 local gfx_stub = require("tests.render.gfx_stub")
 local fx = require("src.render.fx")
 local arena_view = require("src.render.arena_view")
+local conceal = require("src.render.conceal")
 
 local DIR = "tests/fixtures/replays/"
 local ACTIVE = tuning.load()
@@ -192,8 +193,16 @@ describe("presentation purity (eight goldens, full presentation attached)", func
               bullets = bullets + 1
             end
           end
+          -- sprite + trail in "bullets", and again (at least once, at most
+          -- once per overlapped non-forest cell) in "bullets_over" (T3)
+          local shown = 0 -- projectiles not fully hidden in the forest
+          for _, b in ipairs(view.bullets) do
+            local cls =
+              conceal.classify(w.cells, b.x - pres.FIELD_X, b.y - pres.FIELD_Y, b.size, b.size)
+            shown = shown + (cls == "hidden" and 0 or 1)
+          end
           assert(
-            bullets == 2 * #view.bullets,
+            bullets >= 2 * #view.bullets + 2 * shown and bullets <= 2 * #view.bullets + 12 * shown,
             ("%s tick %d: %d projectile draws for %d bullets"):format(
               name,
               w.tick,

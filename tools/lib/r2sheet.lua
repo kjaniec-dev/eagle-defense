@@ -229,11 +229,16 @@ local function fx_frame(out, st, cells, orig, tick, x0, y0, w, h, extra)
     if layer == "canopy" then
       terrainsheet.run(idx, plan.canopy_ops(cells), f, 0, 0)
     else
-      for _, p in ipairs(st.pool) do
-        if p.on and p.layer == layer then
-          local x, y = fx.position(p)
-          if x then
-            spritec.blit(f, fxi[p.sprite .. "/" .. p.variant .. "/" .. p.frame], x, y)
+      -- as src/render/arena_view.lua: the current flash mode picks the
+      -- frame (fx.draw_frame), in fx.draw_pass order
+      for pass = 1, fx.PASSES do
+        for _, p in ipairs(st.pool) do
+          if p.on and p.layer == layer and fx.draw_pass(p) == pass then
+            local fr = fx.draw_frame(st, p)
+            if fr then
+              local x, y = fx.position(p)
+              spritec.blit(f, fxi[p.sprite .. "/" .. p.variant .. "/" .. fr], x, y)
+            end
           end
         end
       end
@@ -277,7 +282,7 @@ function M.animations(out)
   -- the tank explosion, every tick for 80 ticks (P1 hit on asphalt)
   local tank =
     { id = 1, kind = "player", slot = 1, x = 140 * 256 / 24, y = 270 * 256 / 24, present = false }
-  local function run(name, events_at, x0, y0, w, h, ticks, flash, extra)
+  local function run(name, events_at, x0, y0, w, h, ticks, flash, extra, switch)
     local st = fx.new(1, { flash = flash })
     local now = copy(cells)
     local world = preview_world(now, { tank })
@@ -293,6 +298,9 @@ function M.animations(out)
         end
       end
       fx.update(st, events_at[t] or {}, world)
+      if switch and switch[t] then
+        fx.set_flash(st, switch[t]) -- F10 while the effect is running (T1)
+      end
       list[#list + 1] = palette_row(
         fx_frame(out, st, now, orig, t, x0, y0, w, h, extra and function(f, fxi)
           extra(f, fxi, t)
@@ -305,8 +313,12 @@ function M.animations(out)
   local hit = {
     [2] = { { type = "tank_hit", tank = 1, by = 2, bullet = 1, friendly = false, x = 0, y = 0 } },
   }
-  run("r2-explosion", hit, 112, 232, 80, 80, 80)
-  run("r2-explosion-reduced-flash", hit, 112, 232, 80, 80, 80, "reduced")
+  run("r2-explosion", hit, 112, 232, 80, 80, 90)
+  run("r2-explosion-reduced-flash", hit, 112, 232, 80, 80, 90, "reduced")
+  run("r2-explosion-flash-off", hit, 112, 232, 80, 80, 90, "off")
+  -- flash control switched from full to off on the explosion's 2nd tick:
+  -- the running flash disappears at once (T1)
+  run("r2-explosion-switch-full-to-off", hit, 112, 232, 80, 80, 12, "full", nil, { [3] = "off" })
 
   -- impacts on the long wall: a shot from below knocks a brick strip out
   -- (debris, rubble), a second one hits the wall face; a bullet cancel
@@ -368,15 +380,22 @@ function M.animations(out)
     end
   )
 
-  -- muzzle flashes in four directions
-  run("r2-muzzle", {
+  -- muzzle flashes in four directions and a bullet cancel, per flash mode
+  local shots = {
     [2] = {
       { type = "shot", tank = 1, bullet = 1, dir = "up", x = 140 * u, y = 280 * u },
       { type = "shot", tank = 1, bullet = 2, dir = "right", x = 170 * u, y = 290 * u },
       { type = "shot", tank = 1, bullet = 3, dir = "down", x = 200 * u, y = 280 * u },
       { type = "shot", tank = 1, bullet = 4, dir = "left", x = 230 * u, y = 290 * u },
     },
-  }, 128, 268, 112, 32, 10)
+  }
+  run("r2-muzzle", shots, 128, 268, 112, 32, 10)
+  run("r2-muzzle-reduced-flash", shots, 128, 268, 112, 32, 10, "reduced")
+  run("r2-muzzle-flash-off", shots, 128, 268, 112, 32, 10, "off")
+  local cancel = { [2] = { { type = "bullet_cancel", a = 3, b = 4, x = 160 * u, y = 214 * u } } }
+  run("r2-cancel", cancel, 144, 198, 32, 32, 16)
+  run("r2-cancel-reduced-flash", cancel, 144, 198, 32, 32, 16, "reduced")
+  run("r2-cancel-flash-off", cancel, 144, 198, 32, 32, 16, "off")
   return anims
 end
 

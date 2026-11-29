@@ -5,7 +5,7 @@
 --   --window=WxH       initial window size in pixels
 --   --scale-mode=MODE  initial presentation mode: integer (default) or fit
 --   --arena=NAME       initial arena: g2_terrain (default) or g1_arena
---   --flash=MODE       full (default) or reduced (accessibility, C5)
+--   --flash=MODE       full (default), reduced or off (accessibility, C5, T1)
 --   --debug-hud=on|off show the debug strip (default on)
 --   --hud-preview      labelled HUD preview mode with fixture widgets (G3-D4)
 --   --script=NAME      review-capture input script instead of the smoke
@@ -72,8 +72,8 @@ function M.parse(argv)
     elseif key == "render-check" then
       opts.render_check = value
     elseif key == "flash" then
-      if value ~= "full" and value ~= "reduced" then
-        error("--flash expects full or reduced, got " .. value, 0)
+      if value ~= "full" and value ~= "reduced" and value ~= "off" then
+        error("--flash expects full, reduced or off, got " .. value, 0)
       end
       opts.flash = value
     elseif key == "debug-hud" then

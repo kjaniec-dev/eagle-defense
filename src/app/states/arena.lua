@@ -14,7 +14,8 @@
 --   F8  save the recording (arena, arena_id, player_level) to the save
 --       directory
 --   F9  show/hide the debug strip (key help, tick, messages; G3 R2)
---   F10 flash accessibility: full <-> reduced (C5; independent control)
+--   F10 flash accessibility: full -> reduced -> off -> full (C5, T1;
+--       independent control)
 -- The players' level has exactly one control, F7: F5 does not offer it.
 
 local sim = require("src.sim.sim")
@@ -25,6 +26,7 @@ local arena_mod = require("src.sim.arena")
 local tuning_edit = require("src.app.tuning_edit")
 local args = require("src.app.args")
 local presentation = require("src.render.presentation")
+local fxm = require("src.render.fx")
 
 local M = {}
 
@@ -48,6 +50,17 @@ end
 -- ctx.read_level(name) -> text reads levels/arenas/<name>.lua (the app uses
 -- love.filesystem, tests tools/lib/levels); ctx.arena is the initial arena
 -- (default g2_terrain).
+-- The flash mode after `mode` in the F10 cycle (full -> reduced -> off).
+function M.next_flash(mode)
+  local modes = fxm.FLASH_MODES
+  for i, m in ipairs(modes) do
+    if m == mode then
+      return modes[i % #modes + 1]
+    end
+  end
+  return modes[1]
+end
+
 function M.new(ctx)
   local state = {}
 
@@ -158,9 +171,11 @@ function M.new(ctx)
     elseif key == "f9" then
       self.debug_strip = not self.debug_strip
     elseif key == "f10" then
-      -- flash accessibility control (C5): independent of every other toggle
-      self.flash = self.flash == "full" and "reduced" or "full"
-      self.pres.fx.flash = self.flash
+      -- flash accessibility control (C5, T1): full -> reduced -> off ->
+      -- full, independent of every other toggle; it applies at once, also
+      -- to effects already running
+      self.flash = M.next_flash(self.flash)
+      fxm.set_flash(self.pres.fx, self.flash)
     elseif key == "f8" then
       -- Save an independent snapshot; the live recording continues as is.
       local path, err = ctx.save_replay(replay.snapshot(self.recording, self.world))
