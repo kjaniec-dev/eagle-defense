@@ -44,6 +44,9 @@ end
 -- The colour name s steps from `name` (negative s = darker).
 function M.step(home, name, s)
   local h = home[name]
+  if s > 0 and h.chain.no_brighten then
+    return name -- a no_brighten chain (the outline colours) only darkens
+  end
   local ch, p = h.chain, h.pos + s
   local n = #ch.colors
   if p >= 1 and p <= n then

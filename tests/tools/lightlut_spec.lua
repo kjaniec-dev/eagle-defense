@@ -32,7 +32,16 @@ describe("light LUT", function()
     end
   end)
 
-  it("never gets darker as the light level rises, and every colour can change", function()
+  it("never brightens the outline colours (silhouettes keep their dark outline)", function()
+    local void, ink = pal.index.void, pal.index.ink
+    for row = 3, 7 do
+      assert.are.equal(void, at(grid, void, row))
+      assert.are.equal(ink, at(grid, ink, row))
+    end
+    assert.are.equal(void, at(grid, ink, 2))
+  end)
+
+  it("never gets darker as the light level rises, and every other colour can change", function()
     for i, c in ipairs(pal.colors) do
       local prev = -1
       local distinct = {}
@@ -49,7 +58,7 @@ describe("light LUT", function()
       for _ in pairs(distinct) do
         n = n + 1
       end
-      assert.is_true(n >= 2, c.name .. " is never lit or shaded")
+      assert.is_true(n >= 2 or c.name == "void", c.name .. " is never lit or shaded")
     end
   end)
 
@@ -101,6 +110,8 @@ describe("light LUT", function()
     local data = require("src.core.serialize").decode(text)
     local home = lightlut.homes(data.chains, pal)
     assert.are.equal("asph4", lightlut.step(home, "asph3", 1))
+    assert.are.equal("ink", lightlut.step(home, "asph1", -1))
+    assert.are.equal("ink", lightlut.step(home, "ink", 3))
     assert.are.equal("steel4", lightlut.step(home, "metal5", 1))
     assert.are.equal("white", lightlut.step(home, "metal5", 9))
     assert.are.equal("void", lightlut.step(home, "void", -3))

@@ -7,16 +7,21 @@
 -- colour by s steps moves it s places along its home chain; past either
 -- end it continues into `below` (nearest first) or `above` (nearest
 -- first) and then clamps. So every lit colour is a master-palette colour
--- and the lit frame stays palette-pure. Light is neutral (white): no chain
+-- and the lit frame stays palette-pure. A chain with an empty `above` list
+-- clamps at its brightest colour. Light is neutral (white): no chain
 -- changes a colour's family except at the very ends, where a highlight
 -- may reach white and a shadow void.
 return {
   chains = {
-    -- asphalt, outlines and neutral metal
+    -- the outline colours (ART_DIRECTION §2.1, C1): light never brightens
+    -- them, so every gameplay silhouette keeps its dark 1 px outline under
+    -- any light; ink may still deepen to void in shade
+    { name = "outline", no_brighten = true, below = {}, colors = { "void", "ink" }, above = {} },
+    -- asphalt and neutral metal
     {
       name = "grey",
-      below = {},
-      colors = { "void", "ink", "asph1", "asph2", "asph3", "asph4", "metal3", "metal4", "metal5" },
+      below = { "ink", "void" },
+      colors = { "asph1", "asph2", "asph3", "asph4", "metal3", "metal4", "metal5" },
       above = { "steel4", "steel5", "white" },
     },
     -- enemy steel and terrain steel plates; white is its top
