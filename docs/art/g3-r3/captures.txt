@@ -1,0 +1,59 @@
+# G3 R3 review captures (SANDBOX evidence: Linux, Xvfb, llvmpipe)
+commit: e0e4de1730b918d6cd0fc9a983b61147b71f9b6e
+showcase_combat_t310-on: love . --smoke=310 --window=1920x1080 --debug-hud=off --script=showcase; hash=f29ed0a4 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+showcase_combat_t310-off: love . --smoke=310 --window=1920x1080 --debug-hud=off --script=showcase --post=off; hash=f29ed0a4 passes=blit
+showcase_combat_t310-lights: love . --smoke=310 --window=1920x1080 --debug-hud=off --script=showcase --bloom=off; hash=f29ed0a4 passes=composite
+showcase_combat_t310-bloom: love . --smoke=310 --window=1920x1080 --debug-hud=off --script=showcase --lights=off; hash=f29ed0a4 passes=bloom_blur+bloom_blur+bloom_down+blit+bloom_add
+showcase_combat_t310-subtle: love . --smoke=310 --window=1920x1080 --debug-hud=off --script=showcase --preset=subtle; hash=f29ed0a4 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+showcase_combat_t310-cinematic: love . --smoke=310 --window=1920x1080 --debug-hud=off --script=showcase --preset=cinematic; hash=f29ed0a4 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+showcase_combat_t310-flash-reduced: love . --smoke=310 --window=1920x1080 --debug-hud=off --script=showcase --flash=reduced; hash=f29ed0a4 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+showcase_combat_t310-flash-off: love . --smoke=310 --window=1920x1080 --debug-hud=off --script=showcase --flash=off; hash=f29ed0a4 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+showcase_explosion_t406-on: love . --smoke=406 --window=1920x1080 --debug-hud=off --script=showcase; hash=328211a4 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+showcase_explosion_t406-off: love . --smoke=406 --window=1920x1080 --debug-hud=off --script=showcase --post=off; hash=328211a4 passes=blit
+showcase_explosion_t406-lights: love . --smoke=406 --window=1920x1080 --debug-hud=off --script=showcase --bloom=off; hash=328211a4 passes=composite
+showcase_explosion_t406-bloom: love . --smoke=406 --window=1920x1080 --debug-hud=off --script=showcase --lights=off; hash=328211a4 passes=bloom_blur+bloom_blur+bloom_down+blit+bloom_add
+showcase_explosion_t406-subtle: love . --smoke=406 --window=1920x1080 --debug-hud=off --script=showcase --preset=subtle; hash=328211a4 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+showcase_explosion_t406-cinematic: love . --smoke=406 --window=1920x1080 --debug-hud=off --script=showcase --preset=cinematic; hash=328211a4 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+showcase_explosion_t406-flash-reduced: love . --smoke=406 --window=1920x1080 --debug-hud=off --script=showcase --flash=reduced; hash=328211a4 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+showcase_explosion_t406-flash-off: love . --smoke=406 --window=1920x1080 --debug-hud=off --script=showcase --flash=off; hash=328211a4 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+showcase_explosion_t412-on: love . --smoke=412 --window=1920x1080 --debug-hud=off --script=showcase; hash=00508c63 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+showcase_explosion_t412-off: love . --smoke=412 --window=1920x1080 --debug-hud=off --script=showcase --post=off; hash=00508c63 passes=blit
+showcase_explosion_t412-lights: love . --smoke=412 --window=1920x1080 --debug-hud=off --script=showcase --bloom=off; hash=00508c63 passes=composite
+showcase_explosion_t412-bloom: love . --smoke=412 --window=1920x1080 --debug-hud=off --script=showcase --lights=off; hash=00508c63 passes=bloom_blur+bloom_blur+bloom_down+blit+bloom_add
+showcase_explosion_t412-subtle: love . --smoke=412 --window=1920x1080 --debug-hud=off --script=showcase --preset=subtle; hash=00508c63 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+showcase_explosion_t412-cinematic: love . --smoke=412 --window=1920x1080 --debug-hud=off --script=showcase --preset=cinematic; hash=00508c63 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+showcase_explosion_t412-flash-reduced: love . --smoke=412 --window=1920x1080 --debug-hud=off --script=showcase --flash=reduced; hash=00508c63 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+showcase_explosion_t412-flash-off: love . --smoke=412 --window=1920x1080 --debug-hud=off --script=showcase --flash=off; hash=00508c63 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+showcase_golden_t700-on: love . --smoke=700 --window=1920x1080 --debug-hud=off --render-check=tests/fixtures/replays/g3_showcase.lua; hash=6d1b9635 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+showcase_golden_t700-off: love . --smoke=700 --window=1920x1080 --debug-hud=off --render-check=tests/fixtures/replays/g3_showcase.lua --post=off; hash=6d1b9635 passes=blit
+showcase_golden_t700-lights: love . --smoke=700 --window=1920x1080 --debug-hud=off --render-check=tests/fixtures/replays/g3_showcase.lua --bloom=off; hash=6d1b9635 passes=composite
+showcase_golden_t700-bloom: love . --smoke=700 --window=1920x1080 --debug-hud=off --render-check=tests/fixtures/replays/g3_showcase.lua --lights=off; hash=6d1b9635 passes=bloom_blur+bloom_blur+bloom_down+blit+bloom_add
+showcase_golden_t700-subtle: love . --smoke=700 --window=1920x1080 --debug-hud=off --render-check=tests/fixtures/replays/g3_showcase.lua --preset=subtle; hash=6d1b9635 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+showcase_golden_t700-cinematic: love . --smoke=700 --window=1920x1080 --debug-hud=off --render-check=tests/fixtures/replays/g3_showcase.lua --preset=cinematic; hash=6d1b9635 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+showcase_golden_t700-flash-reduced: love . --smoke=700 --window=1920x1080 --debug-hud=off --render-check=tests/fixtures/replays/g3_showcase.lua --flash=reduced; hash=6d1b9635 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+showcase_golden_t700-flash-off: love . --smoke=700 --window=1920x1080 --debug-hud=off --render-check=tests/fixtures/replays/g3_showcase.lua --flash=off; hash=6d1b9635 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+g1_explosion_t497-on: love . --smoke=497 --window=1920x1080 --debug-hud=off --script=explosion; hash=f1957c88 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+g1_explosion_t497-off: love . --smoke=497 --window=1920x1080 --debug-hud=off --script=explosion --post=off; hash=f1957c88 passes=blit
+g1_explosion_t497-lights: love . --smoke=497 --window=1920x1080 --debug-hud=off --script=explosion --bloom=off; hash=f1957c88 passes=composite
+g1_explosion_t497-bloom: love . --smoke=497 --window=1920x1080 --debug-hud=off --script=explosion --lights=off; hash=f1957c88 passes=bloom_blur+bloom_blur+bloom_down+blit+bloom_add
+g1_explosion_t497-subtle: love . --smoke=497 --window=1920x1080 --debug-hud=off --script=explosion --preset=subtle; hash=f1957c88 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+g1_explosion_t497-cinematic: love . --smoke=497 --window=1920x1080 --debug-hud=off --script=explosion --preset=cinematic; hash=f1957c88 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+g1_explosion_t497-flash-reduced: love . --smoke=497 --window=1920x1080 --debug-hud=off --script=explosion --flash=reduced; hash=f1957c88 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+g1_explosion_t497-flash-off: love . --smoke=497 --window=1920x1080 --debug-hud=off --script=explosion --flash=off; hash=f1957c88 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+g2_terrain_t62-on: love . --smoke=62 --window=1920x1080 --debug-hud=off --arena=g2_terrain; hash=c2eac241 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+g2_terrain_t62-off: love . --smoke=62 --window=1920x1080 --debug-hud=off --arena=g2_terrain --post=off; hash=c2eac241 passes=blit
+g2_terrain_t62-lights: love . --smoke=62 --window=1920x1080 --debug-hud=off --arena=g2_terrain --bloom=off; hash=c2eac241 passes=composite
+g2_terrain_t62-bloom: love . --smoke=62 --window=1920x1080 --debug-hud=off --arena=g2_terrain --lights=off; hash=c2eac241 passes=bloom_blur+bloom_blur+bloom_down+blit+bloom_add
+g2_terrain_t62-subtle: love . --smoke=62 --window=1920x1080 --debug-hud=off --arena=g2_terrain --preset=subtle; hash=c2eac241 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+g2_terrain_t62-cinematic: love . --smoke=62 --window=1920x1080 --debug-hud=off --arena=g2_terrain --preset=cinematic; hash=c2eac241 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+g2_terrain_t62-flash-reduced: love . --smoke=62 --window=1920x1080 --debug-hud=off --arena=g2_terrain --flash=reduced; hash=c2eac241 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+g2_terrain_t62-flash-off: love . --smoke=62 --window=1920x1080 --debug-hud=off --arena=g2_terrain --flash=off; hash=c2eac241 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+showcase_explosion_t406-on-1440p: love . --smoke=406 --window=2560x1440 --debug-hud=off --script=showcase; hash=328211a4 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+showcase_combat_t310-on-1440p: love . --smoke=310 --window=2560x1440 --debug-hud=off --script=showcase; hash=f29ed0a4 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+showcase_combat_t310-crt: love . --smoke=310 --window=1920x1080 --debug-hud=off --script=showcase --crt=on --review-crt; hash=f29ed0a4 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+anim explosion-balanced: ticks 400-446 rect 212,92,96,96 x3: love . --smoke=446 --script=showcase --capture=400-446
+anim explosion-shader-off: ticks 400-446 rect 212,92,96,96 x3: love . --smoke=446 --script=showcase --post=off --capture=400-446
+anim explosion-flash-reduced: ticks 400-446 rect 212,92,96,96 x3: love . --smoke=446 --script=showcase --flash=reduced --capture=400-446
+anim muzzle-light-p1: ticks 298-312 rect 236,92,72,72 x3: love . --smoke=312 --script=showcase --capture=298-312
+anim muzzle-light-turret: ticks 418-430 rect 404,128,96,72 x3: love . --smoke=430 --script=showcase --capture=418-430
+anim g1-explosion-balanced: ticks 490-530 rect 300,10,120,90 x3: love . --smoke=530 --script=explosion --capture=490-530

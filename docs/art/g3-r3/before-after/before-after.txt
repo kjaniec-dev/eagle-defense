@@ -1,0 +1,15 @@
+# G3 R3 before/after vs merged G2 (SANDBOX evidence: Linux, Xvfb, llvmpipe)
+before: 86660ad73bdb64b189373d260b91b85888f5cc64 (G2 merged, PLACEHOLDER renderer)
+after: e0e4de1730b918d6cd0fc9a983b61147b71f9b6e
+g1_arena-t60-before: hash=0458d264 passes=(G2)
+g1_arena-t60-after-off: hash=0458d264 passes=blit
+g1_arena-t60-after-on: hash=0458d264 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+g1_arena-t120-before: hash=581f15d4 passes=(G2)
+g1_arena-t120-after-off: hash=581f15d4 passes=blit
+g1_arena-t120-after-on: hash=581f15d4 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+g2_terrain-t60-before: hash=cfca24b8 passes=(G2)
+g2_terrain-t60-after-off: hash=cfca24b8 passes=blit
+g2_terrain-t60-after-on: hash=cfca24b8 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
+g2_terrain-t120-before: hash=ac2a42a0 passes=(G2)
+g2_terrain-t120-after-off: hash=ac2a42a0 passes=blit
+g2_terrain-t120-after-on: hash=ac2a42a0 passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add
