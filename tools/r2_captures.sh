@@ -42,6 +42,9 @@ SCENES=(
   "g1_arena_explosion_t500|g1_arena|500|--script=explosion"
   "g1_arena_explosion_t508|g1_arena|508|--script=explosion"
   "g1_arena_explosion_t500_reduced_flash|g1_arena|500|--script=explosion --flash=reduced"
+  "g1_arena_explosion_t500_flash_off|g1_arena|500|--script=explosion --flash=off"
+  "g1_arena_explosion_t503_peak|g1_arena|503|--script=explosion"
+  "g1_arena_explosion_t515_smoke|g1_arena|515|--script=explosion"
 )
 
 rm -rf "$OUT"
