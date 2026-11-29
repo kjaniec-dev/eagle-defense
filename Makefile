@@ -24,7 +24,7 @@ export LUA_CPATH := $(ROCKS)/lib/lua/5.1/?.so;;
 LUA_SOURCES := main.lua conf.lua src config tests tools art assets/manifest.lua
 
 .PHONY: help bootstrap toolchain require-toolchain fmt fmt-check lint test validate art-check art-build \
-	art-sheets smoke render-check hidpi-sim review-captures love \
+	art-sheets smoke render-check shader-check hidpi-sim review-captures love \
 	love-dev run check evidence evidence-dev mockups busted-version luacheck-version stylua-version clean
 
 help:
@@ -40,11 +40,12 @@ help:
 	@echo "art-sheets review sheets and animation previews -> build/art/ (LÖVE, CPU only)"
 	@echo "smoke      headless LÖVE run (Xvfb) with PNG capture"
 	@echo "render-check  real-app cell-accurate terrain check over goldens + fault proofs (Xvfb on Linux)"
+	@echo "shader-check  real-app R3 shader checks (GL and GLES, identity, concealment, occlusion, fallbacks)"
 	@echo "hidpi-sim  SIMULATED HiDPI regression harness (integer + fit, DPI 1/1.25/1.5/2)"
 	@echo "review-captures  verified canvas + window in-game captures -> REVIEW_OUT (default build/review-captures; sandbox only)"
 	@echo "love       build dist/eagle-defense.love from the committed HEAD (+ .sha256, .commit)"
 	@echo "love-dev   build dist/eagle-defense.love from the working tree (marked -dirty)"
-	@echo "check      fmt-check lint test validate art-check smoke render-check hidpi-sim"
+	@echo "check      fmt-check lint test validate art-check smoke render-check shader-check hidpi-sim"
 	@echo "evidence   FINAL review evidence package (requires a clean tree; fails closed)"
 	@echo "evidence-dev  development snapshot package (dirty tree allowed, marked DEV)"
 	@echo "mockups    G1 art-direction concept mockups -> docs/art/mockups (CPU only, deterministic)"
@@ -108,6 +109,10 @@ smoke:
 render-check:
 	./tools/render_check.sh $(BUILD)/render-check
 
+# R3 real-app shader check: GL + GLES (Linux), induced fallbacks.
+shader-check:
+	./tools/shader_check.sh $(BUILD)/shader-check
+
 hidpi-sim:
 	./tools/hidpi_sim.sh $(BUILD)/hidpi-sim
 
@@ -126,7 +131,7 @@ love-dev:
 run:
 	$(LOVE) .
 
-check: fmt-check lint test validate art-check smoke render-check hidpi-sim
+check: fmt-check lint test validate art-check smoke render-check shader-check hidpi-sim
 
 evidence:
 	./tools/evidence.sh

@@ -174,7 +174,7 @@ function M.new()
     in_stencil = true
     fn()
     in_stencil = false
-    local _ = action, value
+    local _ = { action, value }
   end
   function lg.setStencilTest(cmp, value)
     stencil_test = cmp and { cmp, value } or nil
@@ -263,8 +263,8 @@ function M.new()
     rec.image_data[#rec.image_data + 1] = d
     return d
   end
-  local image = {}
-  function image.newImageData(a, b)
+  local image_mod = {}
+  function image_mod.newImageData(a, b)
     if type(a) == "number" then
       return image_data(a, b)
     end
@@ -293,7 +293,7 @@ function M.new()
 
   rec.love = {
     graphics = lg,
-    image = image,
+    image = image_mod,
     filesystem = {
       read = function(path)
         return fs.read(path)

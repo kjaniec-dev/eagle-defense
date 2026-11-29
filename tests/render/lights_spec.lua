@@ -196,6 +196,16 @@ describe("lights: presets, caps and stamps", function()
     assert.is_true(sub.lights[1].r < cin.lights[1].r)
   end)
 
+  it("a projectile's glow keeps one step in every preset (C1 on lit frames)", function()
+    for _, name in ipairs(lighting.order) do
+      local ls = lights.collect(
+        lights.new(),
+        query({ bullets = { bullet(30, 30) }, preset = lighting.presets[name] })
+      )
+      assert.are.equal(1, ls.lights[1].s, name)
+    end
+  end)
+
   it("drops sources beyond the pool caps and counts them", function()
     local list = {}
     for i = 1, lights.CAP_LIGHTS + 5 do

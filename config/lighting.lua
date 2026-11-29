@@ -50,7 +50,7 @@ return {
       radius_num = 5,
       radius_den = 4,
       shadow = 2,
-      bloom = { intensity = 1.3, cap = 0.32 },
+      bloom = { intensity = 1.15, cap = 0.28 },
     },
   },
 
@@ -60,6 +60,10 @@ return {
   sources = {
     projectile = {
       transient = false,
+      -- fixed: the preset's step bias never applies, so a shell's own glow
+      -- never lifts its background enough to cost readability (C1, checked
+      -- on lit frames by the shader check)
+      fixed_steps = true,
       light = { radius = 10, steps = 1 },
       emissive = {
         radius = 1,

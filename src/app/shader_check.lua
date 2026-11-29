@@ -54,7 +54,6 @@ local M = {}
 
 M.SHADERS = { "composite", "bloom_blur", "bloom_down", "bloom_add", "crt" }
 local FX0, FY0, FS = pres.FIELD_X, pres.FIELD_Y, pres.FIELD_PX
-local W, H = pres.CANVAS_W, pres.CANVAS_H
 
 -- ---------------------------------------------------------------- canvases
 
@@ -184,6 +183,26 @@ local function run_ticks(st, n, frame_of)
   for _ = 1, n do
     st:tick(frame_of(st.world.tick + 1))
   end
+end
+
+-- The showcase golden's inputs (tests/fixtures/replays/g3_showcase.lua,
+-- repository checkout): arena, player level and a frame function.
+local function showcase_replay()
+  local serialize = require("src.core.serialize")
+  local replay = require("src.sim.replay")
+  local text = love.filesystem.read("tests/fixtures/replays/g3_showcase.lua")
+  if not text then
+    return nil
+  end
+  local r = assert(serialize.decode(text))
+  local codes = replay.expand(r.frames)
+  return {
+    arena = r.arena,
+    player_level = r.player_level,
+    frame = function(t)
+      return replay.decode_frame(codes[t] or "......")
+    end,
+  }
 end
 
 local IDLE = {
@@ -323,10 +342,7 @@ local function check_identity()
   )
   local n2 = diff(off.world, grab(arena_view.world_canvas()))
   line(
-    ("identity: neutral composite == world canvas: %d differing pixels; world unchanged: %d"):format(
-      n,
-      n2
-    )
+    ("identity: composite == world canvas: %d differing pixels; world unchanged: %d"):format(n, n2)
   )
 end
 
@@ -376,15 +392,10 @@ local function check_scene_frames(label, st, ticks)
       )
       if preset == lighting.default then
         line(
-          ("composite %s t%d: lights=%d emissive=%d lit pixels=%d bloom max add=%d (cap %.0f)"):format(
-            label,
-            t,
-            on.ls_n,
-            on.ls_ne,
-            lit,
-            maxadd,
-            cap
-          )
+          (
+            "composite %s t%d: lights=%d emissive=%d lit"
+            .. " pixels=%d bloom max add=%d (cap %.0f)"
+          ):format(label, t, on.ls_n, on.ls_ne, lit, maxadd, cap)
         )
       end
     end
@@ -401,10 +412,11 @@ local function check_composite()
   local ex = new_state("g1_arena")
   ex.frame_of = args.SCRIPTS.explosion.frame
   check_scene_frames("explosion", ex, { 494, 497, 503, 512 })
-  if args.SCRIPTS.showcase then
-    local sc = new_state(args.SCRIPTS.showcase.arena)
-    sc.frame_of = args.SCRIPTS.showcase.frame
-    check_scene_frames("showcase", sc, args.SCRIPTS.showcase.ticks)
+  local show = showcase_replay()
+  if expect(show, "composite: the showcase golden is missing") then
+    local sc = new_state(show.arena, { player_level = show.player_level })
+    sc.frame_of = show.frame
+    check_scene_frames("showcase", sc, { 140, 420, 700, 980 })
   end
 end
 
@@ -454,10 +466,10 @@ local function check_conceal()
     local without = render(st, s, world_with(st.world, { bullets = others }))
     compare_frames("conceal shell", with, without)
     line(
-      ("conceal: hidden shell %d at tick %d: screen/light/emissive identical with and without it"):format(
-        hidden.id,
-        st.world.tick
-      )
+      (
+        "conceal: hidden shell %d at tick %d: screen/light/emissive"
+        .. " identical with and without it"
+      ):format(hidden.id, st.world.tick)
     )
   end
 
@@ -519,8 +531,8 @@ local function check_conceal()
     if conceal.classify(st2.world.cells, fx_, fy_, 1, 1) ~= "hidden" then
       return true
     end
-    local _, _, _, a = px(canopy, fx_, fy_)
-    return a > 0
+    local _, _, _, alpha = px(canopy, fx_, fy_)
+    return alpha > 0
   end
   local frames, bad, band = 0, 0, 0
   for _ = 1, 40 do
@@ -546,11 +558,10 @@ local function check_conceal()
     fx.update(st2.pres.fx, {}, fw)
   end
   line(
-    ("conceal: hidden tank and %d frames of its explosion: %d differing canvases; %d pixel-frames seen through the canopy's edge band (fair hint, excluded)"):format(
-      frames,
-      bad,
-      band
-    )
+    (
+      "conceal: hidden tank and %d frames of its explosion: %d differing canvases;"
+      .. " %d pixel-frames seen through the canopy's edge band (fair hint, excluded)"
+    ):format(frames, bad, band)
   )
 end
 
@@ -774,7 +785,10 @@ local function occlusion_run(label, opts, occ)
     ("occlusion %s: only %d shell observations (vacuous)"):format(label, considered)
   )
   line(
-    ("occlusion %s: %d shell-ticks, max obscured streak %d (limit %d); without bullets_over %d; inside explosions (informative) worst core/outline %.2f, tone/background %.2f"):format(
+    (
+      "occlusion %s: %d shell-ticks, max obscured streak %d (limit %d); without bullets_over"
+      .. " %d; inside explosions (informative) worst core/outline %.2f, tone/background %.2f"
+    ):format(
       label,
       considered,
       track.max,
@@ -810,27 +824,43 @@ local function check_occlusion()
     demanding > occ.MAX_HIDDEN_TICKS,
     "occlusion: the scene never hides a shell without bullets_over (not demanding)"
   )
-  local _ = core_min, bg_min
+  local _ = { core_min, bg_min }
 end
 
 -- C1 on real shader-on frames (G3_PLAN §18.1): shells over the arenas'
 -- terrain (asphalt, brick, steel, water, ice, the forest edge, scorch) with
--- lights and bloom on, every preset; samples with an explosion-class effect
--- within 20 px are left to the occlusion check. Core/outline >= 7 : 1 and
+-- lights and bloom on, every preset; samples next to other sprites or
+-- effects are left to the occlusion check (near_effect). Core/outline >= 7 : 1 and
 -- the better tone >= 4.5 : 1 against the background median.
 local BIG =
   { fireball = true, flash = true, smoke = true, shock = true, cancel = true, spawn = true }
 
-local function near_effect(st, b)
+-- True when the shell is not over plain terrain: a large effect within
+-- 20 px, any other particle within 2 px, or a tank or dummy sprite within
+-- 2 px of its sprite box (C1 measures against terrain patches; shells
+-- inside effects are the occlusion check's subject).
+local function near_effect(st, b, view)
+  local bx, by, bw, bh = arena_view.bullet_bounds(b)
   for _, p in ipairs(st.pres.fx.pool) do
-    if p.on and BIG[p.sprite] then
+    if p.on then
       local x, y = fx.position(p)
       if x then
         x, y = x + FX0, y + FY0
-        if b.x + 20 >= x and b.x - 20 <= x + p.w and b.y + 20 >= y and b.y - 20 <= y + p.h then
+        local m = BIG[p.sprite] and 20 or 2
+        if bx + bw + m > x and bx - m < x + p.w and by + bh + m > y and by - m < y + p.h then
           return true
         end
       end
+    end
+  end
+  for _, t in ipairs(view.tanks) do
+    if
+      bx + bw + 2 > t.x
+      and bx - 2 < t.x + t.size
+      and by + bh + 2 > t.y
+      and by - 2 < t.y + t.size
+    then
+      return true
     end
   end
   return false
@@ -850,24 +880,27 @@ local function check_readability()
     },
     { "g1_arena", args.SCRIPTS.explosion.frame, 480 },
   }
-  if args.SCRIPTS.showcase then
-    scenes[#scenes + 1] = { args.SCRIPTS.showcase.arena, args.SCRIPTS.showcase.frame, 600 }
+  local show = showcase_replay()
+  if show then
+    scenes[#scenes + 1] = { show.arena, show.frame, 900, show.player_level }
   end
   local worst_core, worst_bg, samples = math.huge, math.huge, 0
   local where = ""
+  local per = {}
   for _, sc in ipairs(scenes) do
     for _, preset in ipairs(lighting.order) do
-      local st = new_state(sc[1])
+      local st = new_state(sc[1], { player_level = sc[4] })
       local s = settings(true, true, preset)
       for t = 1, sc[3] do
         st:tick(sc[2](t))
         if t % 3 == 0 and #st.world.bullets > 0 then
           local w = st.world
-          local vb = layout.build(w, 24, FX0, FY0).bullets
+          local view = layout.build(w, 24, FX0, FY0)
+          local vb = view.bullets
           local a
           for i, b in ipairs(vb) do
             local cls = conceal.classify(w.cells, b.x - FX0, b.y - FY0, b.size, b.size)
-            if cls == "visible" and not near_effect(st, b) then
+            if cls == "visible" and not near_effect(st, b, view) then
               a = a or render(st, s)
               st.probe = { hide_bullet = b.id }
               local without = render(st, s)
@@ -888,11 +921,26 @@ local function check_readability()
                   where = ("%s %s t%d shell %d"):format(sc[1], preset, t, b.id)
                 end
                 worst_core, worst_bg = math.min(worst_core, core), math.min(worst_bg, bg)
+                local pp = per[preset] or { math.huge, math.huge, 0 }
+                per[preset] = { math.min(pp[1], core), math.min(pp[2], bg), pp[3] + 1 }
               end
             end
           end
         end
       end
+    end
+  end
+  for _, preset in ipairs(lighting.order) do
+    local pp = per[preset]
+    if pp then
+      line(
+        ("readability %s: %d samples, worst core/outline %.2f, worst tone/background %.2f"):format(
+          preset,
+          pp[3],
+          pp[1],
+          pp[2]
+        )
+      )
     end
   end
   expect(samples >= 50, ("readability: only %d samples (vacuous)"):format(samples))
@@ -905,12 +953,10 @@ local function check_readability()
     ("readability: lit tone/background contrast %.2f < 4.5 (%s)"):format(worst_bg, where)
   )
   line(
-    ("readability (C1, shader-on, all presets): %d samples, worst core/outline %.2f (min 7), worst tone/background %.2f (min 4.5); last worst at %s"):format(
-      samples,
-      worst_core,
-      worst_bg,
-      where
-    )
+    (
+      "readability (C1, shader-on, all presets): %d samples, worst core/outline"
+      .. " %.2f (min 7), worst tone/background %.2f (min 4.5); last worst at %s"
+    ):format(samples, worst_core, worst_bg, where)
   )
 end
 
@@ -965,7 +1011,11 @@ local function check_toggles()
     "toggles: lights+bloom back on does not restore the frame"
   )
   line(
-    ("toggles at tick %d (explosion active): full %s lights=%d emissive=%d; bloom off palette-pure; lights off == blit; flash off transient lights %d; restored exactly %s"):format(
+    (
+      "toggles at tick %d (explosion active): full %s lights=%d emissive=%d;"
+      .. " bloom off palette-pure; lights off == blit; flash off transient lights %d;"
+      .. " restored exactly %s"
+    ):format(
       st.world.tick,
       full.executed,
       full.ls_n,
@@ -1012,6 +1062,8 @@ end
 
 -- ------------------------------------------------------------------ run
 
+M.check_readability = check_readability
+
 -- Runs a suite; returns ok and the report line.
 function M.run(suite, screen_canvas, faults)
   SCREEN = screen_canvas
@@ -1020,6 +1072,8 @@ function M.run(suite, screen_canvas, faults)
   local t0 = love.timer.getTime()
   if suite == "fallback" then
     check_fallback(faults)
+  elseif suite == "readability" then
+    check_readability()
   else
     check_compile()
     check_identity()

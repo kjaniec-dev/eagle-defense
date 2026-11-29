@@ -47,6 +47,7 @@ fi
 SIZES="${3:-${SMOKE_SIZES:-$DEFAULT_SIZES}}"
 ARENAS="${SMOKE_ARENAS:-g1_arena g2_terrain g3_showcase}"
 TIMEOUT_SECS="${SMOKE_TIMEOUT:-60}"
+POST_OFF_SIZE="${SMOKE_POST_OFF_SIZE:-800x600}"
 
 LOVE="${LOVE:-love}"
 if ! command -v "$LOVE" >/dev/null 2>&1 && [[ "$OS" == "Darwin" ]] \
@@ -91,8 +92,9 @@ smoke_one() {
   local log="${out%.png}.log"
   local expect
   expect="$(expect_for "$arena")" || exit 1
+  local post="${4:-on}"
   local run=("$LOVE" "$ROOT" "--smoke=$TICKS" "--arena=$arena" "--window=$size" "--smoke-out=$out"
-    "--smoke-window-out=$window_out")
+    "--smoke-window-out=$window_out" "--post=$post")
   local code
   rm -f "$out" "$window_out" "$log"
   set +e
@@ -113,6 +115,16 @@ smoke_one() {
   fi
   grep -q '^SMOKE OK' "$log" || { echo "smoke[$arena $size]: no SMOKE OK line" >&2; exit 1; }
   grep -q " arena=$arena " "$log" || { echo "smoke[$arena $size]: the app did not run arena $arena" >&2; exit 1; }
+  # Post stack (R3, C5): post on must have executed the composite and every
+  # bloom pass (no fallback); post off is the plain blit, the reference.
+  if [[ "$post" == "on" ]]; then
+    grep -q " passes=composite+bloom_blur+bloom_blur+bloom_down+bloom_add " "$log" || {
+      echo "smoke[$arena $size]: post on did not execute every pass" >&2
+      exit 1
+    }
+  else
+    grep -q " passes=blit " "$log" || { echo "smoke[$arena $size]: post off did not blit" >&2; exit 1; }
+  fi
   # The requested size is logical; the window must actually have it, so a
   # display that is too small fails loudly instead of testing another size.
   grep -q " logical=$size " "$log" || {
@@ -149,5 +161,7 @@ for arena in $ARENAS; do
       smoke_one "$arena" "$size" "$base-$size.png"
     fi
   done
+  # post off (the shader-off reference) at one size per arena (C6)
+  smoke_one "$arena" "$POST_OFF_SIZE" "$base-postoff-$POST_OFF_SIZE.png" off
 done
-echo "smoke: OK (arenas: $ARENAS; sizes: $SIZES) on $OS -> $(dirname "$OUT")"
+echo "smoke: OK (arenas: $ARENAS; sizes: $SIZES post on, $POST_OFF_SIZE post off) on $OS -> $(dirname "$OUT")"

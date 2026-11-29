@@ -92,8 +92,8 @@ function M.parse(argv)
     elseif key == "render-check" then
       opts.render_check = value
     elseif key == "shader-check" then
-      if value ~= "all" and value ~= "fallback" then
-        error("--shader-check expects all or fallback, got " .. value, 0)
+      if value ~= "all" and value ~= "fallback" and value ~= "readability" then
+        error("--shader-check expects all, fallback or readability, got " .. value, 0)
       end
       opts.shader_check = value
     elseif key == "flash" then

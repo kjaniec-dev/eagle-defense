@@ -40,5 +40,8 @@ return {
     key = "1",
     off = "world reaches screen.canvas by the plain blit",
   },
-  cost = { fetches_per_pixel = 51, note = "48 LUT fetches (index search) + light + shade + result" },
+  cost = {
+    fetches_per_pixel = 51,
+    note = "48 LUT fetches (index search) + light + shade + result",
+  },
 }

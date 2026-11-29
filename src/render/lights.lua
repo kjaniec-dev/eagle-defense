@@ -57,8 +57,8 @@ local function scale_radius(r, preset)
   return math.max(2, math.floor(r * preset.radius_num / preset.radius_den + 0.5))
 end
 
-local function scale_steps(s, preset, transient, flash)
-  s = math.max(1, math.min(M.MAX_STEPS, s + preset.step_bias))
+local function scale_steps(s, preset, transient, flash, fixed)
+  s = math.max(1, math.min(M.MAX_STEPS, s + (fixed and 0 or preset.step_bias)))
   if transient and flash == "reduced" then
     s = 1
   end
@@ -100,7 +100,7 @@ end
 
 -- One source: classification, flash mode, preset; `spec` is a frame entry
 -- { radius, steps, emissive radius, emissive alpha }.
-local function emit(ls, kind, cls, transient, cx, cy, spec, color, q)
+local function emit(ls, kind, cls, transient, cx, cy, spec, color, q, fixed)
   if cls == "hidden" then
     ls.stats.hidden = ls.stats.hidden + 1
     return
@@ -115,7 +115,7 @@ local function emit(ls, kind, cls, transient, cx, cy, spec, color, q)
     cx,
     cy,
     scale_radius(spec[1], preset),
-    scale_steps(spec[2], preset, transient, q.flash),
+    scale_steps(spec[2], preset, transient, q.flash, fixed),
     cls == "partial"
   )
   if q.bloom and cls == "visible" and spec[3] > 0 and spec[4] > 0 then
@@ -156,7 +156,7 @@ function M.collect(ls, q)
     local ec = pj.emissive[b.variant] or pj.emissive.player
     local spec = ls.spec
     spec[1], spec[2], spec[3], spec[4] = pj.light.radius, pj.light.steps, pj.emissive.radius, ec[4]
-    emit(ls, "projectile", cls, false, cx, cy, spec, ec, q)
+    emit(ls, "projectile", cls, false, cx, cy, spec, ec, q, pj.fixed_steps)
   end
 
   -- effects: keyed by the frame actually drawn under the flash mode

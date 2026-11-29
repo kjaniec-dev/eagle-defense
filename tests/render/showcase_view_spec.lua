@@ -177,6 +177,9 @@ describe("showcase rendering", function()
     "draws each skin on its dummy, the Lancer on the players, the HQ in the tanks layer",
     function()
       local st = new_state(ARENA)
+      -- the shader-off path draws the checkerboard shadows into the world
+      -- (with lights on they go into the shade mask: the next test)
+      st.post.lights = false
       for tick = 1, 120 do
         st:tick(args.smoke_frame(tick, ARENA))
         local draws, view = paint(st, stub)
@@ -421,6 +424,41 @@ describe("skin_flash derivation", function()
       end
       -- cached: one image per skin
       assert.are.equal(e, skin_flash.get("wasp", "enemy"))
+    end)
+    restore()
+    assert(ok, err)
+  end)
+end)
+
+describe("showcase rendering, lit path (R3)", function()
+  it("each skinned dummy casts its skin's shadow into the shade mask, never the world", function()
+    local stub, restore = gfx_stub.install()
+    local ok, err = pcall(function()
+      local st = new_state(ARENA)
+      assert.is_true(st.post.lights)
+      st:tick(args.smoke_frame(1, ARENA))
+      stub.clear()
+      local lg = stub.love.graphics
+      lg.setCanvas(nil)
+      st:draw()
+      local post = arena_view.post_state()
+      assert.are.equal("composite", post.executed[1])
+      for id, want in pairs(EXPECTED_SKINS) do
+        local _ = id
+        assert.is_not_nil(post.shadow_masks["shadow_" .. want[1] .. "/down"], want[1])
+      end
+      local world = arena_view.world_canvas()
+      for _, c in ipairs(stub.calls) do
+        local img = c.args[1]
+        if c.name == "draw" and type(img) == "table" and img.data then
+          for _, mask in pairs(post.shadow_masks) do
+            if img == mask then
+              assert.are.equal(post.shade, c.canvas)
+              assert.are_not.equal(world, c.canvas)
+            end
+          end
+        end
+      end
     end)
     restore()
     assert(ok, err)
