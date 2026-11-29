@@ -326,6 +326,47 @@ describe("effects in play (scenarios driven by InputFrames)", function()
     end
   )
 
+  it("forest: particles of a visible source that drift under the canopy go below it", function()
+    local w = H.world({ arena = H.arena_data({}, H.entities({ 12, 20 }, { 0, 0 })) })
+    H.fill(w, 28, 34, 37, 49, "forest") -- right next to P1 (cells 24..27 x 40..43)
+    local t = w.tanks[1]
+    assert.are.equal("visible", conceal.classify(w.cells, 144, 240, 24, 24))
+    local st = fx.new(5)
+    local below, above = 0, 0
+    for k = 1, 60 do
+      local ev = {}
+      if k == 1 then
+        ev[1] = {
+          type = "tank_hit",
+          tank = 1,
+          by = 2,
+          bullet = 1,
+          friendly = false,
+          x = t.x + 128,
+          y = t.y + 256,
+        }
+      end
+      fx.update(st, ev, w)
+      for _, q in ipairs(active(st)) do
+        local x, y = fx.position(q)
+        if x then
+          assert.is_false(q.concealed) -- a visible source
+          local cls = conceal.classify(w.cells, x, y, q.w, q.h)
+          if q.layer == "above" then
+            above = above + 1
+            assert.are.equal("visible", cls) -- never over a canopy pixel
+          else
+            assert.are.equal("below", q.layer)
+            assert.are_not.equal("visible", cls)
+            below = below + 1
+          end
+        end
+      end
+    end
+    assert.is_true(below > 0, "non-vacuous: explosion particles reached the forest")
+    assert.is_true(above > 0, "and the rest stayed above it")
+  end)
+
   it("forest: no particle of a hidden source is ever drawn above the canopy", function()
     local w = H.world({ arena = H.arena_data({}, H.entities({ 12, 20 }, { 0, 0 })) })
     H.fill(w, 16, 30, 35, 51, "forest") -- P1 deep inside a forest
