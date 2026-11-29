@@ -221,27 +221,25 @@ local function on_event(st, e, world)
     for _, i in ipairs(e.cells) do
       local c, r = (i - 1) % 52, math.floor((i - 1) / 52)
       decal(st, "rubble", steel and 1 or (c * 7 + r * 3) % 4, c * 6, r * 6, M.RUBBLE_TICKS)
-      if n < M.DEBRIS_CAP then
-        local count = steel and 1 or 2
-        for _ = 1, count do
-          if n < M.DEBRIS_CAP then
-            n = n + 1
-            local ang = rnd(st, 0, 359) * math.pi / 180
-            local sp = rnd(st, 6, 18)
-            mover(
-              st,
-              "chunk",
-              steel and "metal" or "brick",
-              rnd(st, 1, 6),
-              c * 6 + rnd(st, 1, 4),
-              r * 6 + rnd(st, 1, 4),
-              math.floor(math.cos(ang) * sp + 0.5),
-              math.floor(math.sin(ang) * sp + 0.5),
-              rnd(st, 26, 40),
-              nil,
-              rnd(st, 10, 22)
-            )
-          end
+      local count = steel and 1 or 2
+      for _ = 1, count do
+        if n < M.DEBRIS_CAP then
+          n = n + 1
+          local ang = rnd(st, 0, 359) * math.pi / 180
+          local sp = rnd(st, 6, 18)
+          mover(
+            st,
+            "chunk",
+            steel and "metal" or "brick",
+            rnd(st, 1, 6),
+            c * 6 + rnd(st, 1, 4),
+            r * 6 + rnd(st, 1, 4),
+            math.floor(math.cos(ang) * sp + 0.5),
+            math.floor(math.sin(ang) * sp + 0.5),
+            rnd(st, 26, 40),
+            nil,
+            rnd(st, 10, 22)
+          )
         end
       end
       if steel then

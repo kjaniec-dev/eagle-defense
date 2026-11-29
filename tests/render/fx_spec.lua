@@ -101,7 +101,10 @@ describe("render.fx pool", function()
     local chunks = active(st2, function(p)
       return p.sprite == "chunk"
     end)
-    assert.are.equal(fx.DEBRIS_CAP, #chunks)
+    assert.are.equal(12, #chunks) -- the documented debris cap per event
+    assert.are.equal(12, fx.DEBRIS_CAP)
+    assert.are.equal(40, fx.EXPLOSION_CAP)
+    assert.are.equal(320, fx.CAP)
     local decals = 0
     for _, d in ipairs(st2.decals) do
       decals = decals + (d.on and 1 or 0)
