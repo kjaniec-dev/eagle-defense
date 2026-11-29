@@ -162,4 +162,13 @@ describe("render.arena_view painters", function()
     assert.is_true(pos.post < pos.hud) -- the HUD is drawn after post-FX
     assert.is_true(pos.fx_below < pos.forest and pos.forest < pos.effects)
   end)
+
+  it("lists every layer exactly once (a layer painted twice could cover tanks)", function()
+    local seen = {}
+    for i, name in ipairs(layout.LAYERS) do
+      assert.is_nil(seen[name], name .. " appears twice")
+      seen[name] = i
+    end
+    assert.is_true(seen.forest > seen.tanks and seen.forest > seen.bullets)
+  end)
 end)

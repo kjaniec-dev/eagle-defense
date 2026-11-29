@@ -67,7 +67,7 @@ end|busted tests/render/fx_spec.lua'
   'hidden-spawn-marker-shown|src/render/fx.lua|      st.blocked[t.id] = cls == "hidden" and "none" or (cls == "visible" and "above" or "below")|      st.blocked[t.id] = "above"|busted tests/render/concealment_spec.lua'
   'bullets-over-pass-removed|src/render/layout.lua|  "effects",
   "bullets_over",|  "effects",|busted tests/render/occlusion_spec.lua'
-  'bullets-over-skips-partial|src/render/arena_view.lua|            if not inside or conceal.classify(cells, c * C, r * C, C, C) == "visible" then|            if false then|busted tests/render/occlusion_spec.lua'
+  'bullets-over-skips-partial|src/render/arena_view.lua|              and (not inside or conceal.classify(cells, c * C, r * C, C, C) == "visible")|              and false|busted tests/render/occlusion_spec.lua'
   'fireball-over-40px|src/render/fx.lua|M.BLAST_PX = 40|M.BLAST_PX = 48|busted tests/render/explosion_spec.lua'
   'debris-ignores-the-shell|src/render/fx.lua|        math.floor(math.cos(ang) * sp + 0.5) + pushx * 10,
         math.floor(math.sin(ang) * sp + 0.5) + pushy * 10,|        math.floor(math.cos(ang) * sp + 0.5),
