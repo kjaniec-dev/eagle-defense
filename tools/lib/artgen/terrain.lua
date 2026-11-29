@@ -531,7 +531,7 @@ function M.block(spec, c)
             if rim == 5 then
               col = (x == 18 or y == 18) and S3 or INK
             elseif rim > 5 then
-              col = rand(x, y, spec.seed + 5, 6) == 0 and S1 or S2
+              col = (rim == 6 and (x == 17 or y == 17)) and S3 or S2
             end
           end
           if v == 3 then
@@ -608,11 +608,8 @@ function M.water(spec, c)
   for y = 0, P - 1 do
     for x = 0, P - 1 do
       local v = (value(x, y, 32, S + 1, P) * 2 + value(x, y, 12, S + 2, P)) / 3
-      v = v + (bayer(x, y) - 7.5) * 2
-      local col = v < 88 and W1 or (v < 150 and W2 or W3)
-      if col == W1 and rand(x, y, S + 3, 3) > 0 then
-        col = W2 -- deep spots stay sparse
-      end
+      v = v + (bayer(x, y) - 7.5) * 0.8
+      local col = v < 84 and W1 or (v < 150 and W2 or W3)
       base.px[y * P + x + 1] = col
     end
   end
