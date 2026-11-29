@@ -238,15 +238,22 @@ describe("post stack (R3) on the graphics stub", function()
   it("builds every light stamp up front (texture memory constant in play)", function()
     local stub, restore, lg, post, world, screen, forest = setup()
     local ok, err = pcall(function()
-      frame(post, lg, world, screen, forest)
+      local set = lights.stamp_set(lighting)
+      -- the test frame's lights use stamps from the set
+      local ls = lights_with(true)
+      ls.lights[1].r, ls.lights[1].s = set[1][1], set[1][2]
+      ls.lights[2].r, ls.lights[2].s = set[#set][1], set[#set][2]
+      frame(post, lg, world, screen, forest, { ls = ls })
       local n = 0
       for _ in pairs(post.stamps) do
         n = n + 1
       end
-      local set = lights.stamp_set(lighting)
       assert.are.equal(#set, n)
+      for _, rs in ipairs(set) do
+        assert.is_not_nil(post.stamps[rs[1] * 8 + rs[2]])
+      end
       local before = #stub.images
-      frame(post, lg, world, screen, forest, { flash = "reduced" })
+      frame(post, lg, world, screen, forest, { flash = "reduced", ls = ls })
       assert.are.equal(before, #stub.images)
     end)
     restore()
