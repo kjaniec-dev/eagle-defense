@@ -143,13 +143,14 @@ describe("post stack (R3) on the graphics stub", function()
       local seen = {}
       frame(post, lg, world, screen, forest, {
         unlit = function(_, kind)
-          seen[#seen + 1] = { kind, lg.getCanvas(), lg.getBlendMode() }
+          seen[#seen + 1] = { kind, lg.getCanvas(), lg.getBlendMode(), lg.getScale() }
         end,
       })
       assert.are.same({
-        { "fx_dark", post.light, "darken" },
-        { "fx_bright", post.light, "lighten" },
+        { "fx_dark", post.light, "darken", 0.5 },
+        { "fx_bright", post.light, "lighten", 0.5 },
       }, seen)
+      assert.are.equal(1, lg.getScale())
       local sil = post_mod.silhouettes(post, lg)
       assert.is_not_nil(sil.fx_dark)
       assert.is_not_nil(sil.fx_bright)

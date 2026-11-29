@@ -176,6 +176,21 @@ function M.new()
     in_stencil = false
     local _ = { action, value }
   end
+  -- transforms (the post stack draws effect silhouettes at half scale into
+  -- the light canvas); recorded as a scale stack, applied to nothing
+  local scales = { 1 }
+  function lg.push()
+    scales[#scales + 1] = scales[#scales]
+  end
+  function lg.pop()
+    scales[#scales] = nil
+  end
+  function lg.scale(sx)
+    scales[#scales] = scales[#scales] * sx
+  end
+  function lg.getScale()
+    return scales[#scales]
+  end
   function lg.setStencilTest(cmp, value)
     stencil_test = cmp and { cmp, value } or nil
   end
@@ -222,6 +237,7 @@ function M.new()
       shader = shader,
       stencil = in_stencil,
       stencil_test = stencil_test,
+      scale = scales[#scales],
     }
   end
   for _, name in ipairs({ "rectangle", "clear", "print", "setFont" }) do
