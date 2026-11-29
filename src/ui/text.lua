@@ -35,7 +35,9 @@ local function glyph(f, ch)
 end
 
 -- Draws `s` at (x, y) in palette colour `color`; opts.shadow names a
--- palette colour drawn 1 px down-right first. Returns the end x.
+-- palette colour drawn 1 px down-right first; opts.role ("label", "value",
+-- "decor") classifies HUD text for the contrast test and does not change
+-- drawing. Returns the end x.
 function M.draw(lg, s, x, y, face, color, opts)
   local f = M.FACES[face]
   local img = atlas.image(atlas.UI)

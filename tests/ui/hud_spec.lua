@@ -216,3 +216,238 @@ describe("ui.hud drawing", function()
     assert.are.equal("reduced", st2.pres.fx.flash)
   end)
 end)
+
+-- R2-05 / R2-06: text tiers and contrast, the environment label and the
+-- dummy hit rate. The HUD is drawn through the real arena state and
+-- arena_view; screen-canvas rectangles are rasterised into a palette-name
+-- buffer (a canvas blit marks the whole screen unknown), and every text
+-- draw is recorded with its role and the colours under its glyph box.
+describe("ui.hud text (R2-05, R2-06)", function()
+  local artrules = require("tools.lib.artrules")
+  local text = require("src.ui.text")
+  local stub, restore, pal, name_of
+  local W, H = 640, 360
+
+  before_each(function()
+    stub, restore = gfx_stub.install()
+    pal = palette.get(function(path)
+      return fs.read(path)
+    end)
+    name_of = {}
+    for _, name in ipairs(pal.names) do
+      local c = pal.rgb[name]
+      name_of[c[1] .. "," .. c[2] .. "," .. c[3]] = name
+    end
+  end)
+  after_each(function()
+    restore()
+  end)
+
+  local function lum(name)
+    local c = assert(pal.rgb[name], name)
+    return artrules.luminance({ r = c[1], g = c[2], b = c[3] })
+  end
+
+  -- Draws one frame of `st` (after one tick unless `no_tick`) and returns
+  -- the production HUD's text draws
+  -- { s, x, y, face, color, role, bg = { colour name -> true } }.
+  local function draw_texts(st, arena, no_tick)
+    if not no_tick then
+      st:tick(args.smoke_frame(1, arena))
+    end
+    stub.clear()
+    local lg = stub.love.graphics
+    local buf = {}
+    local function fill(x, y, w, h, name)
+      for py = math.max(0, y), math.min(H, y + h) - 1 do
+        for px = math.max(0, x), math.min(W, x + w) - 1 do
+          buf[py * W + px] = name
+        end
+      end
+    end
+    local rectangle, draw, text_draw = lg.rectangle, lg.draw, text.draw
+    lg.rectangle = function(mode, x, y, w, h)
+      if mode == "fill" and lg.getCanvas() == nil then
+        local r, g, b = lg.getColor()
+        local key = math.floor(r * 255 + 0.5)
+          .. ","
+          .. math.floor(g * 255 + 0.5)
+          .. ","
+          .. math.floor(b * 255 + 0.5)
+        fill(x, y, w, h, name_of[key] or "off-palette")
+      end
+      return rectangle(mode, x, y, w, h)
+    end
+    lg.draw = function(d, ...)
+      if d.type == "Canvas" and lg.getCanvas() == nil then
+        fill(0, 0, W, H, "unknown")
+      end
+      return draw(d, ...)
+    end
+    local texts = {}
+    text.draw = function(g, s, x, y, face, color, opts)
+      local bg = {}
+      for py = y, y + text.FACES[face].h - 1 do
+        for px = x, x + text.width(s, face) - 1 do
+          bg[buf[py * W + px] or "unknown"] = true
+        end
+      end
+      texts[#texts + 1] = {
+        s = s,
+        x = x,
+        y = y,
+        face = face,
+        color = color,
+        role = opts and opts.role,
+        bg = bg,
+      }
+      return text_draw(g, s, x, y, face, color, opts)
+    end
+    local ok, err = pcall(st.draw, st)
+    lg.rectangle, lg.draw, text.draw = rectangle, draw, text_draw
+    assert(ok, err)
+    -- the production HUD only: the debug strip (under the field) and the
+    -- F5 editor are separate debug layers
+    local hud_texts = {}
+    for _, t in ipairs(texts) do
+      if not (t.x >= 164 and t.x < 476 and t.y >= 336) then
+        hud_texts[#hud_texts + 1] = t
+      end
+    end
+    return hud_texts
+  end
+
+  local function drawn(texts, s)
+    for _, t in ipairs(texts) do
+      if t.s == s then
+        return t
+      end
+    end
+  end
+
+  -- Asserts the R2-05 rules over one frame's text; returns the label rows
+  -- { string, colour, background, ratio }.
+  local function check_tiers(texts)
+    local MIN = 4.5
+    local max_label, min_value, rows = 0, math.huge, {}
+    for _, t in ipairs(texts) do
+      assert.is_truthy(
+        t.role == "label" or t.role == "value" or t.role == "decor",
+        "text without a role: " .. t.s
+      )
+      if t.role == "label" then
+        for bg in pairs(t.bg) do
+          assert.is_truthy(pal.rgb[bg], ("%q drawn over %s"):format(t.s, bg))
+          local c = artrules.contrast(lum(t.color), lum(bg))
+          rows[#rows + 1] = { t.s, t.color, bg, c }
+          assert.is_true(
+            c >= MIN,
+            ("secondary label %q: %s on %s is %.2f : 1 (min %.1f)"):format(t.s, t.color, bg, c, MIN)
+          )
+        end
+        max_label = math.max(max_label, lum(t.color))
+      elseif t.role == "value" then
+        min_value = math.min(min_value, lum(t.color))
+      end
+    end
+    assert.is_true(#rows > 20, "too few secondary labels recorded")
+    assert.is_true(
+      min_value > max_label,
+      ("primary values must stay brighter: min value L %.3f, max label L %.3f"):format(
+        min_value,
+        max_label
+      )
+    )
+    return rows
+  end
+
+  it("secondary labels reach 4.5 : 1 on their actual background; values stay brighter", function()
+    local seen = {}
+    for _, case in ipairs({
+      { arena = "g1_arena" },
+      { arena = "g2_terrain" },
+      { arena = "g2_terrain", hud_preview = true },
+    }) do
+      for _, r in ipairs(check_tiers(draw_texts(new_state(case), case.arena))) do
+        local key = r[2] .. " on " .. r[3]
+        seen[key] = math.min(seen[key] or math.huge, r[4])
+      end
+    end
+    local keys = {}
+    for k in pairs(seen) do
+      keys[#keys + 1] = k
+    end
+    table.sort(keys)
+    for _, k in ipairs(keys) do
+      print(("hud: secondary label %-16s %.2f : 1"):format(k, seen[k]))
+    end
+  end)
+
+  it("keeps the tiers with every status colour (blocked, respawn)", function()
+    local st = new_state({ arena = "g1_arena" })
+    st:tick(args.smoke_frame(1, "g1_arena"))
+    -- test-owned fixture state: P1 blocked, P2 waiting to respawn
+    st.pres.fx.blocked[st.world.tanks[1].id] = true
+    st.world.tanks[2].present = false
+    local texts = draw_texts(st, "g1_arena", true)
+    assert.are.equal("orange", drawn(texts, "BLOCKED").color)
+    assert.are.equal("foam", drawn(texts, "RESPAWN").color)
+    check_tiers(texts)
+  end)
+
+  it("names the G1 arena's environment from its terrain, not as brick", function()
+    local g1 = new_state({ arena = "g1_arena" })
+    assert.are.equal("BLOCK YARD", hud.environment(g1.pres.terrain_at_load))
+    local texts = draw_texts(g1, "g1_arena")
+    assert.are.equal("label", drawn(texts, "BLOCK YARD").role)
+    assert.is_nil(drawn(texts, "CLASSIC BRICK"))
+    local g2 = new_state({ arena = "g2_terrain" })
+    assert.are.equal("CLASSIC BRICK", hud.environment(g2.pres.terrain_at_load))
+    texts = draw_texts(g2, "g2_terrain")
+    assert.is_truthy(drawn(texts, "CLASSIC BRICK"))
+    assert.is_nil(drawn(texts, "BLOCK YARD"))
+  end)
+
+  it("derives the environment from the terrain at load; destruction cannot change it", function()
+    assert.are.equal("CLASSIC BRICK", hud.environment({ block = 4, ice = 1 }))
+    assert.are.equal("CLASSIC BRICK", hud.environment({ brick = 1 }))
+    assert.are.equal("BLOCK YARD", hud.environment({ empty = 10, block = 4, brick = 0 }))
+    assert.are.equal("OPEN GROUND", hud.environment({ empty = 10 }))
+    local st = new_state({ arena = "g2_terrain" })
+    st:tick(args.smoke_frame(1, "g2_terrain"))
+    -- test-owned fixture state: every cell cleared after the load
+    local cleared = {}
+    for i = 1, #st.world.cells do
+      cleared[i] = 0
+    end
+    st.world.cells = cleared
+    assert.is_truthy(drawn(draw_texts(st, "g2_terrain", true), "CLASSIC BRICK"))
+  end)
+
+  it("names the accuracy row for dummy hits; rate = dummy hits / shots", function()
+    assert.are.equal("DUMMY HIT %", hud.ACCURACY_LABEL)
+    assert.are.equal(0, hud.accuracy(0, 0))
+    assert.are.equal(0, hud.accuracy(0, 3)) -- no shots: 0, never a division
+    assert.are.equal(0, hud.accuracy(4, 0))
+    assert.are.equal(50, hud.accuracy(2, 1))
+    assert.are.equal(33, hud.accuracy(3, 1))
+    assert.are.equal(67, hud.accuracy(3, 2)) -- rounded half up
+    assert.are.equal(100, hud.accuracy(1, 1))
+    assert.are.equal(100, hud.accuracy(1, 2)) -- clamped
+    -- the drawn row next to the DUMMY HITS counter it divides
+    local st = new_state({ arena = "g1_arena" })
+    local texts = draw_texts(st, "g1_arena")
+    assert.is_truthy(drawn(texts, "DUMMY HITS"))
+    assert.are.equal("label", drawn(texts, "DUMMY HIT %").role)
+    assert.is_nil(drawn(texts, "ACCURACY"))
+    assert.is_truthy(drawn(texts, "0%"))
+    -- the value comes from the presentation stats (dummy hits / shots)
+    local s = st.pres.stats[st.world.tanks[1].id]
+    s.shots, s.hits = 4, 3
+    texts = draw_texts(st, "g1_arena", true)
+    assert.are.equal("value", drawn(texts, "75%").role)
+    -- the label stays clear of the bar well (panel x + 66)
+    local row = drawn(texts, "DUMMY HIT %")
+    assert.is_true(row.x + text.width(row.s, "small") < hud.PANELS[1].x + 66)
+  end)
+end)

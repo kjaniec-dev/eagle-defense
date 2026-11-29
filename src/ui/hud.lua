@@ -12,8 +12,14 @@
 --   badge and name; portrait (the player's Lancer, live track frame) with
 --   its status; power stars and level (F7); the shell type and loads (the
 --   bullet limit and the shells in flight); shots, dummy hits, hits taken,
---   cells destroyed, accuracy; the arena plate (name, environment, time)
+--   cells destroyed, the dummy hit rate (dummy hits / shots, R2-06); the
+--   arena plate (name, environment derived from the arena's terrain, time)
 --   and the field plate (bricks standing, steel standing, cancels).
+-- Text has two tiers (R2-05): primary values (numbers, status, names) in
+-- the brightest tones, and secondary labels (captions, counter names,
+-- hints) in one dimmer tier that still reads at >= 4.5 : 1 WCAG contrast
+-- on the panel and well backgrounds (tests/ui/hud_spec.lua). Every text
+-- draw names its role (opts.role: "label", "value" or "decor").
 -- Widgets for systems that do not exist yet (score, hi-score, lives, enemy
 -- reserve, stage) are drawn only in HUD preview mode (--hud-preview), with
 -- fixture values, a PREVIEW tag on each and a HUD PREVIEW banner; in live
@@ -46,6 +52,7 @@ M.FACTION = {
     lo = "gold3",
     dim = "gold2",
     deep = "gold1",
+    label = "gold3", -- secondary labels in the faction tint (R2-05)
   },
   {
     name = "PLAYER TWO",
@@ -56,6 +63,7 @@ M.FACTION = {
     lo = "teal3",
     dim = "teal2",
     deep = "teal1",
+    label = "teal3", -- secondary labels in the faction tint (R2-05)
   },
 }
 
@@ -82,6 +90,45 @@ M.PREVIEW = {
   { "reserve", 6, 308, 144, 38 },
 }
 
+-- Neutral secondary label tone (R2-05; was metal4, 2.6 : 1 on the panel).
+M.LABEL = "metal5"
+
+-- Environment label from the terrain the arena was loaded with (R2-06;
+-- presentation state `terrain_at_load`, so destruction never changes it).
+-- The first entry with any of its terrain types present wins. Classic
+-- Brick (GAME_DESIGN §5) is the only environment whose terrain art exists
+-- today; an arena of the G1 test blocks (X) only is a block yard.
+M.ENVIRONMENTS = {
+  { label = "CLASSIC BRICK", terrain = { "brick", "steel", "water", "forest", "ice" } },
+  { label = "BLOCK YARD", terrain = { "block" } },
+}
+M.OPEN_GROUND = "OPEN GROUND"
+
+-- The accuracy row measures hits on dummies per shot, not campaign combat
+-- accuracy, and says so (R2-06).
+M.ACCURACY_LABEL = "DUMMY HIT %"
+
+function M.environment(census)
+  for _, e in ipairs(M.ENVIRONMENTS) do
+    for _, name in ipairs(e.terrain) do
+      if (census[name] or 0) > 0 then
+        return e.label
+      end
+    end
+  end
+  return M.OPEN_GROUND
+end
+
+-- Dummy hit rate in whole percent (R2-06): hits on dummies (presentation
+-- stats, tank_hit on a non-player tank) per shot fired; 0 before the first
+-- shot, rounded half up, clamped to 0..100.
+function M.accuracy(shots, hits)
+  if shots <= 0 then
+    return 0
+  end
+  return math.max(0, math.min(100, math.floor(hits * 100 / shots + 0.5)))
+end
+
 local function box(list, name)
   for _, b in ipairs(list) do
     if b[1] == name then
@@ -94,6 +141,20 @@ M.box = box
 local function rect(lg, color, x, y, w, h)
   palette.set(lg, color)
   lg.rectangle("fill", x, y, w, h)
+end
+
+-- Secondary label (small face): a caption, counter name or hint.
+local function label(lg, s, x, y, color)
+  return text.draw(lg, s, x, y, "small", color or M.LABEL, { role = "label" })
+end
+
+-- Primary value with the void drop shadow.
+local function value(lg, s, x, y, face, color)
+  return text.draw(lg, s, x, y, face, color, { shadow = "void", role = "value" })
+end
+
+local function value_right(lg, s, x_right, y, face, color)
+  return text.draw_right(lg, s, x_right, y, face, color, { shadow = "void", role = "value" })
 end
 
 local function ui(lg, name, variant, x, y)
@@ -170,7 +231,7 @@ local function draw_player(lg, st, p, t, f)
   local x0, y0 = p.x, p.y
   -- header
   ui(lg, "badge", f.badge, x0 + 6, y0 + 9)
-  text.draw(lg, f.name, x0 + 40, y0 + 12, "big", f.hi, { shadow = "void" })
+  value(lg, f.name, x0 + 40, y0 + 12, "big", f.hi)
   -- portrait
   local b = box(M.LIVE, "portrait")
   local px, py = x0 + b[2], y0 + b[3]
@@ -193,7 +254,7 @@ local function draw_player(lg, st, p, t, f)
     )
     lg.draw(atlas.image(), atlas.quad("lancer", f.badge, "up", frame_i), px + 12, py + 12)
   else
-    text.draw(lg, "...", px + 16, py + 20, "big", f.dim)
+    text.draw(lg, "...", px + 16, py + 20, "big", f.dim, { role = "decor" })
   end
   -- status
   local status, scol = "READY", f.hi
@@ -202,28 +263,21 @@ local function draw_player(lg, st, p, t, f)
   elseif not t.present then
     status, scol = "RESPAWN", "foam"
   end
-  text.draw(lg, "STATUS", x0 + 60, y0 + 31, "small", "metal4")
-  text.draw(lg, status, x0 + 60, y0 + 38, "big", scol, { shadow = "void" })
+  label(lg, "STATUS", x0 + 60, y0 + 31)
+  value(lg, status, x0 + 60, y0 + 38, "big", scol)
   -- power stars (bound to the existing player level, F7)
-  text.draw(lg, "POWER", x0 + 60, y0 + 51, "small", "metal4")
+  label(lg, "POWER", x0 + 60, y0 + 51)
   for i = 1, 3 do
     ui(lg, "star", t.level >= i and f.star or "off", x0 + 60 + (i - 1) * 12, y0 + 58)
   end
-  text.draw(lg, "LEVEL " .. t.level, x0 + 100, y0 + 60, "small", f.mid)
-  text.draw(
-    lg,
-    ("LIMIT %d"):format(w.tuning.bullet_limit[t.level + 1]),
-    x0 + 100,
-    y0 + 68,
-    "small",
-    "metal5"
-  )
+  label(lg, "LEVEL " .. t.level, x0 + 100, y0 + 60, f.label)
+  label(lg, ("LIMIT %d"):format(w.tuning.bullet_limit[t.level + 1]), x0 + 100, y0 + 68)
   divider(lg, x0 + 6, y0 + 81, 144, f)
   -- shell type and loads: limit pips, filled for shells ready to fire
-  local kind, label = shell_kind(w, t)
-  text.draw(lg, "SHELL", x0 + 6, y0 + 87, "small", "metal4")
+  local kind, kind_name = shell_kind(w, t)
+  label(lg, "SHELL", x0 + 6, y0 + 87)
   ui(lg, "shell", kind, x0 + 6, y0 + 95)
-  text.draw(lg, label, x0 + 18, y0 + 96, "big", "steel5", { shadow = "void" })
+  value(lg, kind_name, x0 + 18, y0 + 96, "big", "steel5")
   local limit = w.tuning.bullet_limit[t.level + 1]
   local flying = 0
   for _, bl in ipairs(w.bullets) do
@@ -231,7 +285,7 @@ local function draw_player(lg, st, p, t, f)
       flying = flying + 1
     end
   end
-  text.draw(lg, "LOADS", x0 + 100, y0 + 87, "small", "metal4")
+  label(lg, "LOADS", x0 + 100, y0 + 87)
   for i = 1, limit do
     local lx = x0 + 100 + (i - 1) * 10
     well(lg, lx, y0 + 95, 8, 10)
@@ -253,17 +307,18 @@ local function draw_player(lg, st, p, t, f)
     local rb = box(M.LIVE, r[1])
     local ry = y0 + rb[3]
     ui(lg, r[2], r[3], x0 + 6, ry + 1)
-    text.draw(lg, r[4], x0 + 19, ry + 3, "small", "metal5")
-    text.draw_right(lg, pad(r[5], 4), x0 + 150, ry, "num", "white", { shadow = "void" })
+    label(lg, r[4], x0 + 19, ry + 3)
+    value_right(lg, pad(r[5], 4), x0 + 150, ry, "num", "white")
   end
-  local acc = s.shots > 0 and math.floor(s.hits * 100 / s.shots + 0.5) or 0
+  -- the dummy hit rate: DUMMY HITS / SHOTS (R2-06)
+  local acc = M.accuracy(s.shots, s.hits)
   local ab = box(M.LIVE, "accuracy")
-  text.draw(lg, "ACCURACY", x0 + 19, y0 + ab[3] + 3, "small", "metal4")
-  local bar_x, bar_w = x0 + 60, 60
+  label(lg, M.ACCURACY_LABEL, x0 + 19, y0 + ab[3] + 3)
+  local bar_x, bar_w = x0 + 66, 54
   well(lg, bar_x, y0 + ab[3] + 2, bar_w + 2, 7)
   rect(lg, f.lo, bar_x + 1, y0 + ab[3] + 3, math.floor(bar_w * acc / 100), 5)
   rect(lg, f.hi, bar_x + 1, y0 + ab[3] + 3, math.floor(bar_w * acc / 100), 1)
-  text.draw_right(lg, acc .. "%", x0 + 150, y0 + ab[3] + 3, "small", "white")
+  text.draw_right(lg, acc .. "%", x0 + 150, y0 + ab[3] + 3, "small", "white", { role = "value" })
   divider(lg, x0 + 6, y0 + 224, 144, f)
 end
 
@@ -281,23 +336,15 @@ local function draw_plates(lg, st, p, slot, f)
   local bx, by = x0 + b[2], y0 + b[3]
   well(lg, bx, by, b[4], b[5])
   if slot == 1 then
-    text.draw(lg, "ARENA", bx + 6, by + 6, "small", "metal4")
-    text.draw(lg, st.title or "ARENA", bx + 6, by + 14, "big", "white", { shadow = "void" })
-    text.draw(lg, "CLASSIC BRICK", bx + 6, by + 26, "small", f.mid)
+    label(lg, "ARENA", bx + 6, by + 6)
+    value(lg, st.title or "ARENA", bx + 6, by + 14, "big", "white")
+    label(lg, M.environment(st.pres.terrain_at_load), bx + 6, by + 26, f.label)
     ui(lg, "icon", "flag", bx + 6, by + 38)
-    text.draw(lg, "TIME", bx + 18, by + 40, "small", "metal4")
-    text.draw_right(
-      lg,
-      minutes(w.tick),
-      bx + b[4] - 6,
-      by + 37,
-      "num",
-      "white",
-      { shadow = "void" }
-    )
-    text.draw(lg, "TRAINING GROUND", bx + 6, by + 56, "small", "metal4")
+    label(lg, "TIME", bx + 18, by + 40)
+    value_right(lg, minutes(w.tick), bx + b[4] - 6, by + 37, "num", "white")
+    label(lg, "TRAINING GROUND", bx + 6, by + 56)
   else
-    text.draw(lg, "FIELD", bx + 6, by + 6, "small", "metal4")
+    label(lg, "FIELD", bx + 6, by + 6)
     local rows = {
       { "brick", "BRICK STANDING", count_cells(w.cells, terrain.CODE.brick) },
       { "dent", "STEEL STANDING", count_cells(w.cells, terrain.CODE.steel) },
@@ -306,21 +353,21 @@ local function draw_plates(lg, st, p, slot, f)
     for i, r in ipairs(rows) do
       local ry = by + 14 + (i - 1) * 18
       ui(lg, "icon", r[1], bx + 6, ry)
-      text.draw(lg, r[2], bx + 18, ry + 2, "small", "metal5")
-      text.draw_right(lg, pad(r[3], 4), bx + b[4] - 6, ry, "num", "white", { shadow = "void" })
+      label(lg, r[2], bx + 18, ry + 2)
+      value_right(lg, pad(r[3], 4), bx + b[4] - 6, ry, "num", "white")
     end
   end
   local fb = box(M.LIVE, "footer")
   local fx, fy = x0 + fb[2], y0 + fb[3]
-  text.draw(lg, "CONTROLS", fx, fy, "small", "metal4")
+  label(lg, "CONTROLS", fx, fy)
   if slot == 1 then
-    text.draw(lg, "MOVE  W A S D", fx, fy + 10, "small", f.mid)
-    text.draw(lg, "FIRE  SPACE", fx, fy + 18, "small", f.mid)
+    label(lg, "MOVE  W A S D", fx, fy + 10, f.label)
+    label(lg, "FIRE  SPACE", fx, fy + 18, f.label)
   else
-    text.draw(lg, "MOVE  ARROWS", fx, fy + 10, "small", f.mid)
-    text.draw(lg, "FIRE  RIGHT CTRL", fx, fy + 18, "small", f.mid)
+    label(lg, "MOVE  ARROWS", fx, fy + 10, f.label)
+    label(lg, "FIRE  RIGHT CTRL", fx, fy + 18, f.label)
   end
-  text.draw(lg, "OR GAMEPAD " .. slot, fx, fy + 26, "small", "metal4")
+  label(lg, "OR GAMEPAD " .. slot, fx, fy + 26)
 end
 
 -- Preview widgets (fixture values; never live data, G3-D4).
@@ -331,11 +378,12 @@ M.FIXTURE = {
   reserve = 14,
   reserve_max = 20,
   stage = 7,
+  environment = "CLASSIC BRICK", -- a campaign stage's environment (fixture)
 }
 
 local function tag(lg, x, y)
   rect(lg, "orange", x, y, 33, 7)
-  text.draw(lg, "PREVIEW", x + 3, y + 1, "small", "void")
+  label(lg, "PREVIEW", x + 3, y + 1, "void")
 end
 
 local function draw_preview(lg, p, slot, f)
@@ -347,29 +395,31 @@ local function draw_preview(lg, p, slot, f)
   local sx, sy = x0 + sb[2], y0 + sb[3]
   well(lg, sx, sy, sb[4], sb[5])
   tag(lg, sx + sb[4] - 35, sy + 2)
-  text.draw(lg, "SCORE", sx + 6, sy + 4, "small", "metal4")
-  text.draw(lg, pad(fix.score, 6), sx + 6, sy + 12, "num", "white", { shadow = "void" })
-  text.draw(lg, "HI " .. pad(M.FIXTURE.hi, 6), sx + 6, sy + 26, "small", f.mid)
+  label(lg, "SCORE", sx + 6, sy + 4)
+  value(lg, pad(fix.score, 6), sx + 6, sy + 12, "num", "white")
+  label(lg, "HI " .. pad(M.FIXTURE.hi, 6), sx + 6, sy + 26, f.label)
   local lb = box(M.PREVIEW, "lives")
   local lx, ly = x0 + lb[2], y0 + lb[3]
   well(lg, lx, ly, lb[4], lb[5])
   tag(lg, lx + lb[4] - 35, ly + 2)
-  text.draw(lg, "LIVES", lx + 6, ly + 4, "small", "metal4")
+  label(lg, "LIVES", lx + 6, ly + 4)
   for i = 1, fix.lives do
     ui(lg, "icon", slot == 1 and "life_p1" or "life_p2", lx + 6 + (i - 1) * 11, ly + 13)
   end
-  text.draw(lg, "x" .. fix.lives, lx + 6 + fix.lives * 11 + 2, ly + 14, "big", "white")
+  text.draw(lg, "x" .. fix.lives, lx + 6 + fix.lives * 11 + 2, ly + 14, "big", "white", {
+    role = "value",
+  })
   local rb = box(M.PREVIEW, "reserve")
   local rx, ry = x0 + rb[2], y0 + rb[3]
   well(lg, rx, ry, rb[4], rb[5])
   tag(lg, rx + rb[4] - 35, ry + 2)
   if slot == 1 then
     ui(lg, "icon", "flag", rx + 6, ry + 12)
-    text.draw(lg, "STAGE", rx + 6, ry + 4, "small", "metal4")
-    text.draw(lg, pad(M.FIXTURE.stage, 2), rx + 18, ry + 12, "num", "white", { shadow = "void" })
-    text.draw(lg, "CLASSIC BRICK", rx + 6, ry + 26, "small", f.mid)
+    label(lg, "STAGE", rx + 6, ry + 4)
+    value(lg, pad(M.FIXTURE.stage, 2), rx + 18, ry + 12, "num", "white")
+    label(lg, M.FIXTURE.environment, rx + 6, ry + 26, f.label)
   else
-    text.draw(lg, "ENEMY RESERVE", rx + 6, ry + 4, "small", "metal4")
+    label(lg, "ENEMY RESERVE", rx + 6, ry + 4)
     for i = 1, M.FIXTURE.reserve_max do
       local cx = rx + 6 + ((i - 1) % 10) * 7
       local cy = ry + 13 + math.floor((i - 1) / 10) * 8
@@ -382,7 +432,8 @@ local function draw_preview(lg, p, slot, f)
       rx + rb[4] - 6,
       ry + 17,
       "big",
-      "white"
+      "white",
+      { role = "value" }
     )
   end
 end
@@ -408,7 +459,7 @@ function M.draw(lg, st)
   if st.hud_preview then
     rect(lg, "orange", 232, 6, 176, 13)
     rect(lg, "void", 233, 7, 174, 11)
-    text.draw(lg, "HUD PREVIEW - FIXTURE DATA", 242, 9, "big", "orange")
+    text.draw(lg, "HUD PREVIEW - FIXTURE DATA", 242, 9, "big", "orange", { role = "value" })
   end
   lg.setColor(1, 1, 1, 1)
 end

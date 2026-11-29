@@ -9,12 +9,27 @@
 --   terrain  the terrain view's dirty set and drawn-codes copy (the GPU
 --            canvases are created lazily on the first draw)
 --   stats    per-player HUD counters from events (shots, dummy hits, cells)
+--   terrain_at_load  terrain type name -> cell count of the arena as loaded
+--            (the HUD derives the environment label from it, R2-06; taken
+--            once, so destruction never changes the label)
 
 local fx = require("src.render.fx")
 local anim = require("src.render.anim")
 local terrain_view = require("src.render.terrain_view")
+local terrain = require("src.sim.terrain")
 
 local M = {}
+
+-- Terrain type name -> number of cells of that type (read only).
+function M.terrain_census(cells)
+  local census = {}
+  for i = 1, #cells do
+    local t = terrain.TYPES[cells[i]]
+    local name = t and t.name or "unknown"
+    census[name] = (census[name] or 0) + 1
+  end
+  return census
+end
 
 -- opts: { seed, flash = "full" | "reduced", fault_no_recovery }
 function M.new(world, opts)
@@ -24,6 +39,7 @@ function M.new(world, opts)
     anim = anim.new(),
     terrain = terrain_view.new(world.cells, { fault_no_recovery = opts.fault_no_recovery }),
     stats = {},
+    terrain_at_load = M.terrain_census(world.cells),
     owner = {}, -- bullet id -> firing tank id, for the tick's attribution
     tick = world.tick,
   }
