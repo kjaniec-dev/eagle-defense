@@ -11,97 +11,119 @@ Fill this in on the owner's MacBook Pro (Apple M3 Pro). Sandbox evidence (Linux,
 | Date | |
 | Mac model / chip | MacBook Pro, Apple M3 Pro (expected) |
 | macOS version | |
-| Displays used (built-in Retina; external 1080p / 1440p) and refresh rates | |
+| Displays used and refresh rates (`env/displays.txt`; reported and measured rates in the perf reports) | |
+| Low Power Mode off, on power (`env/machine.txt`) | |
 | LÖVE version (`love --version`, 11.5 expected) | |
 | Renderer (from the SMOKE / SHADER-CHECK / PERF lines) | |
-| Commit SHA (`git rev-parse HEAD`) | |
+| Commit SHA: the reviewed HEAD (first lines of `SUMMARY.txt`; the runner refuses any other) | |
+| Evidence folder (`native-evidence/g3-r3-native-…`) | |
 
-## 1. Automated gate (Terminal, repo root)
+## 0. Before you start
+
+- Use the **exact reviewed HEAD** of Draft PR #5, the one named in the review request. The runner refuses any other commit and a worktree that is not clean.
+- The sandbox and the Mac share this checkout. **Do not run anything in a sandbox session while the native run is in progress.** The runner writes everything into a new folder `native-evidence/g3-r3-native-<sha12>-<date-time>/`. No sandbox tool writes there, and `make clean` does not remove it. It copies the `make check` artifacts out of `build/` right after the gate, so a later sandbox run cannot overwrite them.
+- Plug in power, turn **Low Power Mode off** (it can cap the display at 60 Hz), and close other heavy apps. Run on the built-in Retina display unless a row below says otherwise. Do not touch the machine during the perf runs and the soak.
+- The runner calls `/bin/bash` explicitly, with `set -o pipefail`. Every command's exit status is captured and written to `SUMMARY.txt`. LÖVE is `/Applications/love.app/Contents/MacOS/love`, or `LOVE=...` when it is somewhere else.
+
+## 1–3. One run: gate, captures, performance, soak (about 30 minutes)
+
+Paste this into Terminal (zsh or bash), replacing `<REVIEWED_HEAD>` with the full SHA from the review request:
 
 ```sh
+cd /Volumes/kjdisk/projects/eagle-defense
+REVIEWED=<REVIEWED_HEAD>
 git fetch origin && git checkout g3/visual-slice && git pull --ff-only
-git rev-parse HEAD
-make check 2>&1 | tee build/native-check.log; echo "make check exit=${PIPESTATUS[0]}"
-grep -E '^SMOKE (OK|FAIL)' build/smoke*.log | sed 's/ out=.*//'
-grep -E '^SHADER-CHECK|^shader-check\[' build/native-check.log
-grep -E '^(CASE|hidpi-sim:)' build/native-check.log
+git rev-parse HEAD            # must print the reviewed SHA
+git status --porcelain        # must print nothing
+/bin/bash tools/g3_native_acceptance.sh "$REVIEWED"; echo "runner exit=$?"
 ```
 
-Expected:
-- `make check exit=0` (fmt, lint, busted incl. the nine golden replays, validate, art-check with all four frozen atlases, smoke, render-check, shader-check, hidpi-sim).
-- `SMOKE OK … problems=none` for all three arenas at 800x600, 1024x640 and 1280x720 with post on (`passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add`), plus one post-off run per arena at 800x600 (`passes=blit`):
-  - `p1=1408,2688 p2=1664,2652 hash=581f15d4 arena=g1_arena` (unchanged since G1);
-  - `p1=512,2688 p2=2304,3072 hash=ac2a42a0 arena=g2_terrain` (unchanged since G2);
-  - `p1=1024,2652 p2=2176,2816 hash=615951bb arena=g3_showcase` (new, R3).
-- `shader-check[gl]: SHADER-CHECK OK suite=all` with `renderer=OpenGL / 4.1 Metal …` (the GLES run is Linux-only), and the four `fallback-*` runs OK.
-- `hidpi-sim: OK` (SIMULATED).
+To repeat a single part, add it as a step: `gate`, `captures`, `perf` or `soak`, for example `/bin/bash tools/g3_native_acceptance.sh "$REVIEWED" perf`. Each run creates a new folder; nothing is overwritten.
+
+The runner:
+1. **Preflight.** It checks that HEAD is the reviewed SHA, that the worktree is clean and that LÖVE reports 11.5. It records the macOS version, the model and chip, `pmset` (Low Power Mode, power source) and `system_profiler SPDisplaysDataType` (every display's resolution and refresh rate) in `env/`.
+2. **Gate.** It runs `make check LOVE=…` and tees it to `gate/make-check.log`, with `make check exit=N` captured. Then it copies `build/smoke*`, `build/shader-check/` and `build/hidpi-sim/` into `gate/` (the last one as `hidpi-sim-SIMULATED/`).
+3. **Captures.** It runs the showcase smoke at `960x540` and `1280x720`, then the shader-on captures at t406 for the three presets, at 1440p, and with post off. All go to `captures/`.
+4. **Perf.** It makes five 3600-frame runs: 1080p and 1440p with vsync on, 1440p with post off, and 1440p uncapped with post on and off. Each run writes a report (`perf/<run>.txt`) and a log.
+5. **Soak.** It runs `--soak=600` at 1440p with vsync on.
+6. **Seal.** It writes `SUMMARY.txt` (every step, its command's exit status and its key lines), `SHA256SUMS`, and the archive `native-evidence/g3-r3-native-….tar.gz`.
+
+The last line is `native-acceptance: every step exited 0` or `native-acceptance: N step(s) FAILED`. **Neither line is the acceptance.** It only says the evidence was collected. Acceptance needs §4 and your decision in §5. Afterwards, give Claude the folder name: it will be recorded with its checksums in `docs/evidence/`, as in G1 and G2.
+
+### Expected results
+
+- `gate/make-check.log` ends with `make check exit=0`. That covers fmt, lint, busted with the nine golden replays, validate, art-check with all four frozen atlases, smoke, render-check, shader-check and hidpi-sim.
+- `gate/smoke-lines.txt` holds 12 lines of `SMOKE OK … problems=none`:
+  - 9 post-on runs: 3 arenas at 800x600, 1024x640 and 1280x720, with `passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add`;
+  - 3 post-off runs at 800x600, with `passes=blit`;
+  - and the arena expectations:
+    - `p1=1408,2688 p2=1664,2652 hash=581f15d4 arena=g1_arena` (unchanged since G1);
+    - `p1=512,2688 p2=2304,3072 hash=ac2a42a0 arena=g2_terrain` (unchanged since G2);
+    - `p1=1024,2652 p2=2176,2816 hash=615951bb arena=g3_showcase` (R3).
+- `shader-check[gl]: SHADER-CHECK OK suite=all … renderer=OpenGL / 4.1 Metal …` and the four `fallback-*` runs OK. The GLES run is Linux-only.
+- **DPI: native vs simulated.** The SMOKE lines (`logical=… physical=… dpi=2.00`) come from the real Retina window and are the **native** DPI evidence: logical `960x540` is a physical 1920 × 1080 at 3×, and `1280x720` is 2560 × 1440 at 4×. `hidpi-sim: OK` is **SIMULATED** HiDPI (simulated resource DPI 1 / 1.25 / 1.5 / 2 on the real DPI-2 window). It is not native fractional-DPI testing.
+- Native shader-on canvases may differ from the sandbox only within the C5 tolerance (max per-channel Δ ≤ 8/255, ≤ 2 % of pixels). Shader-off canvases are palette-index identical (1/255 rounding allowed).
 
 | Check | Result |
 |---|---|
+| Runner: reviewed HEAD, clean tree, LÖVE version (`SUMMARY.txt`) | |
 | `make check` exit code | |
 | Busted (successes / failures) | |
-| Smoke: 9 post-on (3 arenas × 3 sizes) + 3 post-off runs OK, hashes as above | |
+| Smoke: 9 post-on + 3 post-off runs OK, hashes as above | |
 | Shader check (GL, native): checks / problems / renderer | |
 | Induced fallbacks (4) OK | |
-| hidpi-sim | |
+| hidpi-sim (SIMULATED) | |
+| Captures: showcase smoke at 960x540 / 1280x720, t406 × 3 presets, 1440p, post off: all `SMOKE OK`; `physical=` / `dpi=` as expected | |
+| Evidence folder name and `.tar.gz` | |
 
-## 2. Shader-on review captures (native)
+### Performance report (G3-D7 / C7 budgets)
 
-```sh
-SMOKE_SIZES="960x540 1280x720" SMOKE_ARENAS=g3_showcase ./tools/smoke.sh 120 build/native-r3/showcase.png
-for preset in subtle balanced cinematic; do
-  love . --smoke=406 --script=showcase --window=960x540 --debug-hud=off --preset=$preset \
-    --smoke-out=build/native-r3/showcase-t406-$preset.png \
-    --smoke-window-out=build/native-r3/showcase-t406-$preset-window.png | grep '^SMOKE'
-done
-love . --smoke=406 --script=showcase --window=1280x720 --debug-hud=off \
-  --smoke-out=build/native-r3/showcase-t406-1440p.png \
-  --smoke-window-out=build/native-r3/showcase-t406-1440p-window.png | grep '^SMOKE'
-love . --smoke=406 --script=showcase --window=960x540 --debug-hud=off --post=off \
-  --smoke-out=build/native-r3/showcase-t406-off.png | grep '^SMOKE'
-```
+LÖVE 11.5 has no GPU timers, so every number is CPU submission time or frame pacing. Each report gives:
+- the warm-up (120 frames) and the sample size;
+- the refresh rate the display mode **reports** and the rate **measured** from the median frame interval (vsync on);
+- vsync state, window and DPI;
+- interval p50/p95/p99/max and missed vsyncs;
+- update and draw-submission CPU time;
+- draw calls, canvas and shader switches;
+- texture memory and the Lua heap growth after a controlled GC;
+- two separate verdicts, then the `PERF` line.
 
-On Retina (DPI 2) the logical `960x540` window is a physical 1920 × 1080 at 3×, and `1280x720` is 2560 × 1440 at 4×; the SMOKE line's `physical=` and `scale=` fields prove which one ran. Native shader-on canvases may differ from the sandbox only within the C5 tolerance (max per-channel Δ ≤ 8/255, ≤ 2 % of pixels); shader-off canvases are palette-index identical (1/255 rounding allowed).
+**The two verdicts.**
+- `structural`: draw calls ≤ 100, canvas switches ≤ 12, Lua heap growth ≤ 256 KiB after GC, texture memory unchanged.
+- `timing_budgets`: update p95 ≤ 2 ms, draw-submission p95 ≤ 4 ms, no dropped sim time, missed vsyncs ≤ 0.1 % with vsync on, and in the soak no frame interval > 50 ms. Timing is judged only on macOS.
 
-| Check | Result |
-|---|---|
-| 1080p (3×) and 1440p (4×) captures `SMOKE OK`, `problems=none` | |
-| Shader-on vs sandbox canvas within tolerance (optional) | |
+| `PERF` line | Meaning | Exit |
+|---|---|---|
+| `PERF OK … structural=OK … timing=PASS` | every budget met (native) | 0 |
+| `PERF FAIL … structural=FAIL …` | a structural problem (listed under `problems:`) | 1 |
+| `PERF FAIL … structural=OK … timing=FAIL` | a native **timing budget failure** (listed under `timing_budgets:`); not acceptance | 2 |
+| `PERF INCOMPLETE … timing=INCOMPLETE` | the timing could not be judged, for example the display reported no refresh rate; not acceptance | 2 |
+| `PERF STRUCTURAL-ONLY … timing=NOT-JUDGED (sandbox: NOT native acceptance)` | off macOS: the sandbox; never acceptance | 0 |
 
-## 3. Performance (G3-D7 / C7 budgets)
+**Retained memory (R3 review P2-1).** The capture keeps no per-frame samples. Times go into fixed-size histograms and counts into running sums, all allocated before the warm-up. A 3600-frame run and a 600 s soak at 120 Hz (72,000 frames) therefore have the same instrumentation footprint, and the measured heap growth is the game's own. That includes the F8 live session recording, which grows with play by design. It is now packed (`src/app/session_recorder.lua`, about 1 byte per tick under the stress script; it was 78 bytes in plain replay tables). Percentiles are upper bin edges: never below the true value, at most 0.01 ms above it for intervals and 0.001 ms for CPU times.
 
-LÖVE 11.5 has no GPU timers: every number is CPU submission time or frame pacing. Each run prints a report (also written to the `--perf-out` file) with the warm-up (120 frames), the sample size, the refresh rate and vsync state, interval p50/p95/p99/max, missed vsyncs, update and draw-submission CPU time, draw calls, canvas and shader switches, texture memory and the Lua heap growth after a controlled GC, and `problems: none` when the structural checks pass. Close other heavy apps; plug in power.
-
-```sh
-mkdir -p build/native-perf
-L=love   # or /Applications/love.app/Contents/MacOS/love
-# stable 60 FPS (and 120 Hz ProMotion on the built-in display), vsync on, all effects
-$L . --perf=3600 --window=960x540  --vsync=on  --perf-out=build/native-perf/1080p-vsync-post-on.txt
-$L . --perf=3600 --window=1280x720 --vsync=on  --perf-out=build/native-perf/1440p-vsync-post-on.txt
-$L . --perf=3600 --window=1280x720 --vsync=on  --post=off --perf-out=build/native-perf/1440p-vsync-post-off.txt
-# uncapped headroom (optimisation target >= 240 FPS mean at 1440p, not a release blocker)
-$L . --perf=3600 --window=1280x720 --vsync=off --perf-out=build/native-perf/1440p-uncapped-post-on.txt
-$L . --perf=3600 --window=1280x720 --vsync=off --post=off --perf-out=build/native-perf/1440p-uncapped-post-off.txt
-# the 10-minute soak (no frame interval > 50 ms, Lua heap growth <= 256 KiB after GC, texture memory unchanged)
-$L . --soak=600 --window=1280x720 --vsync=on --perf-out=build/native-perf/soak-600s.txt
-grep -H -E '^(problems|interval_ms|missed_vsync|update_ms|draw_submit_ms|draw_calls|canvas_switches|fps_mean|lua_heap|sim_ticks|refresh_hz|timing_budgets)' build/native-perf/*.txt
-```
+**Refresh-rate limitations.**
+- ProMotion is variable refresh. SDL reports the display mode's nominal rate (120 Hz on the built-in display), and LÖVE 11.5 cannot read the rate macOS actually presents at.
+- The report therefore states both the reported rate and the rate measured from the median interval. When they differ by more than 5 %, it notes this under `timing_budgets`. A display that reports 120 Hz but presents at 60 Hz fails the missed-vsync budget: every frame is late against the 12.5 ms limit. Check Low Power Mode and the display settings (`env/displays.txt`).
+- If the display reports no rate, the report says `ASSUMED` and the timing is `INCOMPLETE`.
+- External 1080p and 1440p monitors were not part of the runner. If you test one, move the window there before the run starts; the report records its reported rate.
 
 | Budget (C7) | 1080p vsync | 1440p vsync | 1440p vsync post off | 1440p uncapped | Soak 600 s |
 |---|---|---|---|---|---|
-| Refresh rate reported (Hz) | | | | — | |
+| `PERF` line (verdict, exit) | | | | | |
+| Refresh rate reported / measured (Hz) | | | | — | |
 | Missed vsyncs ≤ 0.1 % | | | | — | |
 | No dropped sim ticks (`sim_ticks … dropped 0.000 s`) | | | | | |
 | Update p95 ≤ 2 ms | | | | | |
 | Draw submission p95 ≤ 4 ms | | | | | |
 | Draw calls ≤ 100, canvas switches ≤ 12 | | | | | |
-| Mean FPS (uncapped; target ≥ 240 at 1440p) | — | — | — | | — |
+| Mean FPS (uncapped; target ≥ 240 at 1440p, not a blocker) | — | — | — | | — |
 | Max frame interval ≤ 50 ms (soak) | — | — | — | — | |
 | Lua heap growth ≤ 256 KiB, texture memory unchanged | | | | | |
 
 ## 4. Manual review on real displays
 
-Start with `love .` (opens the G2 terrain arena); **F6** cycles G2 terrain → G1 arena → G3 showcase. Keys: **1** lighting, **2** bloom, **3** CRT (off by default), **4** all post effects, **5** preset (subtle → balanced → cinematic), **F10** flash (full → reduced → off), **F9** debug strip, **F4** integer/fit scaling.
+Start with `/Applications/love.app/Contents/MacOS/love .` (opens the G2 terrain arena); **F6** cycles G2 terrain → G1 arena → G3 showcase. Keys: **1** lighting, **2** bloom, **3** CRT (off by default), **4** all post effects, **5** preset (subtle → balanced → cinematic), **F10** flash (full → reduced → off), **F9** debug strip, **F4** integer/fit scaling.
 
 | # | Check | Result |
 |---|---|---|
@@ -113,6 +135,7 @@ Start with `love .` (opens the G2 terrain arena); **F6** cycles G2 terrain → G
 | 6 | Flash reduced / off also removes light and bloom impulses (no flash comes back through the lighting) | |
 | 7 | Forest: no light, glow or trail gives away a tank or shell inside the forest | |
 | 8 | Projectiles stay readable through explosions, at forest edges and over every terrain | |
+| 8a | **Known limitation (R3 review P3-1).** A shell right inside a full-flash explosion with bloom on reaches 5.28 : 1 core/outline contrast (sandbox; 7.36 : 1 with flash reduced, 7.53 : 1 with flash off). This case is outside the C1 gate, which measures the shell against the terrain under it, and the shell is never obscured (occlusion streak 0). Look at it in the showcase: run `/Applications/love.app/Contents/MacOS/love . --arena=g3_showcase` (F6), watch shells crossing the explosions, then press F10 for flash reduced. Acceptable / not acceptable. If not acceptable, see the bounded bloom correction in `docs/evidence/G3-R3.md`. | |
 | 9 | CRT on (3) looks intentional and optional; off by default | |
 | 10 | Gameplay feel unchanged (no extra playtest needed unless something feels different) | |
 
@@ -124,4 +147,5 @@ Start with `love .` (opens the G2 terrain arena); **F6** cycles G2 terrain → G
 | Default lighting preset (proposed: balanced) | |
 | Outline colours never brighten under light (R3 implementation decision, `docs/shaders/CONTRACTS.md` §7) | |
 | Cinematic preset tuning (bloom 1.15 / 0.28 to meet C1) | |
-| Native performance within budget | |
+| Native performance within budget (every `PERF` line `OK`; a `timing=FAIL` or `INCOMPLETE` line is not acceptance) | |
+| Projectile contrast inside full-flash explosions (P3-1): accept as documented, or ask for the bounded bloom correction | |

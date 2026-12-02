@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# G3 mutation check (G3_PLAN §13.8; R2 fix pass §18.13; R3 §18.14). Each mutation is applied alone to
+# G3 mutation check (G3_PLAN §13.8; R2 fix pass §18.13; R3 §18.14; R3 review P2-1). Each mutation is applied alone to
 # the committed tree (exactly one textual replacement), the named check is
 # run and must FAIL, and the file is restored from git. Requires a clean
 # tree. Writes one line per mutation; exit 0 only if every one is DETECTED.
@@ -139,6 +139,23 @@ end|busted tests/render/fx_spec.lua'
   'composite-identity-row-wrong|src/render/shaders/composite.glsl|Texel(u_lut, vec2(u, 3.5 / 8.0))|Texel(u_lut, vec2(u, 4.5 / 8.0))|tools/shader_check.sh build/g3-mutations/sc quick'
   'outline-brightens|art/src/light_ramps.lua|no_brighten = true, ||busted tests/tools/lightlut_spec.lua'
   'lut-neutral-row-shifted|tools/lib/lightlut.lua|M.NEUTRAL = 3|M.NEUTRAL = 2|busted tests/tools/lightlut_spec.lua'
+  # G3 R3 review P2-1: perf measurement (bounded storage, budget, verdicts)
+  'perf-retains-samples|src/app/perf.lua|  M.hist_add(cap.interval, interval)|  M.hist_add(cap.interval, interval)
+  cap.samples = cap.samples or {}
+  cap.samples[#cap.samples + 1] = interval|busted tests/app/perf_spec.lua'
+  'perf-heap-budget-relaxed|src/app/perf.lua|    heap_kib <= M.HEAP_GROWTH_MAX_KIB,|    heap_kib <= 4 * M.HEAP_GROWTH_MAX_KIB,|busted tests/app/perf_spec.lua'
+  'perf-percentile-lower-edge|src/app/perf.lua|      return math.min(i / h.scale, h.max)|      return math.min((i - 1) / h.scale, h.max)|busted tests/app/perf_spec.lua'
+  'perf-sandbox-timing-judged|src/app/perf.lua|  if not info.native then
+    verdict = "NOT-JUDGED"|  if false then
+    verdict = "NOT-JUDGED"|busted tests/app/perf_spec.lua'
+  'perf-timing-fail-reported-ok|src/app/perf.lua|  elseif t == "FAIL" then
+    word, code = "FAIL", 2|  elseif t == "FAIL" then
+    word, code = "OK", 0|busted tests/app/perf_spec.lua'
+  'perf-unknown-refresh-passes|src/app/perf.lua|  elseif #notes > 0 then
+    verdict = "INCOMPLETE"|  elseif false then
+    verdict = "INCOMPLETE"|busted tests/app/perf_spec.lua'
+  'recorder-never-packs|src/app/session_recorder.lua|    if r.runs_n >= 2 * M.CHUNK then|    if false then|busted tests/app/session_recorder_spec.lua'
+  'recorder-varint-broken|src/app/session_recorder.lua|    parts[#parts + 1] = char(v % 128 + 128)|    parts[#parts + 1] = char(v % 128)|busted tests/app/session_recorder_spec.lua'
 )
 
 overall=0

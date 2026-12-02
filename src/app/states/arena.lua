@@ -12,7 +12,8 @@
 --   F7  players' upgrade level 0 -> 1 -> 2 -> 3 -> 0; restarts the current
 --       arena; recorded as player_level, never debug tuning
 --   F8  save the recording (arena, arena_id, player_level) to the save
---       directory
+--       directory; the live recording is kept compact by
+--       src/app/session_recorder.lua (bounded retained memory, C7)
 --   F9  show/hide the debug strip (key help, tick, messages; G3 R2)
 --   F10 flash accessibility: full -> reduced -> off -> full (C5, T1;
 --       independent control)
@@ -23,10 +24,10 @@
 
 local sim = require("src.sim.sim")
 local tuning = require("src.sim.tuning")
-local replay = require("src.sim.replay")
 local level = require("src.sim.level")
 local arena_mod = require("src.sim.arena")
 local tuning_edit = require("src.app.tuning_edit")
+local recorder = require("src.app.session_recorder")
 local args = require("src.app.args")
 local presentation = require("src.render.presentation")
 local fxm = require("src.render.fx")
@@ -89,7 +90,7 @@ function M.new(ctx)
       seed = M.SEED,
       player_level = self.player_level,
     })
-    self.recording = replay.new_recording({
+    self.recording = recorder.new({
       name = "arena",
       arena = self.arena_name,
       arena_id = arena_mod.id(built),
@@ -133,7 +134,7 @@ function M.new(ctx)
       return
     end
     sim.step(self.world, frame)
-    replay.record(self.recording, frame, self.world)
+    recorder.record(self.recording, frame, self.world)
     self:present(self.world.events:drain())
     local ss = self.save_status
     if ss then
@@ -213,7 +214,7 @@ function M.new(ctx)
       self.post.preset = M.next_preset(self.post.preset)
     elseif key == "f8" then
       -- Save an independent snapshot; the live recording continues as is.
-      local path, err = ctx.save_replay(replay.snapshot(self.recording, self.world))
+      local path, err = ctx.save_replay(recorder.snapshot(self.recording, self.world))
       if path then
         self.save_status = { ok = true, text = "REPLAY SAVED", ttl = M.SAVE_STATUS_TTL }
         print("arena: recording saved to " .. path)

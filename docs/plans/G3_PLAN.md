@@ -698,3 +698,30 @@ Changing any of them needs an explicit owner decision and a newly recorded hash.
 - **Decisions found necessary by the checks** (listed for the owner in the R3 README): outline colours never brighten; effects are never lit by their own light; the shade mask never darkens what is drawn above the shadows; the projectile glow keeps one step and the cinematic bloom is 1.15 / 0.28 so every preset meets C1; light radii extend past each effect so the terrain around it is visibly lit. LUT row 7 is unreachable under the approved C2 formula and is kept as approved.
 - **Verification.** `make shader-check` (in `make check`): compile and `validateShader` in GL and GLES modes, neutral-light identity on real canvases, exact composite (`LUT[index, level]` at every battlefield pixel; light applied once), palette purity with bloom off, no tank pixel shaded, no effect lit by itself, HUD isolation, bloom bounded by its cap, differential concealment of a hidden shell, tank and explosion in `screen.canvas`, `light` and `emissive`, shader-on projectile occlusion with a non-vacuity run, C1 on lit frames for every preset, toggles during an active explosion, then four induced fallbacks. The smoke reports the executed passes and fails on any fallback (three arenas, post on at every size, post off at 800 × 600). `love . --perf=N` / `--soak=S` for performance; `make love` and the evidence package check the `.love` contents. Bugs the checks found and fixed during R3: a tank darkened by its own shadow, a leftover bloom shader on the lights-off blit, a fireball washed out by its own light.
 
+
+### 18.15 R3 independent review and technical closeout (2026-11-30 – 2026-12-02)
+
+**Independent R3 review of `f7300236c52bcf41a5db62cbdcb36ad22127bcba`.**
+- **Verdicts.** Visual direction PASS; shader architecture PASS. One blocking measurement correction before native acceptance (P2-1) and one documented limitation (P3-1).
+- **Reviewer's recommended owner decisions** (recommendations; the owner rules on them in `docs/acceptance/G3-macos.md` §5):
+  - default preset balanced;
+  - approve: outline colours never brighten; effects not lit by their own light; shadows do not darken sprites above them; cinematic bloom 1.15 / 0.28;
+  - keep: the approved formula with LUT row 7 unreachable; CRT off by default;
+  - no further art iteration.
+
+**P2-1: perf measurement observer overhead (fixed).**
+- **Measurement.** `src/app/perf.lua` keeps no per-frame samples: bounded histograms and running counts are preallocated before the warm-up. The 256 KiB budget and the controlled GCs are unchanged.
+- **Verdicts.** Structural and native timing verdicts are separate. A native timing failure prints `PERF FAIL … timing=FAIL` with exit 2; off macOS, timing is `NOT-JUDGED` (never `PERF OK`). The reported and measured refresh rates are both stated.
+- **Real growth found.** The corrected measurement exposed real retained growth in the game: the F8 live session recording (`src/sim/replay.lua` tables), about 78 bytes per tick under the stress script (3.6 MiB over 36,000 frames). It was over budget, so the native perf runs and the soak would have failed.
+- **Owner decision 2026-12-02.** A compact recorder in `src/app/session_recorder.lua`: packed strings, about 1 byte per tick. F8 files are byte-identical on all nine goldens, and `src/sim`, the goldens and the smoke hashes are untouched.
+- **Regressions.** Real-GC regressions cover 36,000 and 72,000 samples and ticks, with controls and a positive leak control. There are 8 new mutations.
+
+**P3-1: projectile contrast inside full-flash explosions.**
+- Documented as a known limitation: 5.28 : 1 core/outline, outside the terrain-specific C1 gate, which is unchanged.
+- It is item 8a of the native manual checklist.
+- A bounded bloom correction (mask the bloom add on projectile pixels) is proposed in `docs/evidence/G3-R3.md`. It is a shader change, so it is done only on explicit authorisation.
+
+**Native checklist.**
+- `tools/g3_native_acceptance.sh` (macOS `/bin/bash` 3.2, `pipefail`) is a single runner. It checks the exact reviewed HEAD and a clean worktree, and creates the log directories before `tee`.
+- It captures every exit status and the reported and measured refresh rates. It keeps native and SIMULATED DPI evidence apart.
+- It preserves everything in a new `native-evidence/` folder before any later sandbox run, sealed with checksums and an archive.

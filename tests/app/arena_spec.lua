@@ -9,6 +9,7 @@ local arena_state = require("src.app.states.arena")
 local tuning_edit = require("src.app.tuning_edit")
 local tuning = require("src.sim.tuning")
 local replay = require("src.sim.replay")
+local recorder = require("src.app.session_recorder")
 local sim = require("src.sim.sim")
 local serialize = require("src.core.serialize")
 
@@ -175,7 +176,7 @@ describe("app.states.arena", function()
     assert.is_true(replay.verify(first, active))
     assert.is_true(replay.verify(second, active))
     -- the live recording only has checkpoints on the grid
-    assert.are.same({ 60, 120, 180 }, ticks_of(st.recording.checkpoints))
+    assert.are.same({ 60, 120, 180 }, ticks_of(recorder.full(st.recording).checkpoints))
     -- the first snapshot did not change when play continued
     assert.are.equal(150, frame_count(first))
     assert.are.equal(200, frame_count(second))
@@ -199,7 +200,7 @@ describe("app.states.arena", function()
     for i = 1, 3 do
       assert.is_true(replay.verify(ctx.saved[i], active))
     end
-    assert.are.same({ 60, 120, 180 }, ticks_of(st.recording.checkpoints))
+    assert.are.same({ 60, 120, 180 }, ticks_of(recorder.full(st.recording).checkpoints))
   end)
 
   it("reports a failed write as a failure, never as a saved recording", function()
@@ -223,7 +224,7 @@ describe("app.states.arena", function()
       st:tick(args.smoke_frame(1, "g1_arena"))
     end
     assert.is_nil(st.save_status) -- the HUD message expires
-    assert.are.equal(1, #st.recording.frames) -- the live recording keeps going
+    assert.are.equal(1, #recorder.full(st.recording).frames) -- the live recording keeps going
   end)
 
   it("quits on pause (Esc) like the G0 scene", function()

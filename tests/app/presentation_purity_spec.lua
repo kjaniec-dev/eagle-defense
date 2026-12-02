@@ -24,6 +24,7 @@ local fs = require("tools.lib.fs")
 local levels = require("tools.lib.levels")
 local serialize = require("src.core.serialize")
 local replay = require("src.sim.replay")
+local recorder = require("src.app.session_recorder")
 local tuning = require("src.sim.tuning")
 local arena_state = require("src.app.states.arena")
 local layout = require("src.render.layout")
@@ -122,7 +123,7 @@ describe("presentation purity (nine goldens, full presentation attached)", funct
         assert.are.equal(r.seed, arena_state.SEED)
         assert.are.equal(r.player_level or ACTIVE.values.arena_player_level, st.world.player_level)
         if r.arena_id then
-          assert.are.equal(r.arena_id, st.recording.arena_id)
+          assert.are.equal(r.arena_id, st.recording.header.arena_id)
         end
 
         local updates, draws, sprites = 0, 0, 0
@@ -260,7 +261,7 @@ describe("presentation purity (nine goldens, full presentation attached)", funct
         assert.are.equal(n, updates)
         assert.are.equal(n, draws)
         assert.is_true(sprites >= n * 2) -- at least both players most ticks
-        local got = replay.snapshot(st.recording, st.world).checkpoints
+        local got = recorder.snapshot(st.recording, st.world).checkpoints
         assert.are.same(pure.checkpoints, got)
         assert.are.same(r.checkpoints, got)
         assert.are.same(keys_of(pure.world), keys_of(st.world))

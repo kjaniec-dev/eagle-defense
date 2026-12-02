@@ -184,7 +184,7 @@ local function perf_frame(t_update, t_draw, t_presented, gstats)
     tick = App.loop.tick,
     dropped = App.loop.dropped,
     stats = gstats,
-  }, { gc = collectgarbage })
+  }, { gc = collectgarbage, refresh = App.perf_refresh })
   if not done then
     return
   end
@@ -194,7 +194,6 @@ local function perf_frame(t_update, t_draw, t_presented, gstats)
   local pw, ph = love.graphics.getPixelDimensions()
   local renderer = table.concat({ love.graphics.getRendererInfo() }, " / ")
   local rep = perf.report(App.cap, {
-    refresh = flags.refreshrate and flags.refreshrate > 0 and flags.refreshrate or 60,
     vsync = flags.vsync ~= 0,
     post = ("lights=%s,bloom=%s,preset=%s,passes=%s"):format(
       settings.lights and "on" or "off",
@@ -213,6 +212,8 @@ local function perf_frame(t_update, t_draw, t_presented, gstats)
   lines[#lines + 1] = "os: " .. love.system.getOS()
   lines[#lines + 1] = "problems: "
     .. (#rep.problems == 0 and "none" or table.concat(rep.problems, "; "))
+  local status, code = perf.status(rep, App.cap.mode)
+  lines[#lines + 1] = status
   local text = table.concat(lines, "\n") .. "\n"
   local out = App.opts.perf_out
   if out then
@@ -225,16 +226,16 @@ local function perf_frame(t_update, t_draw, t_presented, gstats)
     love.filesystem.write("perf.txt", text)
   end
   io.write(text)
-  print(
-    ("PERF %s mode=%s problems=%d"):format(
-      #rep.problems == 0 and "OK" or "FAIL",
-      App.cap.mode,
-      #rep.problems
-    )
-  )
-  App.exit_code = #rep.problems == 0 and 0 or 1
+  App.exit_code = code
 end
 App.perf_frame = perf_frame
+
+-- The refresh rate the display mode reports (0 when unknown), read once at
+-- the start of the perf sample.
+function App.perf_refresh()
+  local _, _, flags = love.window.getMode()
+  return flags.refreshrate or 0
+end
 
 local function smoke_report(window_image)
   local screen = App.screen
