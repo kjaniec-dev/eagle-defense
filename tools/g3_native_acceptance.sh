@@ -194,7 +194,8 @@ step_captures() {
   app 120 "$d/showcase-t406-off.log" --smoke=406 --script=showcase --window=960x540 \
     --debug-hud=off --post=off --smoke-out="$d/showcase-t406-off.png"
   record "captures: t406 post off" "$?"
-  grep -h -E '^SMOKE (OK|FAIL)' "$d"/*.log | sed 's/ out=.*//' >"$d/smoke-lines.txt"
+  # one line per run: the per-run logs, not smoke.sh's console copy
+  grep -h -E '^SMOKE (OK|FAIL)' "$d"/showcase-*.log | sed 's/ out=.*//' >"$d/smoke-lines.txt"
   note "captures: $(grep -c 'SMOKE OK' "$d/smoke-lines.txt") SMOKE OK, $(grep -c 'SMOKE FAIL' "$d/smoke-lines.txt") SMOKE FAIL; DPI and physical size in captures/smoke-lines.txt (native DPI evidence)"
 }
 

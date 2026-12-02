@@ -73,7 +73,7 @@ The last line is `native-acceptance: every step exited 0` or `native-acceptance:
 | Shader check (GL, native): checks / problems / renderer | |
 | Induced fallbacks (4) OK | |
 | hidpi-sim (SIMULATED) | |
-| Captures: showcase smoke at 960x540 / 1280x720, t406 × 3 presets, 1440p, post off: all `SMOKE OK`; `physical=` / `dpi=` as expected | |
+| Captures (`captures/smoke-lines.txt`, 8 lines): showcase smoke at 960x540 and 1280x720 plus its post-off run at 800x600, t406 × 3 presets, t406 at 1440p, t406 post off: all `SMOKE OK`; `physical=` / `dpi=2.00` as expected | |
 | Evidence folder name and `.tar.gz` | |
 
 ### Performance report (G3-D7 / C7 budgets)
