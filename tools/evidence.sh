@@ -101,11 +101,22 @@ if [[ -d "$ROOT/native-evidence" ]]; then
     set="${set%/}"
     [[ -d "$set" ]] || continue
     name="$(basename "$set")"
-    [[ -s "$set/SHA256SUMS" ]] || die "native evidence '$name' has no SHA256SUMS"
-    (cd "$set" && sha256_check SHA256SUMS) || die "native evidence '$name': checksum mismatch"
+    # A set sealed by its runner carries SHA256SUMS. A set whose runner
+    # stopped before sealing (an aborted native attempt) is verified against
+    # the post-hoc manifest committed in docs/evidence/native-sums/, which
+    # must list exactly the files of the set (the set itself is never
+    # modified).
+    sums="$set/SHA256SUMS"
+    if [[ ! -s "$sums" ]]; then
+      sums="$ROOT/docs/evidence/native-sums/$name.SHA256SUMS"
+      [[ -s "$sums" ]] || die "native evidence '$name' has no SHA256SUMS (in the set or docs/evidence/native-sums/)"
+      [[ "$(cd "$set" && find . -type f | LC_ALL=C sort)" == "$(awk '{ print $2 }' "$sums" | LC_ALL=C sort)" ]] \
+        || die "native evidence '$name': the files differ from docs/evidence/native-sums/$name.SHA256SUMS"
+    fi
+    (cd "$set" && sha256_check "$sums") || die "native evidence '$name': checksum mismatch"
     while read -r hash _; do
       grep -rqF "$hash" docs/evidence/ || die "native evidence '$name': $hash is not recorded in docs/evidence/"
-    done <"$set/SHA256SUMS"
+    done <"$sums"
     mkdir -p "$DIR/native"
     cp -R "$set" "$DIR/native/"
     native_sets+=("$name")

@@ -10,10 +10,25 @@
 # Every artifact goes to a NEW folder outside build/:
 #   native-evidence/g3-r3-native-<sha12>-<YYYYmmdd-HHMMSS>/
 # (ignored by Git, never written by any sandbox tool, never removed by
-# `make clean`). The make check artifacts in build/ are copied there right
-# after the gate, before anything else can overwrite them. The folder gets a
-# SUMMARY.txt (every step's command and exit status), SHA256SUMS and a
-# .tar.gz next to it.
+# `make clean`). The folder gets a SUMMARY.txt (every step's command and
+# exit status), SHA256SUMS and a .tar.gz next to it.
+#
+# Isolation per execution (N1): the gate runs `make check` with its build
+# directory inside this execution's folder (gate/build/), so no artifact of
+# an earlier run (a sandbox run of the shared checkout, an earlier native
+# run) can be read or copied as evidence. Results are counted only from the
+# logs this execution wrote: the gate's smoke logs must be exactly the runs
+# tools/smoke.sh reports (runs=N), each with one SMOKE OK; a LÖVE run that
+# exits 0 without its SMOKE/PERF result line is a failed step. Before
+# sealing, every file in the folder must be newer than the execution's
+# start stamp (env/run-start.stamp), or the run fails as contaminated.
+#
+# Setup (N2): the summary records the displays online and, per perf run,
+# the active display and the display count the app reports. On macOS the
+# perf and soak steps need AC power and Low Power Mode off (else SETUP
+# INVALID, not run). G3_ACCEPT_EXPECT_HZ=<hz> also requires every perf run
+# to report that refresh rate and to present within 5 % of it (else SETUP
+# INVALID, a failed step).
 #
 # This script collects evidence; it does not accept anything. The manual
 # review (§4) and the owner's art approval (§5) are separate, and a timing
@@ -89,8 +104,17 @@ else
 fi
 [[ ! -e "$OUT" ]] || die "$OUT already exists"
 mkdir -p "$OUT/env" || die "cannot create $OUT"
+# every file of this execution must be newer than this stamp (see the seal)
+STAMP_FILE="$OUT/env/run-start.stamp"
+date '+%Y-%m-%d %H:%M:%S %z' >"$STAMP_FILE"
+sleep 1
 SUMMARY="$OUT/SUMMARY.txt"
 FAILED=0
+EXPECT_HZ="${G3_ACCEPT_EXPECT_HZ:-}"
+case "$EXPECT_HZ" in
+  "" | [1-9] | [1-9][0-9] | [1-9][0-9][0-9]) ;;
+  *) die "G3_ACCEPT_EXPECT_HZ must be a refresh rate in Hz, got '$EXPECT_HZ'" ;;
+esac
 
 note() {
   echo "$*" | tee -a "$SUMMARY"
@@ -102,7 +126,8 @@ record() {
   [[ "$2" == "0" ]] || FAILED=$((FAILED + 1))
 }
 
-# app TIMEOUT LOG ARGS...: one LÖVE run (Linux self-test under Xvfb)
+# app TIMEOUT LOG ARGS...: one LÖVE run, stdin closed (Linux self-test
+# under Xvfb)
 app() {
   local log="$2"
   local secs="$1"
@@ -111,11 +136,25 @@ app() {
   echo "\$ love . $*" >"$log"
   if [[ $SELFTEST == 1 ]]; then
     perl -e 'alarm shift @ARGV; exec @ARGV or die "exec failed: $!"' "$secs" \
-      xvfb-run -a -s "-screen 0 2560x1440x24" "$LOVE" "$ROOT" "$@" >>"$log" 2>&1
+      xvfb-run -a -s "-screen 0 2560x1440x24" "$LOVE" "$ROOT" "$@" >>"$log" 2>&1 </dev/null
   else
     perl -e 'alarm shift @ARGV; exec @ARGV or die "exec failed: $!"' "$secs" \
-      "$LOVE" "$ROOT" "$@" >>"$log" 2>&1
+      "$LOVE" "$ROOT" "$@" >>"$log" 2>&1 </dev/null
   fi
+}
+
+# smoke_app NAME TIMEOUT LOG ARGS...: one smoke run; it passes only with
+# exit 0 AND a SMOKE OK line in its own log
+smoke_app() {
+  local name="$1" secs="$2" log="$3" code
+  shift 3
+  app "$secs" "$log" "$@"
+  code=$?
+  if [[ $code == 0 ]] && ! grep -q '^SMOKE OK' "$log"; then
+    note "  $name: exit 0 but no SMOKE OK line in $(basename "$log"): FAILED"
+    code=4
+  fi
+  record "$name" "$code"
 }
 
 {
@@ -144,30 +183,53 @@ cat "$SUMMARY"
     pmset -g batt 2>/dev/null
   fi
 } >"$OUT/env/machine.txt" 2>&1
+SETUP_PROBLEM=""
 if [[ "$OS" == "Darwin" ]]; then
   # resolution and refresh of every display ("UI Looks like: ... @ 120.00Hz")
   system_profiler SPDisplaysDataType >"$OUT/env/displays.txt" 2>&1
   note "displays: $(grep -E 'Resolution|UI Looks like|Refresh|Hz' "$OUT/env/displays.txt" | tr -s ' ' | tr '\n' ';')"
+  ONLINE="$(grep -c 'Online: Yes' "$OUT/env/displays.txt")"
+  LOWPOWER="$(pmset -g 2>/dev/null | awk '$1 == "lowpowermode" { print $2 }')"
+  if pmset -g batt 2>/dev/null | grep -q "AC Power"; then AC=yes; else AC=no; fi
+  note "displays online: $ONLINE; lowpowermode: ${LOWPOWER:-unknown}; AC power: $AC; expected refresh: ${EXPECT_HZ:-not set}"
+  [[ "$AC" == yes ]] || SETUP_PROBLEM="not on AC power"
+  [[ "$LOWPOWER" == 0 ]] || SETUP_PROBLEM="${SETUP_PROBLEM:+$SETUP_PROBLEM; }Low Power Mode is not off"
+else
+  note "displays: (self-test) Xvfb; expected refresh: ${EXPECT_HZ:-not set}"
 fi
 git log -1 --format='commit %H%n%an %ad%n%s' >"$OUT/env/git.txt"
 
 # --- gate: make check, then copy its build/ artifacts at once ------------
 step_gate() {
-  mkdir -p "$OUT/gate"
+  local b="$OUT/gate/build" code
+  [[ ! -e "$b" ]] || die "$b already exists"
+  mkdir -p "$b"
   echo "== gate: make check (about 6 minutes; keep the window focused)"
-  make check LOVE="$LOVE" 2>&1 | tee "$OUT/gate/make-check.log"
-  local code=${PIPESTATUS[0]}
+  # this execution's own build directory: nothing stale can be read (N1)
+  make check LOVE="$LOVE" BUILD="$b" 2>&1 | tee "$OUT/gate/make-check.log"
+  code=${PIPESTATUS[0]}
   echo "make check exit=$code" | tee -a "$OUT/gate/make-check.log"
-  # preserve the per-run artifacts before anything else writes build/
-  local f
-  for f in build/smoke*.log build/smoke*.png; do
-    [[ -e "$f" ]] && cp -p "$f" "$OUT/gate/"
-  done
-  [[ -d build/shader-check ]] && cp -pR build/shader-check "$OUT/gate/shader-check"
-  [[ -d build/hidpi-sim ]] && cp -pR build/hidpi-sim "$OUT/gate/hidpi-sim-SIMULATED"
   record "gate (make check)" "$code"
-  grep -E '^SMOKE (OK|FAIL)' "$OUT"/gate/smoke*.log 2>/dev/null | sed 's/ out=.*//' >"$OUT/gate/smoke-lines.txt"
-  note "gate: $(grep -c '^.*SMOKE OK' "$OUT/gate/smoke-lines.txt") SMOKE OK, $(grep -c 'SMOKE FAIL' "$OUT/gate/smoke-lines.txt") SMOKE FAIL"
+  # one line per smoke log of THIS execution (gate/build/smoke*.log only)
+  local f runs logs ok bad
+  : >"$OUT/gate/smoke-lines.txt"
+  logs=0
+  ok=0
+  for f in "$b"/smoke*.log; do
+    [[ -e "$f" ]] || continue
+    logs=$((logs + 1))
+    if [[ "$(grep -c '^SMOKE OK' "$f")" == 1 ]]; then ok=$((ok + 1)); fi
+    { printf '%s: ' "$(basename "$f")"; grep -E '^SMOKE (OK|FAIL)' "$f" | sed 's/ out=.*//'; } >>"$OUT/gate/smoke-lines.txt"
+  done
+  bad="$(grep -c 'SMOKE FAIL' "$OUT/gate/smoke-lines.txt")"
+  runs="$(sed -n 's/^smoke: OK runs=\([0-9][0-9]*\) .*/\1/p' "$OUT/gate/make-check.log" | tail -1)"
+  note "gate: smoke runs reported by tools/smoke.sh: ${runs:-none}; logs of this execution: $logs; with one SMOKE OK: $ok; SMOKE FAIL: $bad"
+  if [[ -z "$runs" || "$logs" != "$runs" || "$ok" != "$runs" || "$bad" != 0 ]]; then
+    record "gate smoke count (this execution only)" 5
+  else
+    record "gate smoke count (this execution only)" 0
+  fi
+  note "gate: injected keys: $(grep -h -o 'overlay=[a-z]* keys_ignored=[0-9]*' "$b"/smoke-injected-keys.log 2>/dev/null || echo 'NOT RUN')"
   note "gate: $(grep -E '^shader-check\[' "$OUT/gate/make-check.log" | tr '\n' ';')"
   note "gate: $(grep -E '^hidpi-sim: (OK|FAILED)' "$OUT/gate/make-check.log") (SIMULATED HiDPI, not native DPI evidence)"
 }
@@ -182,18 +244,18 @@ step_captures() {
   code=${PIPESTATUS[0]}
   record "captures: smoke showcase 960x540 1280x720" "$code"
   for preset in subtle balanced cinematic; do
-    app 120 "$d/showcase-t406-$preset.log" --smoke=406 --script=showcase --window=960x540 \
+    smoke_app "captures: t406 $preset 960x540" 120 "$d/showcase-t406-$preset.log" \
+      --smoke=406 --script=showcase --window=960x540 \
       --debug-hud=off --preset=$preset --smoke-out="$d/showcase-t406-$preset.png" \
       --smoke-window-out="$d/showcase-t406-$preset-window.png"
-    record "captures: t406 $preset 960x540" "$?"
   done
-  app 120 "$d/showcase-t406-1440p.log" --smoke=406 --script=showcase --window=1280x720 \
+  smoke_app "captures: t406 balanced 1280x720" 120 "$d/showcase-t406-1440p.log" \
+    --smoke=406 --script=showcase --window=1280x720 \
     --debug-hud=off --smoke-out="$d/showcase-t406-1440p.png" \
     --smoke-window-out="$d/showcase-t406-1440p-window.png"
-  record "captures: t406 balanced 1280x720" "$?"
-  app 120 "$d/showcase-t406-off.log" --smoke=406 --script=showcase --window=960x540 \
+  smoke_app "captures: t406 post off" 120 "$d/showcase-t406-off.log" \
+    --smoke=406 --script=showcase --window=960x540 \
     --debug-hud=off --post=off --smoke-out="$d/showcase-t406-off.png"
-  record "captures: t406 post off" "$?"
   # one line per run: the per-run logs, not smoke.sh's console copy
   grep -h -E '^SMOKE (OK|FAIL)' "$d"/showcase-*.log | sed 's/ out=.*//' >"$d/smoke-lines.txt"
   note "captures: $(grep -c 'SMOKE OK' "$d/smoke-lines.txt") SMOKE OK, $(grep -c 'SMOKE FAIL' "$d/smoke-lines.txt") SMOKE FAIL; DPI and physical size in captures/smoke-lines.txt (native DPI evidence)"
@@ -203,12 +265,31 @@ step_captures() {
 perf_run() {
   local name="$1" secs="$2"
   shift 2
-  local d="$OUT/perf"
+  local d="$OUT/perf" code rep meas
+  if [[ -n "$SETUP_PROBLEM" ]]; then
+    note "  $name: SETUP INVALID ($SETUP_PROBLEM): NOT RUN"
+    record "perf $name" 3
+    return
+  fi
+  ps -Ao pid,%cpu,%mem,comm -r 2>/dev/null | head -15 >"$OUT/env/processes-before-$name.txt"
   app "$secs" "$d/$name.log" "$@" --perf-out="$d/$name.txt"
-  local code=$?
-  record "perf $name" "$code"
+  code=$?
   note "  $name: $(grep -E '^PERF ' "$d/$name.log" | head -1)"
-  note "  $name: $(grep -E '^(refresh_hz|refresh_measured_hz|window):' "$d/$name.txt" 2>/dev/null | tr '\n' ';')"
+  note "  $name: $(grep -E '^(refresh_hz|refresh_measured_hz|window|display|overlay|keys_ignored|interval_ms|missed_vsync_proxy|present_ms|controlled_gc_ms|long_intervals|timing_budgets):' "$d/$name.txt" 2>/dev/null | tr '\n' ';')"
+  note "  $name: longest: $(grep -E '^long_interval_01:' "$d/$name.txt" 2>/dev/null | sed 's/^long_interval_01: //')"
+  if ! grep -q '^PERF ' "$d/$name.log" || [[ ! -s "$d/$name.txt" ]]; then
+    note "  $name: no PERF line or no report from this run (exit $code): FAILED"
+    [[ $code == 0 ]] && code=4
+  elif [[ -n "$EXPECT_HZ" ]]; then
+    rep="$(sed -n 's/^refresh_hz: \([0-9][0-9]*\) (reported.*/\1/p' "$d/$name.txt")"
+    meas="$(sed -n 's/^refresh_measured_hz: \([0-9][0-9]*\)\..*/\1/p' "$d/$name.txt")"
+    if [[ "$rep" != "$EXPECT_HZ" || -z "$meas" ]] \
+      || [[ $((meas * 100)) -lt $((EXPECT_HZ * 95)) || $((meas * 100)) -gt $((EXPECT_HZ * 105)) ]]; then
+      note "  $name: SETUP INVALID: reported ${rep:-none} Hz, measured ${meas:-none} Hz (expected $EXPECT_HZ)"
+      code=3
+    fi
+  fi
+  record "perf $name" "$code"
 }
 
 # --- perf: the C7 runs (vsync on 1080p/1440p, post off, uncapped) --------
@@ -236,6 +317,15 @@ for s in $STEPS; do
 done
 
 # --- seal: checksums and an archive next to the folder -------------------
+# isolation proof (N1): no file older than this execution's start stamp
+STALE="$(find "$OUT" -type f ! -newer "$STAMP_FILE" ! -path "$STAMP_FILE" | sed "s|^$OUT/||")"
+if [[ -n "$STALE" ]]; then
+  printf '%s\n' "$STALE" >"$OUT/STALE-FILES.txt"
+  note "isolation: FAILED: $(printf '%s\n' "$STALE" | wc -l | tr -d ' ') file(s) not newer than the start stamp (STALE-FILES.txt)"
+  FAILED=$((FAILED + 1))
+else
+  note "isolation: OK (every file written by this execution, after env/run-start.stamp)"
+fi
 note "finished: $(date '+%Y-%m-%d %H:%M:%S %z'); failed steps: $FAILED"
 if [[ $SELFTEST == 1 ]]; then
   note "RESULT: SANDBOX SELF-TEST ONLY (not native evidence)"

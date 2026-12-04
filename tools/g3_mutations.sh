@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# G3 mutation check (G3_PLAN §13.8; R2 fix pass §18.13; R3 §18.14; R3 review P2-1). Each mutation is applied alone to
+# G3 mutation check (G3_PLAN §13.8; R2 fix pass §18.13; R3 §18.14; R3 review P2-1; native N1/N2). Each mutation is applied alone to
 # the committed tree (exactly one textual replacement), the named check is
 # run and must FAIL, and the file is restored from git. Requires a clean
 # tree. Writes one line per mutation; exit 0 only if every one is DETECTED.
@@ -156,6 +156,17 @@ end|busted tests/render/fx_spec.lua'
     verdict = "INCOMPLETE"|busted tests/app/perf_spec.lua'
   'recorder-never-packs|src/app/session_recorder.lua|    if r.runs_n >= 2 * M.CHUNK then|    if false then|busted tests/app/session_recorder_spec.lua'
   'recorder-varint-broken|src/app/session_recorder.lua|    parts[#parts + 1] = char(v % 128 + 128)|    parts[#parts + 1] = char(v % 128)|busted tests/app/session_recorder_spec.lua'
+  # G3 native acceptance tooling (N1/N2): shortcuts in automated modes,
+  # overlay diagnostics, controlled GC, long-interval breakdown and top-N
+  'automated-mode-takes-shortcuts|src/app/app.lua|  if App.automated then|  if false then|tools/smoke.sh 120 build/g3-mutations/inj/smoke.png 1280x720'
+  'smoke-overlay-not-reported|src/app/app.lua|{ "overlay", App.overlay_on and "on" or "off" }|{ "overlay_state", App.overlay_on and "on" or "off" }|tools/smoke.sh 120 build/g3-mutations/inj/smoke.png 1280x720'
+  'perf-controlled-gc-in-interval|src/app/perf.lua|    cap.last_present = f.presented + (g1 - g0)|    cap.last_present = f.presented|busted tests/app/perf_diagnostics_spec.lua'
+  'perf-overlay-not-a-problem|src/app/perf.lua|    cap.overlay_frames == 0,|    true,|busted tests/app/perf_diagnostics_spec.lua'
+  'perf-long-ties-keep-later|src/app/perf.lua|  if interval > m.interval then|  if interval >= m.interval then|busted tests/app/perf_diagnostics_spec.lua'
+  'perf-long-evicts-earlier-tie|src/app/perf.lua|if a.interval < b.interval or (a.interval == b.interval and a.frame > b.frame) then|if a.interval < b.interval then|busted tests/app/perf_diagnostics_spec.lua'
+  'perf-present-not-in-breakdown|src/app/perf.lua|  local unaccounted = interval - instr - events - update - draw - present|  local unaccounted = interval - instr - events - update - draw|busted tests/app/perf_diagnostics_spec.lua'
+  'perf-recording-not-charged|src/app/perf.lua|    instr = instr + (cap.prev_end - prev) * 1000|    instr = instr|busted tests/app/perf_diagnostics_spec.lua'
+  'perf-missed-proxy-unlabelled|src/app/perf.lua|"missed_vsync_proxy",|"missed_vsync",|busted tests/app/perf_diagnostics_spec.lua'
 )
 
 overall=0
