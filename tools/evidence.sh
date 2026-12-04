@@ -82,9 +82,13 @@ step fmt-check make --no-print-directory fmt-check
 step lint make --no-print-directory lint
 step test make --no-print-directory test
 step validate make --no-print-directory validate
+step art-check make --no-print-directory art-check
 step smoke ./tools/smoke.sh 120 "$DIR/screenshots/smoke.png"
+step render-check ./tools/render_check.sh "$DIR/render-check"
+step shader-check ./tools/shader_check.sh "$DIR/shader-check"
 step hidpi-sim ./tools/hidpi_sim.sh "$DIR/hidpi-sim"
 step love ./tools/build_love.sh "$LOVE_MODE"
+step love-package luajit tools/check_love_package.lua dist/eagle-defense.love
 [[ $failed -eq 0 ]] || die "mandatory check(s) failed; no package produced"
 
 cp dist/eagle-defense.love dist/eagle-defense.love.sha256 dist/eagle-defense.love.commit "$DIR/build/"
@@ -97,14 +101,34 @@ if [[ -d "$ROOT/native-evidence" ]]; then
     set="${set%/}"
     [[ -d "$set" ]] || continue
     name="$(basename "$set")"
-    [[ -s "$set/SHA256SUMS" ]] || die "native evidence '$name' has no SHA256SUMS"
-    (cd "$set" && sha256_check SHA256SUMS) || die "native evidence '$name': checksum mismatch"
+    # A set sealed by its runner carries SHA256SUMS. A set whose runner
+    # stopped before sealing (an aborted native attempt) is verified against
+    # the post-hoc manifest committed in docs/evidence/native-sums/, which
+    # must list exactly the files of the set (the set itself is never
+    # modified).
+    # A post-hoc manifest is ours, not the runner's: its hashes must also be
+    # recorded in a committed report outside docs/evidence/native-sums/.
+    sums="$set/SHA256SUMS"
+    sealed="sealed"
+    if [[ ! -s "$sums" ]]; then
+      sealed="UNSEALED"
+      sums="$ROOT/docs/evidence/native-sums/$name.SHA256SUMS"
+      [[ -s "$sums" ]] || die "native evidence '$name' has no SHA256SUMS (in the set or docs/evidence/native-sums/)"
+      [[ "$(cd "$set" && find . -type f | LC_ALL=C sort)" == "$(awk '{ print $2 }' "$sums" | LC_ALL=C sort)" ]] \
+        || die "native evidence '$name': the files differ from docs/evidence/native-sums/$name.SHA256SUMS"
+    fi
+    (cd "$set" && sha256_check "$sums") || die "native evidence '$name': checksum mismatch"
     while read -r hash _; do
-      grep -rqF "$hash" docs/evidence/ || die "native evidence '$name': $hash is not recorded in docs/evidence/"
-    done <"$set/SHA256SUMS"
+      if [[ "$sealed" == sealed ]]; then
+        grep -rqF "$hash" docs/evidence/ || die "native evidence '$name': $hash is not recorded in docs/evidence/"
+      else
+        grep -rqF --exclude-dir=native-sums "$hash" docs/evidence/ \
+          || die "native evidence '$name' (UNSEALED): $hash is not recorded in a docs/evidence/ report"
+      fi
+    done <"$sums"
     mkdir -p "$DIR/native"
     cp -R "$set" "$DIR/native/"
-    native_sets+=("$name")
+    native_sets+=("$name($sealed)")
   done
 fi
 

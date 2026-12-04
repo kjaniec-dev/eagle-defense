@@ -7,7 +7,8 @@
 #   PROBLEMS: the `problems=` value of a SMOKE line, codes separated by ';'
 #             ("none" when the in-app checks passed).
 #   stdout:   one label per line, naming the regression each code reveals:
-#             game-canvas-dpi, prescale-canvas-dpi, fit-filtering, and
+#             game-canvas-dpi, prescale-canvas-dpi, internal-canvas-dpi
+#             (G3 world, terrain and canopy canvases), fit-filtering, and
 #             other-check for any code that none of those explain.
 #
 # Pure bash on purpose: no grep. The previous version filtered known codes
@@ -20,6 +21,7 @@ labels_for_problems() {
   local codes=()
   [[ "$problems" == *canvas_pixels* || "$problems" == *canvas_dpi* ]] && echo "game-canvas-dpi"
   [[ "$problems" == *prescale_pixels* || "$problems" == *prescale_dpi* ]] && echo "prescale-canvas-dpi"
+  [[ "$problems" == *internal_dpi* || "$problems" == *internal_pixels* ]] && echo "internal-canvas-dpi"
   [[ "$problems" == *blended:0* ]] && echo "fit-filtering"
   IFS=';' read -r -a codes <<<"$problems"
   # Index loop: "${codes[@]}" on an empty array fails under `set -u` in bash 3.2.
@@ -27,6 +29,7 @@ labels_for_problems() {
     code="${codes[$i]}"
     case "$code" in
       "" | none | *canvas_pixels* | canvas_dpi* | prescale_pixels* | prescale_dpi* | blended:0*) ;;
+      internal_dpi* | internal_pixels*) ;;
       *) rest=1 ;;
     esac
   done

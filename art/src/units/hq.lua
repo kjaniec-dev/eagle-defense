@@ -1,0 +1,168 @@
+-- The HQ emblem (G3-D2: presentation-only decor; no HQ gameplay in G3).
+-- Original design drawn from scratch (ART_DIRECTION §5): a flat, graphic
+-- heraldic eagle "displayed" (wings spread and raised, head in profile
+-- facing left, amber beak, crimson breast shield, fanned tail), white on a
+-- bevelled octagonal slate plinth (owner decision after R1: octagonal; the
+-- spread wings do not fit a hexagon at 24 px). Not derived from any reference game's
+-- eagle. Direct sprite (explicit colours), lit from the top-left.
+return {
+  name = "hq",
+  kind = "direct",
+  class = "hq",
+  w = 24,
+  h = 24,
+  frames = 1,
+  dirs = false,
+  anchors = { beacon = { 12, 20 } },
+  variant_order = { "intact", "destroyed" },
+  variants = {
+    intact = {
+      layers = {
+        {
+          name = "hq_plinth",
+          legend = {
+            k = "void",
+            ["1"] = "ink",
+            ["2"] = "steel1",
+            ["3"] = "steel2",
+            ["4"] = "steel3",
+            ["5"] = "steel4",
+            y = "gold4",
+            o = "orange",
+          },
+          mirror = true,
+          mirror_map = { ["5"] = "3", ["4"] = "2" },
+          rows = {
+            "............",
+            "....kkkkkkkk",
+            "...k55555555",
+            "..k544444444",
+            ".k5433333333",
+            ".k4333333333",
+            ".k4333333333",
+            ".k4333333333",
+            ".k4333333333",
+            ".k4333333333",
+            ".k4333333333",
+            ".k4333333333",
+            ".k3333333333",
+            ".k3333333333",
+            ".k3333333333",
+            ".k3333333333",
+            ".k3333333333",
+            ".k3333333333",
+            ".k2333333333",
+            ".k2233333333",
+            "..k222222222",
+            "...k11111111",
+            "....kkkkkkkk",
+            "............",
+          },
+
+          patches = { { 11, 20, "yy" }, { 11, 21, "oo" } },
+        },
+        {
+          name = "hq_eagle",
+          at = { 2, 3 },
+          pad = 1,
+          outline = "ink",
+          legend = {
+            W = "white",
+            E = "steel5",
+            F = "steel4",
+            G = "steel3",
+            y = "gold4",
+            Y = "gold5",
+            o = "orange",
+            n = "void",
+            c = "crimson",
+            r = "red",
+          },
+          mirror = true,
+          mirror_map = { W = "E", E = "F", F = "G", r = "c" },
+          rows = {
+            ".........",
+            "W........",
+            "WW.W.....",
+            "EWWWW.W..",
+            "EEWWWWWW.",
+            ".EEWWWWWW",
+            "..FEEEWWW",
+            "...FFEEWW",
+            ".....FFEW",
+            "......FEc",
+            "......FEr",
+            ".......EW",
+            "......WEW",
+            ".....W.E.",
+          },
+
+          patches = {
+            { 8, 0, "WE" },
+            { 7, 1, "WWEF" },
+            { 5, 2, "YyWnEF" },
+            { 5, 3, "oy.WEF" },
+            { 6, 4, "o.WE" },
+          },
+        },
+      },
+    },
+    destroyed = {
+      -- R1 fix (R1-06): one hand-drawn, NON-mirrored layer, so the damage is
+      -- asymmetric: the top-right corner of the plinth is blown off, a
+      -- scorched crater sits off centre with cracks running out unevenly,
+      -- and recognisable, dulled emblem fragments remain (the raised left
+      -- wing still standing, the head with its amber beak lying to the
+      -- right, the cracked crimson breast shield, chips of the tail); the
+      -- beacon is dead. The outline is added automatically.
+      layers = {
+        {
+          name = "hq_ruin",
+          outline = "void",
+          legend = {
+            ["1"] = "ink",
+            ["2"] = "steel1",
+            ["3"] = "steel2",
+            ["4"] = "steel3",
+            ["5"] = "steel4",
+            x = "asph1",
+            W = "white",
+            E = "steel5",
+            F = "steel4",
+            y = "gold4",
+            o = "orange",
+            c = "crimson",
+            r = "red",
+            n = "void",
+          },
+          rows = {
+            "........................",
+            "........................",
+            "....55555555331.........",
+            "...544W444442224........",
+            "..5EWE3333333334........",
+            "..4EWW333333333314......",
+            "..41FEW333333333334.....",
+            "..431FEW3333333314314...",
+            "..43314FE333333143334...",
+            "..433143333F3331433331..",
+            "..43331x33x333143WE332..",
+            "..43333xxxxx3143ynEF32..",
+            "..3333xx11oxx333oFF333..",
+            "..3333xxoc1xx533333333..",
+            "..333x3x1o1c5333333E33..",
+            "..33E3xxxxxx533EF333F3..",
+            "..333F3x33x53143333333..",
+            "..3333331433W331143333..",
+            "..2333E314333cr3314142..",
+            "..22333143333c33333314..",
+            "...22221422c122222222...",
+            "....1111111111111111....",
+            "........................",
+            "........................",
+          },
+        },
+      },
+    },
+  },
+}

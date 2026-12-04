@@ -4,11 +4,13 @@
 # backbuffer, verifies pixel-perfect integer scaling in PHYSICAL pixels,
 # and checks the expected arena outcome (positions and sim hash).
 #
-# Both arenas run at every window size (G2 clarification C4), each with its
+# Every arena runs at every window size (G2 clarification C4), each with its
 # arena passed explicitly and its own script and expectation
 # (tools/lib/smoke_expect.sh):
 #   --arena=g1_arena    the G1 smoke, unchanged (hash 581f15d4)
 #   --arena=g2_terrain  the terrain smoke (ice slide, point-blank brick)
+#   --arena=g3_showcase the G3 showcase smoke (skinned dummies, HQ decor;
+#                       steel impact, point-blank brick, the turret's shot)
 #
 # Usage: tools/smoke.sh [TICKS] [OUT_PNG] [WINDOW_SIZES]
 #   WINDOW_SIZES: space-separated *logical* WxH list (window points).
@@ -16,10 +18,18 @@
 #               macOS  "800x600 1024x640 1280x720" (these must fit on the
 #                       display; HiDPI makes physical = logical x DPI scale)
 #     Can also be set via the SMOKE_SIZES environment variable.
-#   SMOKE_ARENAS (environment): default "g1_arena g2_terrain".
+#   SMOKE_ARENAS (environment): default "g1_arena g2_terrain g3_showcase".
 #   Outputs: OUT_PNG for the G1 arena at the first size, then
-#     <OUT>-<size>.png; the terrain arena uses <OUT>-g2_terrain.png and
-#     <OUT>-g2_terrain-<size>.png (each with -window.png and .log).
+#     <OUT>-<size>.png; every other arena uses <OUT>-<arena>.png and
+#     <OUT>-<arena>-<size>.png (each with -window.png and .log).
+#   One more run, <OUT>-injected-keys.png (first arena, first size), pushes
+#     presentation and debug shortcuts (F3 overlay, F4 scale mode, F11
+#     fullscreen, F6 arena, F2 restart, F5 tuning editor, 1 lights) through
+#     the real event queue at tick TICKS/2 (--inject-keys): the automated mode
+#     must ignore them all (keys_ignored=7, overlay=off) and the run must
+#     still meet every expectation (N1 regression).
+#   Every run must report overlay=off. The last line counts the runs
+#     (runs=N), so a caller can check it read exactly this execution's logs.
 #
 # Linux runs under Xvfb with software GL (sandbox evidence only).
 # macOS opens a real window and needs a logged-in GUI session. Its
@@ -43,8 +53,9 @@ else
   DEFAULT_SIZES="1280x720 1920x1080 1366x768 800x600"
 fi
 SIZES="${3:-${SMOKE_SIZES:-$DEFAULT_SIZES}}"
-ARENAS="${SMOKE_ARENAS:-g1_arena g2_terrain}"
+ARENAS="${SMOKE_ARENAS:-g1_arena g2_terrain g3_showcase}"
 TIMEOUT_SECS="${SMOKE_TIMEOUT:-60}"
+POST_OFF_SIZE="${SMOKE_POST_OFF_SIZE:-800x600}"
 
 LOVE="${LOVE:-love}"
 if ! command -v "$LOVE" >/dev/null 2>&1 && [[ "$OS" == "Darwin" ]] \
@@ -78,6 +89,7 @@ expect_for() {
   case "$1" in
     g1_arena) echo "$SMOKE_EXPECT_120" ;;
     g2_terrain) echo "$SMOKE_EXPECT_G2_120" ;;
+    g3_showcase) echo "$SMOKE_EXPECT_G3_120" ;;
     *) echo "smoke: unknown arena '$1'" >&2; return 1 ;;
   esac
 }
@@ -88,8 +100,14 @@ smoke_one() {
   local log="${out%.png}.log"
   local expect
   expect="$(expect_for "$arena")" || exit 1
+  local post="${4:-on}"
+  local inject="${5:-}"
   local run=("$LOVE" "$ROOT" "--smoke=$TICKS" "--arena=$arena" "--window=$size" "--smoke-out=$out"
-    "--smoke-window-out=$window_out")
+    "--smoke-window-out=$window_out" "--post=$post")
+  if [[ -n "$inject" ]]; then
+    run+=("--inject-keys=$inject@$INJECT_TICK")
+  fi
+  RUNS=$((RUNS + 1))
   local code
   rm -f "$out" "$window_out" "$log"
   set +e
@@ -110,6 +128,27 @@ smoke_one() {
   fi
   grep -q '^SMOKE OK' "$log" || { echo "smoke[$arena $size]: no SMOKE OK line" >&2; exit 1; }
   grep -q " arena=$arena " "$log" || { echo "smoke[$arena $size]: the app did not run arena $arena" >&2; exit 1; }
+  # N1: the debug overlay is never in an automated capture; injected keys
+  # were all received and ignored
+  grep -q " overlay=off " "$log" || { echo "smoke[$arena $size]: debug overlay not reported off" >&2; exit 1; }
+  if [[ -n "$inject" ]]; then
+    local nkeys
+    nkeys="$(printf '%s' "$inject" | awk -F, '{ print NF }')"
+    grep -q " keys_ignored=$nkeys " "$log" || {
+      echo "smoke[$arena $size]: injected keys ($inject) not all ignored (expected keys_ignored=$nkeys)" >&2
+      exit 1
+    }
+  fi
+  # Post stack (R3, C5): post on must have executed the composite and every
+  # bloom pass (no fallback); post off is the plain blit, the reference.
+  if [[ "$post" == "on" ]]; then
+    grep -q " passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add " "$log" || {
+      echo "smoke[$arena $size]: post on did not execute every pass" >&2
+      exit 1
+    }
+  else
+    grep -q " passes=blit " "$log" || { echo "smoke[$arena $size]: post off did not blit" >&2; exit 1; }
+  fi
   # The requested size is logical; the window must actually have it, so a
   # display that is too small fails loudly instead of testing another size.
   grep -q " logical=$size " "$log" || {
@@ -135,6 +174,9 @@ smoke_one() {
   [[ -s "$window_out" ]] || { echo "smoke[$arena $size]: missing window capture" >&2; exit 1; }
 }
 
+RUNS=0
+# keys are injected halfway through the run (tick 60 of the usual 120)
+INJECT_TICK=$((TICKS / 2 > 0 ? TICKS / 2 : 1))
 for arena in $ARENAS; do
   if [[ "$arena" == "g1_arena" ]]; then base="${OUT%.png}"; else base="${OUT%.png}-$arena"; fi
   first=1
@@ -146,5 +188,11 @@ for arena in $ARENAS; do
       smoke_one "$arena" "$size" "$base-$size.png"
     fi
   done
+  # post off (the shader-off reference) at one size per arena (C6)
+  smoke_one "$arena" "$POST_OFF_SIZE" "$base-postoff-$POST_OFF_SIZE.png" off
 done
-echo "smoke: OK (arenas: $ARENAS; sizes: $SIZES) on $OS -> $(dirname "$OUT")"
+# N1 regression: shortcuts injected through the real event queue
+read -r first_arena _ <<<"$ARENAS"
+read -r first_size _ <<<"$SIZES"
+smoke_one "$first_arena" "$first_size" "${OUT%.png}-injected-keys.png" on "f3,f4,f11,f6,f2,f5,1"
+echo "smoke: OK runs=$RUNS (arenas: $ARENAS; sizes: $SIZES post on, $POST_OFF_SIZE post off; injected keys) on $OS -> $(dirname "$OUT")"

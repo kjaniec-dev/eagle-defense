@@ -1,0 +1,14 @@
+# G3 R2 fix pass before/after (SANDBOX evidence: Linux, Xvfb, llvmpipe)
+before: a217676341c507d050a3defbdb5504320ea9dcb1 (R2 as reviewed)
+after: 83d14d4b35892cee1ba1bdd77dd0f136beb5e471
+g1_arena_t120: love . --smoke=120 --window=1920x1080 --debug-hud=off --arena=g1_arena; both hash=581f15d4
+g2_terrain_t120: love . --smoke=120 --window=1920x1080 --debug-hud=off --arena=g2_terrain; both hash=ac2a42a0
+g2_terrain_steel_t627: love . --smoke=627 --window=1920x1080 --debug-hud=off --render-check=tests/fixtures/replays/steel_and_power.lua; both hash=9a480d60
+g2_terrain_forest_t774: love . --smoke=774 --window=1920x1080 --debug-hud=off --render-check=tests/fixtures/replays/terrain_tour.lua; both hash=5073d401
+g1_arena_cancel_t490: love . --smoke=490 --window=1920x1080 --debug-hud=off --render-check=tests/fixtures/replays/cancellation_duel.lua; both hash=4fcd5ade
+g1_arena_explosion_t495: love . --smoke=495 --window=1920x1080 --debug-hud=off --script=explosion; both hash=674358e5
+g1_arena_explosion_t500: love . --smoke=500 --window=1920x1080 --debug-hud=off --script=explosion; both hash=d7d99e04
+g1_arena_explosion_t503: love . --smoke=503 --window=1920x1080 --debug-hud=off --script=explosion; both hash=d42fd3c4
+g1_arena_explosion_t508: love . --smoke=508 --window=1920x1080 --debug-hud=off --script=explosion; both hash=54fd3c98
+g1_arena_explosion_t515: love . --smoke=515 --window=1920x1080 --debug-hud=off --script=explosion; both hash=c8138e56
+g1_arena_explosion_t500_reduced_flash: love . --smoke=500 --window=1920x1080 --debug-hud=off --script=explosion --flash=reduced; both hash=d7d99e04

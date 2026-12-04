@@ -4,20 +4,94 @@
 --   --smoke-window-out=PATH  also write the full window (upscaled) PNG
 --   --window=WxH       initial window size in pixels
 --   --scale-mode=MODE  initial presentation mode: integer (default) or fit
---   --arena=NAME       initial arena: g2_terrain (default) or g1_arena
+--   --arena=NAME       initial arena: g2_terrain (default), g1_arena or
+--                      g3_showcase
+--   --flash=MODE       full (default), reduced or off (accessibility, C5, T1)
+--   --debug-hud=on|off show the debug strip (default on)
+--   --hud-preview      labelled HUD preview mode with fixture widgets (G3-D4)
+--   --script=NAME      review-capture input script instead of the smoke
+--                      script (evidence only, never gameplay): explosion
+--   --render-check=PATH  replay a golden in the real app and check the
+--                      terrain cells, palette and placement (G3 C4)
+--   --shader-check=SUITE  real-app shader checks (R3): all | quick |
+--                      readability | fallback
+--   --fault=NAME[,NAME]  debug-only faults for mutation proofs (G3 C4):
+--                      drop-terrain-event, no-terrain-recovery,
+--                      bad-shader:<pass> (an invalid GLSL source for one
+--                      pass: induced fallback tests only, C5)
+--   --post=on|off      all post effects (lights and bloom; R3, default on)
+--   --lights=on|off    palette-ramp lighting (default on)
+--   --bloom=on|off     capped emissive bloom (default on)
+--   --crt=on|off       CRT pass at window resolution (default off)
+--   --preset=NAME      lighting preset: subtle, balanced (default), cinematic
+--   --perf=N           performance capture over N frames after warm-up
+--                      (src/app/perf.lua; stress script; default arena
+--                      g3_showcase); --soak=SECONDS for the soak test
+--   --vsync=on|off     vsync for perf runs (default: conf.lua, on)
+--   --perf-out=PATH    write the perf report there (default: save dir)
+--   --capture=A-B      evidence: also write the canvas of every tick A..B
+--   --capture-dir=DIR  where (default: save dir); --capture-rect=X,Y,W,H
+--                      crops, --capture-zoom=N enlarges (nearest)
+--   --review-crt       evidence only: run the CRT pass in a smoke capture
+--                      (the window pixel check is then not applicable)
+--   --inject-keys=K[,K...]@TICK  test only (automated modes): push these
+--                      keypressed events through the real event queue at
+--                      TICK, to prove the automated mode ignores them
+--
+-- Automated modes (smoke, render check, shader check, perf, soak) take no
+-- keyboard shortcuts: their input is scripted, and a key pressed during an
+-- acceptance run (F3 overlay, F4 scale mode, F11/Alt+Enter fullscreen, the
+-- arena's F-keys and 1-5 post toggles) must not change what is measured or
+-- captured (N1). The app counts and ignores such keys (M.automated).
 
 local viewport = require("src.render.viewport")
 
 local M = {}
 
 -- Arenas the app can open (F6 cycles them in this order). The first is the
--- default (G2 plan §12).
-M.ARENAS = { "g2_terrain", "g1_arena" }
+-- default (G2 plan §12); the G3 showcase comes after the existing two, so
+-- the default is unchanged (G3-D3).
+M.ARENAS = { "g2_terrain", "g1_arena", "g3_showcase" }
 M.DEFAULT_ARENA = M.ARENAS[1]
+
+-- Debug-only fault injections (never on in play): each makes one
+-- render-check mutation observable (tools/render_check.sh).
+M.FAULTS = { ["drop-terrain-event"] = true, ["no-terrain-recovery"] = true }
+-- Shader passes --fault=bad-shader:<pass> may break (src/render/post.lua).
+M.SHADER_FAULTS = { composite = true, bloom_blur = true, bloom_down = true, bloom_add = true }
+M.PRESETS = { subtle = true, balanced = true, cinematic = true }
+
+local function on_off(key, value)
+  if value ~= "on" and value ~= "off" then
+    error("--" .. key .. " expects on or off, got " .. value, 0)
+  end
+  return value == "on"
+end
+
+-- The automated mode of parsed options, or nil for interactive play.
+function M.automated(opts)
+  if opts.render_check then
+    return "render-check"
+  elseif opts.shader_check then
+    return "shader-check"
+  elseif opts.soak then
+    return "soak"
+  elseif opts.perf then
+    return "perf"
+  elseif opts.smoke then
+    return "smoke"
+  end
+  return nil
+end
 
 function M.parse(argv)
   local opts = { smoke = nil, smoke_out = nil }
   for _, a in ipairs(argv or {}) do
+    if a == "--hud-preview" then
+      opts.hud_preview = true
+    elseif a == "--review-crt" then
+      opts.review_crt = true
+    end
     local key, value = a:match("^%-%-([%w%-]+)=(.*)$")
     if key == "smoke" then
       local n = tonumber(value)
@@ -47,6 +121,86 @@ function M.parse(argv)
         )
       end
       opts.scale_mode = value
+    elseif key == "script" then
+      if not M.SCRIPTS[value] then
+        error("--script: unknown script " .. value, 0)
+      end
+      opts.script = value
+      opts.arena = M.SCRIPTS[value].arena
+    elseif key == "render-check" then
+      opts.render_check = value
+    elseif key == "shader-check" then
+      local suites = { all = true, fallback = true, readability = true, quick = true }
+      if not suites[value] then
+        error("--shader-check expects all, quick, readability or fallback, got " .. value, 0)
+      end
+      opts.shader_check = value
+    elseif key == "flash" then
+      if value ~= "full" and value ~= "reduced" and value ~= "off" then
+        error("--flash expects full, reduced or off, got " .. value, 0)
+      end
+      opts.flash = value
+    elseif key == "debug-hud" then
+      if value ~= "on" and value ~= "off" then
+        error("--debug-hud expects on or off, got " .. value, 0)
+      end
+      opts.debug_hud = value == "on"
+    elseif key == "fault" then
+      opts.faults = opts.faults or {}
+      for name in value:gmatch("[^,]+") do
+        local pass = name:match("^bad%-shader:(.+)$")
+        if pass then
+          if not M.SHADER_FAULTS[pass] then
+            error("--fault: unknown shader pass " .. pass, 0)
+          end
+          opts.shader_faults = opts.shader_faults or {}
+          opts.shader_faults[pass] = true
+        elseif not M.FAULTS[name] then
+          error("--fault: unknown fault " .. name, 0)
+        else
+          opts.faults[name] = true
+        end
+      end
+    elseif key == "post" then
+      local on = on_off(key, value)
+      opts.lights, opts.bloom = on, on
+    elseif key == "lights" then
+      opts.lights = on_off(key, value)
+    elseif key == "bloom" then
+      opts.bloom = on_off(key, value)
+    elseif key == "crt" then
+      opts.crt = on_off(key, value)
+    elseif key == "perf" or key == "soak" then
+      local n = tonumber(value)
+      if not n or n < 1 or n ~= math.floor(n) then
+        error("--" .. key .. " expects a positive integer, got " .. tostring(value), 0)
+      end
+      opts[key] = n
+    elseif key == "vsync" then
+      opts.vsync = on_off(key, value)
+    elseif key == "perf-out" then
+      opts.perf_out = value
+    elseif key == "capture" then
+      local from, to = value:match("^(%d+)%-(%d+)$")
+      if not from then
+        error("--capture expects A-B (ticks), got " .. value, 0)
+      end
+      opts.capture = { tonumber(from), tonumber(to) }
+    elseif key == "capture-dir" then
+      opts.capture_dir = value
+    elseif key == "capture-rect" then
+      local x, y, w, h = value:match("^(%d+),(%d+),(%d+),(%d+)$")
+      if not x then
+        error("--capture-rect expects X,Y,W,H, got " .. value, 0)
+      end
+      opts.capture_rect = { tonumber(x), tonumber(y), tonumber(w), tonumber(h) }
+    elseif key == "capture-zoom" then
+      opts.capture_zoom = tonumber(value)
+    elseif key == "preset" then
+      if not M.PRESETS[value] then
+        error("--preset expects subtle, balanced or cinematic, got " .. value, 0)
+      end
+      opts.preset = value
     elseif key == "arena" then
       local known = false
       for _, name in ipairs(M.ARENAS) do
@@ -56,7 +210,20 @@ function M.parse(argv)
         error("--arena expects one of " .. table.concat(M.ARENAS, ", ") .. ", got " .. value, 0)
       end
       opts.arena = value
+    elseif key == "inject-keys" then
+      local list, at = value:match("^([%w,]+)@(%d+)$")
+      if not list then
+        error("--inject-keys expects KEY[,KEY...]@TICK, got " .. value, 0)
+      end
+      local keys = {}
+      for k in list:gmatch("[^,]+") do
+        keys[#keys + 1] = k
+      end
+      opts.inject_keys = { tick = tonumber(at), keys = keys }
     end
+  end
+  if opts.inject_keys and not M.automated(opts) then
+    error("--inject-keys is a test option of the automated modes only", 0)
   end
   return opts
 end
@@ -98,11 +265,47 @@ local function g2_frame(tick)
   }
 end
 
+-- G3 showcase arena: P1 fires up its lane at the steel wall (tick 1) and
+-- drives up after the shot (ticks 1-60); P2 drives up (ticks 1-30), then
+-- right into the brick wall (ticks 31-60, contact) and shoots it
+-- point-blank (ticks 65 and 95). The turret fires its first shot into the
+-- forest at tick 60.
+local G3_P1_PRESSES = { [1] = true }
+local G3_P2_PRESSES = { [65] = true, [95] = true }
+
+local function g3_frame(tick)
+  local d2
+  if tick <= 30 then
+    d2 = "up"
+  elseif tick <= 60 then
+    d2 = "right"
+  end
+  return {
+    {
+      dir = tick <= 60 and "up" or nil,
+      fire = held(G3_P1_PRESSES, tick),
+      fire_pressed = G3_P1_PRESSES[tick] == true,
+      pause_pressed = false,
+    },
+    {
+      dir = d2,
+      fire = held(G3_P2_PRESSES, tick),
+      fire_pressed = G3_P2_PRESSES[tick] == true,
+      pause_pressed = false,
+    },
+  }
+end
+
 -- The arena is required: each arena has its own script and expectation.
 function M.smoke_frame(tick, arena)
-  assert(arena == "g1_arena" or arena == "g2_terrain", "smoke_frame: arena required")
+  assert(
+    arena == "g1_arena" or arena == "g2_terrain" or arena == "g3_showcase",
+    "smoke_frame: arena required"
+  )
   if arena == "g2_terrain" then
     return g2_frame(tick)
+  elseif arena == "g3_showcase" then
+    return g3_frame(tick)
   end
   local first = tick <= 60
   return {
@@ -120,5 +323,73 @@ function M.smoke_frame(tick, arena)
     },
   }
 end
+
+-- Review-capture scripts (G3 R2 evidence only; no golden, no gameplay
+-- change). "explosion" (G1 arena): P1 drives right, up the free column and
+-- right into the turret's lane, where the turret's shot hits it (tick 493
+-- in the pure simulation) and it respawns at its spawn; P1 fires on the
+-- way and P2 fires up into the blocks (muzzle flashes, impacts).
+local EXPLOSION_P1_FIRE = { [20] = true, [160] = true }
+local EXPLOSION_P2_FIRE = { [440] = true, [470] = true }
+
+-- "showcase" (g3_showcase arena, evidence only): P1 drives up its column
+-- into the turret's lane (rows 10-11), fires twice on the way (steel
+-- impacts) and is hit by the turret's shot (tick 403 in the pure
+-- simulation), then respawns; P2 fires up through the forest and the water
+-- at the Hammer dummy every 34 ticks (hit flashes, muzzle flashes).
+local SHOWCASE_P1_FIRE = { [300] = true, [330] = true }
+local SHOWCASE_P2_FIRE = {}
+for t = 30, 900, 34 do
+  SHOWCASE_P2_FIRE[t] = true
+end
+
+M.SCRIPTS = {
+  showcase = {
+    arena = "g3_showcase",
+    frame = function(tick)
+      return {
+        {
+          dir = tick <= 262 and "up" or nil,
+          fire = held(SHOWCASE_P1_FIRE, tick),
+          fire_pressed = SHOWCASE_P1_FIRE[tick] == true,
+          pause_pressed = false,
+        },
+        {
+          dir = nil,
+          fire = held(SHOWCASE_P2_FIRE, tick),
+          fire_pressed = SHOWCASE_P2_FIRE[tick] == true,
+          pause_pressed = false,
+        },
+      }
+    end,
+  },
+  explosion = {
+    arena = "g1_arena",
+    frame = function(tick)
+      local d
+      if tick <= 75 then
+        d = "right"
+      elseif tick <= 300 then
+        d = "up"
+      elseif tick <= 460 then
+        d = "right"
+      end
+      return {
+        {
+          dir = d,
+          fire = held(EXPLOSION_P1_FIRE, tick),
+          fire_pressed = EXPLOSION_P1_FIRE[tick] == true,
+          pause_pressed = false,
+        },
+        {
+          dir = nil,
+          fire = held(EXPLOSION_P2_FIRE, tick),
+          fire_pressed = EXPLOSION_P2_FIRE[tick] == true,
+          pause_pressed = false,
+        },
+      }
+    end,
+  },
+}
 
 return M

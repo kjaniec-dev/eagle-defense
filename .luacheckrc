@@ -9,6 +9,8 @@ exclude_files = { ".rocks/", ".tools/", ".worktrees/", "build/", "dist/" }
 
 files["src/core/"] = { std = "luajit" }
 files["src/sim/"] = { std = "luajit" }
+-- Presentation animation state: pure Lua, ticked from the sim (G3 plan §7.3).
+files["src/render/anim.lua"] = { std = "luajit" }
 files["tools/"] = { std = "luajit" }
 files["tests/"] = { std = "luajit+busted" }
 -- Golden replays: canonical data written by tools/update_goldens.lua.
@@ -22,3 +24,15 @@ files["main.lua"] = { globals = { "love" } }
 files["tools/hidpi_sim/"] = { std = "luajit+love", globals = { "love" } }
 -- G1 mockup renderer: a headless LÖVE app directory (CPU-only, no window).
 files["tools/mockup/"] = { std = "luajit+love", globals = { "love" } }
+-- G3 asset builder: a headless LÖVE app directory (CPU-only, no window).
+files["tools/build_sprites/"] = { std = "luajit+love", globals = { "love" } }
+-- Review-capture verifier: a headless LÖVE app directory (PNG decode only).
+files["tools/review_verify/"] = { std = "luajit+love", globals = { "love" } }
+-- G3 R3 APNG assembler for the animation previews (LÖVE, CPU only).
+files["tools/r3_anim/"] = { std = "luajit+love", globals = { "love" } }
+-- G3 art sources: data-only tables (long pixel rows).
+files["art/"] = { max_line_length = false }
+
+-- G3 R2 art generators share one signature gen(spec, ctx); not every
+-- generator needs its spec.
+files["tools/lib/artgen/*.lua"] = { unused_args = false }

@@ -19,7 +19,7 @@ end
 
 describe("render.layout layers", function()
   it("draws ground, tanks, bullets, forest, effects, HUD in that order", function()
-    assert.are.same({ "ground", "tanks", "bullets", "forest", "effects", "hud" }, layout.LAYERS)
+    assert.are.same({ "ground", "tanks", "bullets", "forest", "effects", "hud" }, layout.G2_LAYERS)
     local pos = {}
     for i, name in ipairs(layout.LAYERS) do
       pos[name] = i
@@ -71,36 +71,24 @@ describe("render.layout layers", function()
 end)
 
 describe("render.arena_view painters", function()
-  -- A minimal love.graphics stub that records rectangles and their colors.
-  local function stub_love()
-    local log = { rects = {} }
-    local current = { 1, 1, 1, 1 }
-    local font = {
-      setFilter = function() end,
+  local gfx_stub = require("tests.render.gfx_stub")
+  local presentation = require("src.render.presentation")
+  local plan = require("src.render.terrain_plan")
+
+  local function draw_ctx(w)
+    local edit = require("src.app.tuning_edit").new(require("src.sim.tuning").load())
+    return {
+      world = w,
+      pres = presentation.new(w),
+      counts = { shots = 0, cancels = 0, destroyed = 0 },
+      edit = edit,
+      modified = false,
+      title = "TEST",
     }
-    _G.love = {
-      graphics = {
-        newFont = function()
-          return font
-        end,
-        setFont = function() end,
-        print = function() end,
-        clear = function() end,
-        setColor = function(r, g, b, a)
-          current = { r, g, b, a or 1 }
-        end,
-        rectangle = function(_, x, y, w, h)
-          log.rects[#log.rects + 1] = { x = x, y = y, w = w, h = h, color = current }
-        end,
-      },
-    }
-    return log
   end
 
   it("paints the layers in layout.LAYERS order, forest after tanks and bullets", function()
-    local saved_love = _G.love
-    stub_love()
-    package.loaded["src.render.arena_view"] = nil
+    local stub, restore = gfx_stub.install()
     local view = require("src.render.arena_view")
     local order = {}
     local real = {}
@@ -113,60 +101,74 @@ describe("render.arena_view painters", function()
     end
     local w = terrain_world()
     local before = sim.hash(w)
-    local edit = require("src.app.tuning_edit").new(require("src.sim.tuning").load())
-    local ok, err = pcall(view.draw, {
-      world = w,
-      fx = {},
-      counts = { shots = 0, cancels = 0, destroyed = 0 },
-      edit = edit,
-      modified = false,
-      title = "TEST",
-    })
+    local ok, err = pcall(view.draw, draw_ctx(w))
     for name, fn in pairs(real) do
       view.PAINTERS[name] = fn
     end
-    _G.love = saved_love
-    package.loaded["src.render.arena_view"] = nil
+    restore()
     assert(ok, err)
     assert.are.same(layout.LAYERS, order)
+    assert.is_true(#stub.calls > 0)
     assert.are.equal(before, sim.hash(w)) -- drawing never mutates the sim
   end)
 
-  it("draws the forest cell over a tank in that cell", function()
-    local saved_love = _G.love
-    local log = stub_love()
-    package.loaded["src.render.arena_view"] = nil
+  it("draws the forest canopy over a tank in that cell", function()
+    local stub, restore = gfx_stub.install()
     local view = require("src.render.arena_view")
     local w = terrain_world()
-    local edit = require("src.app.tuning_edit").new(require("src.sim.tuning").load())
-    view.draw({
-      world = w,
-      fx = {},
-      counts = { shots = 0, cancels = 0, destroyed = 0 },
-      edit = edit,
-      modified = false,
-    })
-    _G.love = saved_love
-    package.loaded["src.render.arena_view"] = nil
-    -- P1's tank body (24 px at 164 + 144, 24 + 240) and the forest cell at
-    -- column 24, row 40 (164 + 144, 24 + 240, 6 px): the last rectangle
-    -- covering that pixel must be a forest one
-    local px, py = 164 + 144 + 2, 24 + 240 + 2
-    local last
-    for i, r in ipairs(log.rects) do
-      if px >= r.x and px < r.x + r.w and py >= r.y and py < r.y + r.h then
-        last = i
+    view.draw(draw_ctx(w))
+    local world_canvas = view.world_canvas()
+    restore()
+    -- P1's tank sprite (24 px at 164 + 144, 24 + 240) is drawn into the
+    -- world canvas, and the canopy canvas is drawn into it afterwards
+    local tank_i, canopy_i
+    for i, c in ipairs(stub.calls) do
+      if c.canvas == world_canvas then
+        local a1 = c.args[1]
+        if a1.type == "Image" and a1.path == "assets/sprites/units.png" then
+          if c.args[3] == 164 + 144 and c.args[4] == 24 + 240 then
+            tank_i = i
+          end
+        elseif a1.type == "Canvas" and c.args[2] == 164 and c.args[3] == 24 then
+          canopy_i = i -- the last field-sized canvas drawn is the canopy
+        end
       end
     end
-    local tank_seen = false
-    for i = 1, last do
-      local r = log.rects[i]
-      if r.w == 24 and r.h == 24 then
-        tank_seen = true
+    assert.is_truthy(tank_i)
+    assert.is_truthy(canopy_i)
+    assert.is_true(canopy_i > tank_i)
+    -- and the canopy covers the forest cell at column 24, row 40
+    local covered = false
+    for _, o in ipairs(plan.canopy_ops(w.cells)) do
+      local px, py = 144 + 2, 240 + 2
+      if o.s == "forest" and px >= o.x and px < o.x + o.w and py >= o.y and py < o.y + o.h then
+        covered = true
       end
     end
-    assert.is_true(tank_seen)
-    -- the covering rectangle is a forest-layer one (6 px or smaller)
-    assert.is_true(log.rects[last].w <= 6 and log.rects[last].h <= 6)
+    assert.is_true(covered)
+  end)
+
+  it("keeps the G2 layer order as a subsequence (G3 adds passes, never reorders)", function()
+    local pos = {}
+    for i, name in ipairs(layout.LAYERS) do
+      pos[name] = i
+    end
+    local last = 0
+    for _, name in ipairs(layout.G2_LAYERS) do
+      assert.is_truthy(pos[name], name)
+      assert.is_true(pos[name] > last)
+      last = pos[name]
+    end
+    assert.is_true(pos.post < pos.hud) -- the HUD is drawn after post-FX
+    assert.is_true(pos.fx_below < pos.forest and pos.forest < pos.effects)
+  end)
+
+  it("lists every layer exactly once (a layer painted twice could cover tanks)", function()
+    local seen = {}
+    for i, name in ipairs(layout.LAYERS) do
+      assert.is_nil(seen[name], name .. " appears twice")
+      seen[name] = i
+    end
+    assert.is_true(seen.forest > seen.tanks and seen.forest > seen.bullets)
   end)
 end)
