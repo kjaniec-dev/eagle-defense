@@ -113,9 +113,21 @@ The native `lua_heap_growth_kib` (C7, ≤ 256 KiB) is unchanged: it still includ
 
 A committed copy of a sealed set's own `SHA256SUMS` in `native-sums/` counts as recording its hashes: the runner wrote that manifest, and Git pins the copy. An unsealed set's manifest is ours, so its hashes must also appear in this report (appendix).
 
-**Results at the new HEAD:** §6.
+**Results at the new HEAD:** §5.
 
-## 5. What is not claimed
+## 5. Results at `acdf609` (sandbox: Linux arm64, Xvfb, Mesa llvmpipe)
+
+| Check | Result |
+|---|---|
+| `make check` | exit 0. 717 tests / 0 failures. Smoke `runs=16`, including the injected-key run: `keys_ignored=7 overlay=off`, G1 expectation `hash=581f15d4` unchanged. render-check OK, shader-check GL + GLES 28/28 with 4 fallbacks OK, hidpi-sim OK (SIMULATED). Run at `7d686ea`; `acdf609` re-verified by `make evidence`, below. |
+| Mutations (`tools/g3_mutations.sh`) | **74/74 detected** at `acdf609`: 64 earlier, plus 10 N1/N2 (`automated-mode-takes-shortcuts`, `smoke-overlay-not-reported`, `perf-gc-frame-sampled`, `perf-warmup-not-discarded`, `perf-overlay-not-a-problem`, `perf-long-ties-keep-later`, `perf-long-evicts-earlier-tie`, `perf-present-not-in-breakdown`, `perf-recording-not-charged`, `perf-missed-proxy-unlabelled`) |
+| Runner self-test, `gate soak`, under **bash 3.2.57** built from `apple-oss-distributions/bash` | every step exit 0. A stale `build/smoke-PLANTED-STALE.log` containing `SMOKE OK` was planted in the shared `build/` beforehand. Gate counted 16 logs of this execution = `runs=16`, 16 SMOKE OK, 0 FAIL, and the planted file was not counted. `injected keys: overlay=off keys_ignored=7`. `isolation: OK`. The soak report has 32 `long_interval_NN` lines, `display: 1 of 1`, `overlay: off`, and `controlled_gc_ms: start=2.3 end=2.0`. (`build/native-acceptance-selftest/g3-r3-SANDBOX-acdf609c00a4-20261204-214444`) |
+| Runner self-test, `G3_ACCEPT_EXPECT_HZ=60 … soak` (Xvfb reports no refresh) | `SETUP INVALID: reported none Hz (expected 60)`, step exit 3, runner exit 1 (fail-closed) |
+| Bash 3.2 emulation caveat | The first emulated build segfaulted in the `printf` builtin: Apple's `fmtcheck` was implicitly declared, so its pointer was truncated. Those two self-test folders were discarded, and the build was fixed with a prototype and verified (`printf "%s|%5.2f|%d"`, `$( … )`, `tools/platform.sh`). It is still emulation on Linux, not macOS userland. |
+| Invariants | `git diff b571bf0..HEAD` touches no file under `src/sim`, `src/core`, `src/render` (shaders included), `config`, `levels`, `assets`, `art`, `tests/fixtures` or `tools/lib/smoke_expect.sh`. The nine golden fixtures and the three smoke hashes are unchanged. No acceptance threshold changed. |
+| Independent review (Opus, read-only) | First pass on `69ec054`: 2 blockers, both fixed: the JIT warm-up soak in the test (B1), and the tie mutation, which was not detected (B2). 3 should-fix (S3–S5) and 5 nits, all fixed. Re-review: no blockers; its 2 should-fix items fixed in `acdf609`. |
+
+## 6. What is not claimed
 
 - The tooling corrections are not natively validated until `docs/acceptance/G3-macos.md` §A has run.
 - No native claim is made for the injected-key run, the isolation seal or the long-interval diagnostics.
