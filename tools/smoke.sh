@@ -25,7 +25,7 @@
 #   One more run, <OUT>-injected-keys.png (first arena, first size), pushes
 #     presentation and debug shortcuts (F3 overlay, F4 scale mode, F11
 #     fullscreen, F6 arena, F2 restart, F5 tuning editor, 1 lights) through
-#     the real event queue at tick 60 (--inject-keys): the automated mode
+#     the real event queue at tick TICKS/2 (--inject-keys): the automated mode
 #     must ignore them all (keys_ignored=7, overlay=off) and the run must
 #     still meet every expectation (N1 regression).
 #   Every run must report overlay=off. The last line counts the runs
@@ -105,7 +105,7 @@ smoke_one() {
   local run=("$LOVE" "$ROOT" "--smoke=$TICKS" "--arena=$arena" "--window=$size" "--smoke-out=$out"
     "--smoke-window-out=$window_out" "--post=$post")
   if [[ -n "$inject" ]]; then
-    run+=("--inject-keys=$inject@60")
+    run+=("--inject-keys=$inject@$INJECT_TICK")
   fi
   RUNS=$((RUNS + 1))
   local code
@@ -175,6 +175,8 @@ smoke_one() {
 }
 
 RUNS=0
+# keys are injected halfway through the run (tick 60 of the usual 120)
+INJECT_TICK=$((TICKS / 2 > 0 ? TICKS / 2 : 1))
 for arena in $ARENAS; do
   if [[ "$arena" == "g1_arena" ]]; then base="${OUT%.png}"; else base="${OUT%.png}-$arena"; fi
   first=1

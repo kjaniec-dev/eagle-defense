@@ -160,10 +160,15 @@ end|busted tests/render/fx_spec.lua'
   # overlay diagnostics, controlled GC, long-interval breakdown and top-N
   'automated-mode-takes-shortcuts|src/app/app.lua|  if App.automated then|  if false then|tools/smoke.sh 120 build/g3-mutations/inj/smoke.png 1280x720'
   'smoke-overlay-not-reported|src/app/app.lua|{ "overlay", App.overlay_on and "on" or "off" }|{ "overlay_state", App.overlay_on and "on" or "off" }|tools/smoke.sh 120 build/g3-mutations/inj/smoke.png 1280x720'
-  'perf-controlled-gc-in-interval|src/app/perf.lua|    cap.last_present = f.presented + (g1 - g0)|    cap.last_present = f.presented|busted tests/app/perf_diagnostics_spec.lua'
+  'perf-gc-frame-sampled|src/app/perf.lua|    cap.target_seconds = cap.seconds
+    return false
+  end|    cap.target_seconds = cap.seconds
+  end|busted tests/app/perf_diagnostics_spec.lua'
+  'perf-warmup-not-discarded|src/app/perf.lua|    reset(cap)
+    if seen == M.WARMUP_HALF then|    if seen == M.WARMUP_HALF then|busted tests/app/perf_diagnostics_spec.lua'
   'perf-overlay-not-a-problem|src/app/perf.lua|    cap.overlay_frames == 0,|    true,|busted tests/app/perf_diagnostics_spec.lua'
-  'perf-long-ties-keep-later|src/app/perf.lua|  if interval > m.interval then|  if interval >= m.interval then|busted tests/app/perf_diagnostics_spec.lua'
-  'perf-long-evicts-earlier-tie|src/app/perf.lua|if a.interval < b.interval or (a.interval == b.interval and a.frame > b.frame) then|if a.interval < b.interval then|busted tests/app/perf_diagnostics_spec.lua'
+  'perf-long-ties-keep-later|src/app/perf.lua|  if rank > m.rank then|  if rank >= m.rank then|busted tests/app/perf_diagnostics_spec.lua'
+  'perf-long-evicts-earlier-tie|src/app/perf.lua|if a.rank < b.rank or (a.rank == b.rank and a.frame > b.frame) then|if a.rank < b.rank then|busted tests/app/perf_diagnostics_spec.lua'
   'perf-present-not-in-breakdown|src/app/perf.lua|  local unaccounted = interval - instr - events - update - draw - present|  local unaccounted = interval - instr - events - update - draw|busted tests/app/perf_diagnostics_spec.lua'
   'perf-recording-not-charged|src/app/perf.lua|    instr = instr + (cap.prev_end - prev) * 1000|    instr = instr|busted tests/app/perf_diagnostics_spec.lua'
   'perf-missed-proxy-unlabelled|src/app/perf.lua|"missed_vsync_proxy",|"missed_vsync",|busted tests/app/perf_diagnostics_spec.lua'

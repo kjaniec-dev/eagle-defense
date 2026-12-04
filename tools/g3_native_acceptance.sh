@@ -193,7 +193,11 @@ if [[ "$OS" == "Darwin" ]]; then
   if pmset -g batt 2>/dev/null | grep -q "AC Power"; then AC=yes; else AC=no; fi
   note "displays online: $ONLINE; lowpowermode: ${LOWPOWER:-unknown}; AC power: $AC; expected refresh: ${EXPECT_HZ:-not set}"
   [[ "$AC" == yes ]] || SETUP_PROBLEM="not on AC power"
-  [[ "$LOWPOWER" == 0 ]] || SETUP_PROBLEM="${SETUP_PROBLEM:+$SETUP_PROBLEM; }Low Power Mode is not off"
+  case "${LOWPOWER:-}" in
+    0) ;;
+    "") SETUP_PROBLEM="${SETUP_PROBLEM:+$SETUP_PROBLEM; }Low Power Mode state unknown (pmset -g has no lowpowermode)" ;;
+    *) SETUP_PROBLEM="${SETUP_PROBLEM:+$SETUP_PROBLEM; }Low Power Mode is on ($LOWPOWER)" ;;
+  esac
 else
   note "displays: (self-test) Xvfb; expected refresh: ${EXPECT_HZ:-not set}"
 fi
@@ -219,7 +223,10 @@ step_gate() {
     [[ -e "$f" ]] || continue
     logs=$((logs + 1))
     if [[ "$(grep -c '^SMOKE OK' "$f")" == 1 ]]; then ok=$((ok + 1)); fi
-    { printf '%s: ' "$(basename "$f")"; grep -E '^SMOKE (OK|FAIL)' "$f" | sed 's/ out=.*//'; } >>"$OUT/gate/smoke-lines.txt"
+    {
+      printf '%s: ' "$(basename "$f")"
+      grep -E '^SMOKE (OK|FAIL)' "$f" | sed 's/ out=.*//' | grep . || echo "NO SMOKE LINE"
+    } >>"$OUT/gate/smoke-lines.txt"
   done
   bad="$(grep -c 'SMOKE FAIL' "$OUT/gate/smoke-lines.txt")"
   runs="$(sed -n 's/^smoke: OK runs=\([0-9][0-9]*\) .*/\1/p' "$OUT/gate/make-check.log" | tail -1)"
@@ -281,12 +288,18 @@ perf_run() {
     note "  $name: no PERF line or no report from this run (exit $code): FAILED"
     [[ $code == 0 ]] && code=4
   elif [[ -n "$EXPECT_HZ" ]]; then
+    # the reported rate always; the measured rate only with vsync on (an
+    # uncapped run measures no refresh rate)
     rep="$(sed -n 's/^refresh_hz: \([0-9][0-9]*\) (reported.*/\1/p' "$d/$name.txt")"
     meas="$(sed -n 's/^refresh_measured_hz: \([0-9][0-9]*\)\..*/\1/p' "$d/$name.txt")"
-    if [[ "$rep" != "$EXPECT_HZ" || -z "$meas" ]] \
-      || [[ $((meas * 100)) -lt $((EXPECT_HZ * 95)) || $((meas * 100)) -gt $((EXPECT_HZ * 105)) ]]; then
-      note "  $name: SETUP INVALID: reported ${rep:-none} Hz, measured ${meas:-none} Hz (expected $EXPECT_HZ)"
+    if [[ "$rep" != "$EXPECT_HZ" ]]; then
+      note "  $name: SETUP INVALID: reported ${rep:-none} Hz (expected $EXPECT_HZ)"
       code=3
+    elif grep -q '^vsync: on' "$d/$name.txt"; then
+      if [[ -z "$meas" ]] || [[ $((meas * 100)) -lt $((EXPECT_HZ * 95)) || $((meas * 100)) -gt $((EXPECT_HZ * 105)) ]]; then
+        note "  $name: SETUP INVALID: measured ${meas:-none} Hz (expected $EXPECT_HZ within 5 %)"
+        code=3
+      fi
     fi
   fi
   record "perf $name" "$code"
