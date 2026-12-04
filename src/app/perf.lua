@@ -53,9 +53,10 @@
 -- end GC runs after the last sampled frame.
 --
 -- The warm-up frames run the same accumulation code as the sampled frames
--- and are then discarded, so the recording is compiled (LuaJIT traces,
--- which collectgarbage("count") includes) before the heap baseline, like
--- the game's own warm code.
+-- and are then discarded, so most of the recording is compiled (LuaJIT
+-- traces, which collectgarbage("count") includes) before the heap
+-- baseline, like the game's own warm code; side traces from data-driven
+-- exits may still compile later (a few KiB, counted in the growth).
 --
 -- Bounded storage (R3 review P2-1). The capture never retains per-frame
 -- samples: the times go into fixed-size histograms and the counts into
@@ -666,7 +667,10 @@ function M.report(cap, info)
   local fields = {
     { "mode", cap.mode },
     { "frames", iv.n },
-    { "warmup", M.WARMUP },
+    {
+      "warmup",
+      ("%d (+ the controlled-GC frame and the frame after it, not sampled)"):format(M.WARMUP),
+    },
     { "seconds", ("%.1f"):format(elapsed) },
     {
       "refresh_hz",

@@ -56,7 +56,7 @@ How large was it? We cannot say for the native soak; the bounds and estimates ar
 - **The sample starts at that frame's present.** Intervals, elapsed time, ticks, dropped time, texture memory and the refresh rate are all counted from there.
 - **The end GC runs after the last sampled frame, as before.**
 - **Nothing genuine is excluded.** A Lua GC step triggered by the game runs inside the allocation that triggers it, so it stays in `events`, `update` or `draw`. An OS, driver or compositor stall stays in `present` or `unaccounted`. Tests cover a 45 ms pause in update, a 52 ms stall in present, and a 60 ms gap outside every span.
-- **The warm-up now runs the same accumulation code as the sample, and its results are thrown away.** The accumulators are reset at warm-up frame 60 and at frame 120. This way the recording is already compiled when the heap baseline is taken, the same as the game's own warm code.
+- **The warm-up now runs the same accumulation code as the sample, and its results are thrown away.** The accumulators are reset at warm-up frame 60 and at frame 120. This way most of the recording is compiled before the heap baseline is taken, the same as the game's own warm code, but not all of it. LuaJIT compiles side traces from data-driven exits as they become hot. On game-like runs that never flush, the reviewer measured 6–26 KiB of growth after the baseline from an empty trace cache, and 17–27 KiB without the flush. The comparable figure at `b571bf0` was 5–14 KiB.
 
 **New bounded diagnostics (`src/app/perf.lua`).**
 - Every sampled frame is split into these parts:
@@ -100,17 +100,18 @@ Interpreting the targeted soak:
 | 7 | The 32 longest frame intervals in bounded, preallocated storage, with breakdown | `src/app/perf.lua` | tests: the exact top 32 against brute force over 3000 frames; the same 32 tables throughout; exact binary ties keep the earliest frames; mutations `perf-long-ties-keep-later` and `perf-long-evicts-earlier-tie` |
 | — | Controlled GC and the frame after it outside the sample; warm-up discarded; breakdown | `src/app/perf.lua` | mutations `perf-gc-frame-sampled`, `perf-warmup-not-discarded`, `perf-present-not-in-breakdown`, `perf-recording-not-charged` |
 
-**Retained-memory tests (changed after the independent review; called out).** These tests in `tests/app/perf_spec.lua` read `collectgarbage("count")`, and LuaJIT includes compiled trace memory in that count. Trace memory grows with compilation: one-off, data-driven, and not retained data. Measured with the new code, from an empty trace cache:
-- a cold 600 s soak gave 5–44 KiB;
-- the unchanged form of the original test gave 6–98 KiB;
-- `b571bf0`'s recording gave 7–26 KiB.
+**Retained-memory tests (changed after the independent review; called out).** These tests in `tests/app/perf_spec.lua` read `collectgarbage("count")`, and LuaJIT includes compiled trace memory in that count. Trace memory grows with compilation: one-off, data-driven, and not retained data.
 
-So the original JIT-on assertion (< 32 KiB) measured trace compilation noise more than data. My first change compiled the traces first with a warm-up soak. The independent review rightly called that a weakening, and it was removed. The tests now separate the two:
-- **Interpreter:** `jit.flush()` first, then the unchanged < 1 KiB bound (measured −0.4 and 0.0 KiB).
-- **JIT on:** the recording runs compiled, and the injected `env.gc` frees all traces before each controlled collection. Both heap baselines then exclude trace memory, and the growth between them is retained Lua data only. The bound is **tightened from < 32 KiB to < 1 KiB**. Measured: 0.0–0.3 KiB in 8/8 runs.
-- **Budget exactness:** the 200/300 KiB test is unchanged except for `jit.flush()` before it runs interpreted.
+My first change compiled the traces first with a warm-up soak. The independent review rightly called that a weakening, and it was removed. The test now makes three measurements, all with unchanged or tighter bounds:
+- **Interpreter:** `jit.flush()` first, then the unchanged < 1 KiB bound. Measured: −0.4 to 0.0 KiB.
+- **JIT on, data only (new):** the recording runs compiled, and the injected `env.gc` frees all traces before each controlled collection. Both heap baselines then exclude trace memory, so the growth is retained Lua data only, against a < 1 KiB bound. Measured: −0.2 to 0.2 KiB.
+- **JIT on, exactly as the game measures (the original assertion, unchanged):** no flush, < 32 KiB. Trace memory compiled after the baseline counts here. Measured over 10 runs: 5.8–20.1 KiB at HEAD. The reviewer measured 16.7–26.9 KiB at HEAD and 4.6–14.3 KiB at `b571bf0`.
 
-The native `lua_heap_growth_kib` (C7, ≤ 256 KiB) is unchanged: it still includes any trace memory compiled after the baseline. The warm-up now compiles the recording before that baseline (above).
+The budget-exactness test (200/300 KiB) is unchanged, except that it runs `jit.flush()` first before running interpreted.
+
+The native `lua_heap_growth_kib` (C7, ≤ 256 KiB) is unchanged: it still includes any trace memory compiled after the baseline. The extended recording adds roughly 5–15 KiB of that trace memory compared with `b571bf0`, which is well inside the budget (above).
+
+A committed copy of a sealed set's own `SHA256SUMS` in `native-sums/` counts as recording its hashes: the runner wrote that manifest, and Git pins the copy. An unsealed set's manifest is ours, so its hashes must also appear in this report (appendix).
 
 **Results at the new HEAD:** §6.
 

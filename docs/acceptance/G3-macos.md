@@ -124,7 +124,7 @@ LÖVE 11.5 has no GPU timers, so every number is CPU submission time or frame pa
 - update and draw-submission CPU time, the time inside `love.graphics.present`, and the event, instrumentation and unaccounted time;
 - the controlled GC's duration (`controlled_gc_ms`; instrumentation, outside every frame interval);
 - the active display and the display count, the overlay state, the keys ignored;
-- the 32 longest intervals, each with frame, tick, elapsed time, breakdown and Lua heap change (`long_interval_NN`);
+- the 32 longest intervals, each with frame, tick, elapsed time, breakdown and the Lua heap at that frame (`long_interval_NN`);
 - draw calls, canvas and shader switches;
 - texture memory and the Lua heap growth after a controlled GC;
 - two separate verdicts, then the `PERF` line.

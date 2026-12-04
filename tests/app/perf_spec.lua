@@ -375,6 +375,11 @@ describe("perf retained memory, real collectgarbage", function()
         local _, rep2 = soak(600, case.hz, nil, jit_free)
         assert.are.same({}, rep2.problems)
         assert.is_true(math.abs(growth(rep2)) < 1, "growth " .. growth(rep2) .. " KiB")
+        -- JIT on, exactly as the game measures (traces compiled after the
+        -- baseline count): a one-off few KiB, independent of length.
+        local _, rep3 = soak(600, case.hz)
+        assert.are.same({}, rep3.problems)
+        assert.is_true(math.abs(growth(rep3)) < 32, "growth " .. growth(rep3) .. " KiB")
       end
     )
 
