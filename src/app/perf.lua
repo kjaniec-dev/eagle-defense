@@ -36,17 +36,26 @@
 --
 -- Long intervals (N2): the TOP_N longest intervals of the sample are kept
 -- in TOP_N slots preallocated by M.new, each with its frame, simulation
--- tick, elapsed time, the breakdown above and the Lua heap at the record.
+-- tick, elapsed time, the breakdown above and the Lua heap when the slot
+-- is taken. Nothing else is read per frame: no collectgarbage call (a C
+-- call in every frame breaks LuaJIT traces and adds trace memory to the
+-- heap measurement); a GC step shows in the span it ran in.
 --
 -- The simulation must never drop a tick: the loop's dropped time stays 0
 -- and ticks executed match the elapsed wall time.
 -- Retained memory is measured after a controlled GC (two full cycles) at
 -- the start and at the end of the sample (C7: Lua heap growth <= 256 KiB,
--- texture memory unchanged). The controlled GC is instrumentation: the
--- start GC runs after the sample's first present, so the interval chain
--- restarts when it ends and its duration is reported on its own
--- (controlled_gc_ms), never as a frame interval. The end GC runs after the
--- last sampled frame.
+-- texture memory unchanged). The controlled GC is instrumentation, timed
+-- on its own (controlled_gc_ms) and never part of a sampled frame: it runs
+-- after the last warm-up frame's present, and the frame after it (whose
+-- interval holds the GC and whose update catches up the ticks it delayed)
+-- is not sampled either; the sample starts at that frame's present. The
+-- end GC runs after the last sampled frame.
+--
+-- The warm-up frames run the same accumulation code as the sampled frames
+-- and are then discarded, so the recording is compiled (LuaJIT traces,
+-- which collectgarbage("count") includes) before the heap baseline, like
+-- the game's own warm code.
 --
 -- Bounded storage (R3 review P2-1). The capture never retains per-frame
 -- samples: the times go into fixed-size histograms and the counts into
@@ -79,6 +88,8 @@
 local M = {}
 
 M.WARMUP = 120
+-- The warm-up's accumulation is discarded here and at its end.
+M.WARMUP_HALF = 60
 M.STRESS_PERIOD = 40
 M.FAKE = 9
 M.MISSED_FACTOR = 1.5
@@ -101,7 +112,7 @@ M.TOP_FIELDS = {
   "present",
   "unaccounted",
   "heap_kib",
-  "heap_delta_kib",
+  "rank",
 }
 
 -- Open-ground explosion sites (field pixels, the showcase arena): each
@@ -140,10 +151,9 @@ function M.hist_new(width, limit)
   }
 end
 
+-- (math.max instead of branches: fewer LuaJIT side traces)
 function M.hist_add(h, v)
-  if v < 0 then
-    v = 0
-  end
+  v = math.max(v, 0)
   local i = math.floor(v * h.scale) + 1
   if i > h.nbins then
     h.over = h.over + 1
@@ -152,9 +162,7 @@ function M.hist_add(h, v)
   end
   h.n = h.n + 1
   h.sum = h.sum + v
-  if v > h.max then
-    h.max = v
-  end
+  h.max = math.max(h.max, v)
 end
 
 -- p-th percentile (0..100), nearest rank: the upper edge of the bin holding
@@ -196,9 +204,7 @@ end
 local function count_add(c, v)
   c.n = c.n + 1
   c.sum = c.sum + v
-  if v > c.max then
-    c.max = v
-  end
+  c.max = math.max(c.max, v)
 end
 
 local function count_mean(c)
@@ -283,6 +289,8 @@ function M.new(opts)
     seconds = opts.soak or 0,
     seen = 0,
     started = false,
+    target_frames = math.huge,
+    target_seconds = math.huge,
     interval = M.hist_new(H.interval.width, H.interval.limit),
     update = M.hist_new(H.update.width, H.update.limit),
     draw = M.hist_new(H.draw.width, H.draw.limit),
@@ -296,7 +304,7 @@ function M.new(opts)
     gc_start_ms = -1,
     gc_end_ms = -1,
     prev_end = 0,
-    heap_prev = 0,
+
     overlay_frames = 0,
     drawcalls = counter(),
     canvas = counter(),
@@ -319,30 +327,35 @@ function M.new(opts)
   }
 end
 
--- Keeps the longest intervals in the preallocated slots: a new interval
--- takes a free slot, or replaces the shortest kept one if it is strictly
--- longer (ties keep the earlier frame). Never allocates.
-local function top_slot(cap, interval)
+-- Keeps the longest intervals in the preallocated slots, ranked at the
+-- interval histogram's resolution (0.01 ms; the kept values are exact): a
+-- new interval takes a free slot, or replaces the lowest-ranked kept one
+-- if it ranks strictly higher (ties keep the earlier frame). Never
+-- allocates.
+local function top_slot(cap, rank)
   local top = cap.top
   if cap.top_used < M.TOP_N then
     cap.top_used = cap.top_used + 1
     return top[cap.top_used]
   end
   local m = top[cap.top_min]
-  if interval > m.interval then
+  if rank > m.rank then
     return m
   end
   return nil
 end
 
--- The slot to evict next: the shortest kept interval, and among equal ones
--- the latest frame (so ties keep the earlier frames).
+-- The slot to evict next (once all are used): the lowest rank, and among
+-- equal ranks the latest frame (so ties keep the earlier frames).
 local function top_refresh_min(cap)
+  if cap.top_used < M.TOP_N then
+    return
+  end
   local top = cap.top
   local mi = 1
-  for i = 2, cap.top_used do
+  for i = 2, M.TOP_N do
     local a, b = top[i], top[mi]
-    if a.interval < b.interval or (a.interval == b.interval and a.frame > b.frame) then
+    if a.rank < b.rank or (a.rank == b.rank and a.frame > b.frame) then
       mi = i
     end
   end
@@ -360,36 +373,10 @@ end
 -- once, at the start of the sample) and `env.clock`, if given, is the clock
 -- (love.timer.getTime) that times the controlled GC. The caller reports the
 -- clock after its own recording work with M.mark_end.
-function M.record(cap, f, env)
-  cap.seen = cap.seen + 1
-  local prev = cap.last_present
-  cap.last_present = f.presented
-  if cap.seen <= M.WARMUP then
-    return false
-  end
-  if not cap.started then
-    -- start of the sample: refresh rate, controlled GC, memory baselines
-    cap.started = true
-    local reported = env.refresh and env.refresh() or 0
-    cap.refresh_reported = reported
-    cap.refresh = reported > 0 and reported or 60
-    cap.missed_limit = M.missed_limit(cap.refresh)
-    cap.tex_start = f.stats.texturememory
-    cap.t_start = f.presented
-    cap.tick_start = f.tick
-    cap.dropped_start = f.dropped
-    local g0 = env.clock and env.clock() or f.presented
-    env.gc("collect")
-    env.gc("collect")
-    cap.heap_start = env.gc("count")
-    local g1 = env.clock and env.clock() or g0
-    cap.gc_start_ms = (g1 - g0) * 1000
-    -- the controlled GC is instrumentation: the first sampled interval is
-    -- measured from its end, never across it
-    cap.last_present = f.presented + (g1 - g0)
-    cap.heap_prev = cap.heap_start
-    return false
-  end
+-- Accumulates one frame into the capture: the same code for the warm-up
+-- frames (so it is compiled and warm, as in the game, before the baselines)
+-- and for the sampled frames.
+local function accumulate(cap, f, env, prev)
   local interval = (f.presented - prev) * 1000
   local update, draw = f.update * 1000, f.draw * 1000
   local events, present = (f.events or 0) * 1000, (f.present or 0) * 1000
@@ -412,9 +399,10 @@ function M.record(cap, f, env)
   if f.overlay then
     cap.overlay_frames = cap.overlay_frames + 1
   end
-  local heap = env.gc("count")
-  local slot = top_slot(cap, interval)
+  local rank = math.floor(interval * cap.interval.scale)
+  local slot = top_slot(cap, rank)
   if slot then
+    slot.rank = rank
     slot.interval = interval
     slot.frame = cap.interval.n
     slot.tick = f.tick
@@ -425,11 +413,9 @@ function M.record(cap, f, env)
     slot.draw = draw
     slot.present = present
     slot.unaccounted = unaccounted
-    slot.heap_kib = heap
-    slot.heap_delta_kib = heap - cap.heap_prev
+    slot.heap_kib = env.gc("count") -- read only for a kept frame
     top_refresh_min(cap)
   end
-  cap.heap_prev = heap
   count_add(cap.drawcalls, f.stats.drawcalls)
   count_add(cap.canvas, f.stats.canvasswitches)
   count_add(cap.shader, f.stats.shaderswitches)
@@ -437,11 +423,85 @@ function M.record(cap, f, env)
   cap.tick_end = f.tick
   cap.dropped_end = f.dropped
   cap.t_end = f.presented
+end
+
+-- Zeroes every accumulator in place (the end of the warm-up).
+local function reset(cap)
+  for _, h in ipairs({ cap.interval, cap.update, cap.draw, cap.present }) do
+    local counts = h.counts
+    for i = 1, h.nbins do
+      counts[i] = 0
+    end
+    h.over, h.n, h.sum, h.max = 0, 0, 0, 0
+  end
+  for _, c in ipairs({
+    cap.events,
+    cap.instr,
+    cap.unaccounted,
+    cap.drawcalls,
+    cap.canvas,
+    cap.shader,
+  }) do
+    c.n, c.sum, c.max = 0, 0, 0
+  end
+  for _, slot in ipairs(cap.top) do
+    for _, k in ipairs(M.TOP_FIELDS) do
+      slot[k] = 0
+    end
+  end
+  cap.top_used, cap.top_min = 0, 1
+  cap.missed, cap.overlay_frames = 0, 0
+end
+
+function M.record(cap, f, env)
+  cap.seen = cap.seen + 1
+  local prev = cap.last_present
+  cap.last_present = f.presented
+  local seen = cap.seen
+  if seen == 1 then
+    return false -- no previous present yet
+  elseif seen == M.WARMUP_HALF or seen == M.WARMUP + 1 then
+    -- discard what the warm-up accumulated (twice, so every branch of the
+    -- recording has run warm, as in the sample)
+    reset(cap)
+    if seen == M.WARMUP_HALF then
+      return false
+    end
+    -- end of the warm-up: the controlled GC and the heap baseline
+    -- (instrumentation, timed on its own)
+    local g0 = env.clock and env.clock() or 0
+    env.gc("collect")
+    env.gc("collect")
+    cap.heap_start = env.gc("count")
+    if env.clock then
+      cap.gc_start_ms = (env.clock() - g0) * 1000
+    end
+    return false
+  elseif seen == M.WARMUP + 2 then
+    -- the frame after the controlled GC: its interval holds the GC and its
+    -- update catches up the ticks the GC delayed, so it is not sampled; the
+    -- sample (intervals, elapsed time, ticks, dropped time, texture memory,
+    -- the refresh rate) starts at its present
+    cap.started = true
+    local reported = env.refresh and env.refresh() or 0
+    cap.refresh_reported = reported
+    cap.refresh = reported > 0 and reported or 60
+    cap.missed_limit = M.missed_limit(cap.refresh)
+    cap.tex_start = f.stats.texturememory
+    cap.t_start = f.presented
+    cap.tick_start = f.tick
+    cap.dropped_start = f.dropped
+    cap.target_frames = cap.frames
+    cap.target_seconds = cap.seconds
+    return false
+  end
+  -- warm-up and sample alike (the warm-up's targets cannot be reached)
+  accumulate(cap, f, env, prev)
   local done
   if cap.mode == "soak" then
-    done = cap.t_end - cap.t_start >= cap.seconds
+    done = cap.t_end - cap.t_start >= cap.target_seconds
   else
-    done = cap.interval.n >= cap.frames
+    done = cap.interval.n >= cap.target_frames
   end
   if done then
     local g0 = env.clock and env.clock() or 0
@@ -461,15 +521,15 @@ function M.mark_end(cap, t)
   cap.prev_end = t
 end
 
--- The kept long intervals, longest first (ties: earlier frame first).
+-- The kept long intervals, longest first by rank (0.01 ms; ties: earlier frame first).
 function M.long_intervals(cap)
   local list = {}
   for i = 1, cap.top_used do
     list[i] = cap.top[i]
   end
   table.sort(list, function(a, b)
-    if a.interval ~= b.interval then
-      return a.interval > b.interval
+    if a.rank ~= b.rank then
+      return a.rank > b.rank
     end
     return a.frame < b.frame
   end)
@@ -724,14 +784,16 @@ function M.report(cap, info)
   fields[#fields + 1] = {
     "long_intervals",
     (
-      "%d kept of %d frames (the longest; %d preallocated slots); %d over the %.2f ms limit,"
-      .. " largest part: present=%d unaccounted=%d update=%d draw=%d events=%d instrumentation=%d"
+      "%d kept of %d frames (the longest; %d preallocated slots); %d of all frames over the"
+      .. " %.2f ms limit, %d of them kept; largest part of the kept ones over the limit:"
+      .. " present=%d unaccounted=%d update=%d draw=%d events=%d instrumentation=%d"
     ):format(
       #long,
       iv.n,
       M.TOP_N,
-      over_limit,
+      cap.missed,
       cap.missed_limit,
+      over_limit,
       dom.present,
       dom.unaccounted,
       dom.update,
@@ -746,7 +808,7 @@ function M.report(cap, info)
       (
         "interval=%.3f frame=%d tick=%d elapsed_s=%.3f instrumentation=%.3f events=%.3f"
         .. " update=%.3f draw=%.3f present=%.3f unaccounted=%.3f heap_kib=%.1f"
-        .. " heap_delta_kib=%.1f"
+
       ):format(
         e.interval,
         e.frame,
@@ -758,8 +820,7 @@ function M.report(cap, info)
         e.draw,
         e.present,
         e.unaccounted,
-        e.heap_kib,
-        e.heap_delta_kib
+        e.heap_kib
       ),
     }
   end

@@ -20,9 +20,13 @@ local STATS = { texturememory = 100, drawcalls = 40, canvasswitches = 10, shader
 -- A simulated app loop with a fake clock. Each frame: events, update, draw,
 -- getStats, present (vsync: present returns on the next refresh boundary
 -- after the submitted work), then the recording and M.mark_end, exactly as
--- src/app/app.lua orders them. `spec(k)` (k = sampled frame number, 0
--- before the sample) may return extra time per span: { events, update,
--- draw, present, gap }. `gc_ms` is the time one full "collect" takes.
+-- src/app/app.lua orders them. The update runs the fixed 60 Hz step like
+-- src/core/loop.lua: it catches up the elapsed time, at most MAX_STEPS
+-- ticks per frame (0.1 ms each), and drops the rest. `spec(k)` (k = sampled
+-- frame number, 0 before the sample) may return extra time per span:
+-- { events, update, draw, present, gap }. `gc_ms` is the time one full
+-- "collect" takes.
+local STEP, MAX_STEPS = 1 / 60, 5
 local function simulate(opts)
   local hz = opts.hz or 60
   local period = 1 / hz
@@ -46,6 +50,7 @@ local function simulate(opts)
   local cap = perf.new(opts.cap)
   local n = 0
   local done = false
+  local acc, last, tick, dropped = 0, 0, 0, 0
   local function sampled()
     return cap.started and cap.interval.n + 1 or 0
   end
@@ -57,7 +62,19 @@ local function simulate(opts)
     local tl = now
     now = now + 0.00002 + (x.events or 0) / 1000
     local t0 = now
-    now = now + 0.0002 + (x.update or 0) / 1000
+    acc = acc + (now - last)
+    last = now
+    local steps = 0
+    while acc >= STEP and steps < MAX_STEPS do
+      acc = acc - STEP
+      steps = steps + 1
+    end
+    if acc >= STEP then
+      dropped = dropped + acc
+      acc = 0
+    end
+    tick = tick + steps
+    now = now + 0.0001 + steps * 0.0001 + (x.update or 0) / 1000
     local t1 = now
     now = now + 0.002 + (x.draw or 0) / 1000
     local t2 = now
@@ -67,9 +84,6 @@ local function simulate(opts)
     local boundary = math.ceil(now / period + 1e-9) * period
     now = boundary + (x.present or 0) / 1000
     local t4 = now
-    if x.heap then
-      heap = heap + x.heap
-    end
     done = perf.record(cap, {
       presented = t4,
       events = t0 - tl,
@@ -77,8 +91,8 @@ local function simulate(opts)
       draw = t2 - t1,
       stats_time = t3 - t2,
       present = t4 - t3,
-      tick = n,
-      dropped = 0,
+      tick = tick,
+      dropped = dropped,
       stats = STATS,
       overlay = x.overlay,
     }, env)
@@ -109,7 +123,21 @@ describe("perf: the controlled GC at the sample start (N2)", function()
     assert.are.equal("PASS", rep.timing.verdict)
   end)
 
-  it("the first sampled interval starts when the GC ends, not at the previous present", function()
+  it("the frame after the GC (its catch-up ticks, dropped time) is not sampled", function()
+    -- 2 x 60 ms: more than MAX_STEPS ticks behind, so the loop drops time
+    local cap, rep = simulate({ cap = { perf = 600 }, gc_ms = 60 })
+    assert.are.same({}, rep.problems)
+    assert.are.equal("PASS", rep.timing.verdict)
+    assert.are.equal(cap.dropped_start, cap.dropped_end)
+    assert.is_true(cap.dropped_start > 0) -- the instrumentation's drop, before the sample
+    local up = perf.hist_summary(cap.update)
+    assert.is_true(
+      up.max < 0.35,
+      ("update max %.3f ms: a catch-up frame was sampled"):format(up.max)
+    )
+  end)
+
+  it("the first sampled interval is a normal frame", function()
     local cap = simulate({ cap = { perf = 10 }, gc_ms = 40 })
     local long = perf.long_intervals(cap)
     local first
@@ -126,6 +154,24 @@ describe("perf: the controlled GC at the sample start (N2)", function()
   end)
 end)
 
+describe("perf: the warm-up is discarded (N2)", function()
+  it("runs the recording warm but keeps nothing of it", function()
+    -- 100 ms intervals in warm-up frames (before the sample starts)
+    local cap, rep = simulate({
+      cap = { perf = 300 },
+      spec = function(k)
+        if k == 0 then
+          return { gap = 100 }
+        end
+      end,
+    })
+    assert.are.equal(300, cap.interval.n)
+    assert.are.equal(0, cap.missed)
+    assert.is_true(perf.hist_summary(cap.interval).max < 17)
+    assert.are.equal("PASS", rep.timing.verdict)
+  end)
+end)
+
 describe("perf: genuine runtime stalls are always counted (N2)", function()
   it("a 45 ms GC pause inside update is a long interval, attributed to update", function()
     local cap, rep = simulate({
@@ -133,7 +179,7 @@ describe("perf: genuine runtime stalls are always counted (N2)", function()
       gc_ms = 2,
       spec = function(k)
         if k == 500 then
-          return { update = 45, heap = -4000 }
+          return { update = 45 }
         end
       end,
     })
@@ -143,12 +189,12 @@ describe("perf: genuine runtime stalls are always counted (N2)", function()
     assert.is_true(e.interval > 45 and e.interval < 51, ("interval %.3f"):format(e.interval))
     assert.is_true(math.abs(e.update - 45.2) < 1e-6)
     assert.are.equal("update", perf.dominant(e))
-    assert.are.equal(-4000, e.heap_delta_kib)
     assert.are.equal(1, cap.missed)
     assert.truthy(field(rep, "long_interval_01"):find("frame=500 ", 1, true))
     assert.truthy(
       field(rep, "long_intervals"):find(
-        "1 over the 25.00 ms limit, largest part: present=0 unaccounted=0 update=1",
+        "1 of all frames over the 25.00 ms limit, 1 of them kept; largest part of the kept"
+          .. " ones over the limit: present=0 unaccounted=0 update=1",
         1,
         true
       )
@@ -204,26 +250,81 @@ describe("perf: genuine runtime stalls are always counted (N2)", function()
 end)
 
 describe("perf: the 32 longest intervals, bounded storage (N2)", function()
-  it("keeps exactly the longest 32 (ties: the earlier frame) in preallocated slots", function()
-    local cap = perf.new({ perf = 3000 })
-    local slots = {}
-    for i, s in ipairs(cap.top) do
-      slots[i] = s
+  it(
+    "keeps exactly the longest 32 (0.01 ms ranks; ties: the earlier frame), preallocated",
+    function()
+      local cap = perf.new({ perf = 3000 })
+      local slots = {}
+      for i, s in ipairs(cap.top) do
+        slots[i] = s
+      end
+      assert.are.equal(perf.TOP_N, #cap.top)
+      local e = {
+        gc = function(what)
+          return what == "count" and 0 or nil
+        end,
+      }
+      local t, x = 0, 7
+      local list = {}
+      local n = 0
+      repeat
+        n = n + 1
+        x = (x * 1103515245 + 12345) % 2147483648
+        local tprev = t
+        t = t + 0.016 + (x % 1000) / 1000 * 0.01
+        local done = perf.record(cap, {
+          presented = t,
+          update = 0.001,
+          draw = 0.002,
+          tick = n,
+          dropped = 0,
+          stats = STATS,
+        }, e)
+        if cap.interval.n > #list then
+          -- the same arithmetic as the recording: (present - previous) in ms
+          local iv = (t - tprev) * 1000
+          -- ranked at the histogram's 0.01 ms resolution, like the capture
+          list[#list + 1] = { interval = iv, rank = math.floor(iv * 100), frame = cap.interval.n }
+        end
+      until done
+      table.sort(list, function(a, b)
+        if a.rank ~= b.rank then
+          return a.rank > b.rank
+        end
+        return a.frame < b.frame
+      end)
+      local got = perf.long_intervals(cap)
+      assert.are.equal(perf.TOP_N, #got)
+      for i = 1, perf.TOP_N do
+        assert.are.equal(list[i].frame, got[i].frame)
+        assert.are.equal(list[i].interval, got[i].interval)
+      end
+      -- the same 32 tables, no new slot ever
+      assert.are.equal(perf.TOP_N, #cap.top)
+      for i, s in ipairs(cap.top) do
+        assert.are.equal(slots[i], s)
+      end
     end
-    assert.are.equal(perf.TOP_N, #cap.top)
+  )
+
+  it("exact ties: the earliest frames are kept, the latest evicted", function()
+    -- binary-exact times: every interval is 15.625 ms, except 40 frames at
+    -- exactly 31.25 ms; only 32 fit
+    local cap = perf.new({ perf = 400 })
     local e = {
       gc = function(what)
         return what == "count" and 0 or nil
       end,
     }
-    local t, x = 0, 7
-    local list = {}
-    local n = 0
+    local long = {}
+    for k = 1, 40 do
+      long[k * 7] = true
+    end
+    local t, n = 0, 0
     repeat
       n = n + 1
-      x = (x * 1103515245 + 12345) % 2147483648
-      local tprev = t
-      t = t + 0.016 + (x % 1000) / 1000 * 0.01
+      local k = cap.started and cap.interval.n + 1 or 0
+      t = t + (long[k] and 2 or 1) / 64
       local done = perf.record(cap, {
         presented = t,
         update = 0.001,
@@ -232,27 +333,11 @@ describe("perf: the 32 longest intervals, bounded storage (N2)", function()
         dropped = 0,
         stats = STATS,
       }, e)
-      if cap.interval.n > #list then
-        -- the same arithmetic as the recording: (present - previous) in ms
-        list[#list + 1] = { interval = (t - tprev) * 1000, frame = cap.interval.n }
-      end
     until done
-    table.sort(list, function(a, b)
-      if a.interval ~= b.interval then
-        return a.interval > b.interval
-      end
-      return a.frame < b.frame
-    end)
     local got = perf.long_intervals(cap)
-    assert.are.equal(perf.TOP_N, #got)
     for i = 1, perf.TOP_N do
-      assert.are.equal(list[i].frame, got[i].frame)
-      assert.are.equal(list[i].interval, got[i].interval)
-    end
-    -- the same 32 tables, no new slot ever
-    assert.are.equal(perf.TOP_N, #cap.top)
-    for i, s in ipairs(cap.top) do
-      assert.are.equal(slots[i], s)
+      assert.are.equal(31.25, got[i].interval)
+      assert.are.equal(i * 7, got[i].frame) -- frames 7, 14, ..., 224; not 231..280
     end
   end)
 
@@ -274,7 +359,6 @@ describe("perf: the 32 longest intervals, bounded storage (N2)", function()
           "present=",
           "unaccounted=",
           "heap_kib=",
-          "heap_delta_kib=",
         }) do
           assert.truthy(f[2]:find(k, 1, true), k .. " missing in " .. f[2])
         end

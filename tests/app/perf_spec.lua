@@ -136,7 +136,8 @@ describe("perf capture", function()
       n = n + 1
       done = perf.record(cap, frame(n, n / 60), e)
     end
-    assert.are.equal(perf.WARMUP + 1 + 10, n)
+    -- warm-up, the controlled-GC frame, the frame after it, 10 samples
+    assert.are.equal(perf.WARMUP + 2 + 10, n)
     assert.are.equal(10, cap.interval.n)
     local rep = perf.report(cap, INFO)
     assert.are.same({}, rep.problems)
@@ -311,18 +312,34 @@ describe("perf retained memory, real collectgarbage", function()
     end,
   }
 
+  -- The real GC, but every controlled collection first frees LuaJIT's
+  -- compiled traces: collectgarbage("count") includes trace memory, which
+  -- grows and shrinks with compilation (one-off, data-driven, not retained
+  -- data), so both heap baselines are then taken without any trace memory
+  -- and the growth between them is retained Lua data only, measured while
+  -- the JIT runs the recording.
+  local jit_free = {
+    gc = function(what)
+      if what == "collect" then
+        jit.flush()
+      end
+      return collectgarbage(what)
+    end,
+    refresh = real.refresh,
+  }
+
   -- Runs a soak of `seconds` at `hz` with the real GC; `game(k)` runs once
   -- per sampled frame (the stand-in for the game loop).
-  local function soak(seconds, hz, game)
+  local function soak(seconds, hz, game, env)
     local cap = perf.new({ soak = seconds })
     local n = 0
     repeat
       n = n + 1
-      local k = n - perf.WARMUP - 1
+      local k = n - perf.WARMUP - 2 -- 1 = the first sampled frame
       if k >= 1 and game then
         game(k)
       end
-      local done = perf.record(cap, frame(n, n / hz), real)
+      local done = perf.record(cap, frame(n, n / hz), env or real)
     until done
     return cap, perf.report(cap, { vsync = true, post = "on", window = "1x1", native = false })
   end
@@ -352,15 +369,12 @@ describe("perf retained memory, real collectgarbage", function()
         assert.are.equal(case.samples, cap.drawcalls.n)
         assert.are.same({}, rep.problems)
         assert.is_true(math.abs(growth(rep)) < 1, "growth " .. growth(rep) .. " KiB")
-        -- JIT on (as in the game): LuaJIT counts compiled trace memory in
-        -- collectgarbage("count"); a one-off few KiB, independent of length.
-        -- The recording's traces are compiled by a first soak (as the game's
-        -- are during the warm-up), so the measured soak shows what stays.
-        jit.flush()
-        soak(60, case.hz)
-        local _, rep2 = soak(600, case.hz)
+        -- JIT on (as in the game): the recording runs compiled; the
+        -- baselines exclude trace memory (jit_free above), so nothing may
+        -- remain of the capture's own data either.
+        local _, rep2 = soak(600, case.hz, nil, jit_free)
         assert.are.same({}, rep2.problems)
-        assert.is_true(math.abs(growth(rep2)) < 32, "growth " .. growth(rep2) .. " KiB")
+        assert.is_true(math.abs(growth(rep2)) < 1, "growth " .. growth(rep2) .. " KiB")
       end
     )
 
