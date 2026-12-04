@@ -256,7 +256,7 @@ describe("perf verdicts (structural vs native timing)", function()
     end)
     local rep = perf.report(cap, { vsync = true, post = "on", window = "1x1", native = true })
     assert.are.equal("FAIL", rep.timing.verdict)
-    assert.truthy(rep.timing.failures[1]:find("missed vsyncs 2 of 1000", 1, true))
+    assert.truthy(rep.timing.failures[1]:find("missed-vsync proxy 2 of 1000", 1, true))
     local soak = run({ soak = 2 }, function(k)
       return k == 30 and 0.06 or 1 / 60
     end)
@@ -339,7 +339,11 @@ describe("perf retained memory, real collectgarbage", function()
       ),
       function()
         -- Interpreter: nothing retained between the two baselines (LuaJIT's
-        -- GC may shrink its string buffer by a fraction of a KiB).
+        -- GC may shrink its string buffer by a fraction of a KiB). The trace
+        -- cache is flushed first: traces compiled by earlier tests are freed
+        -- or relinked during the run and would show up as heap changes that
+        -- are not this capture's data.
+        jit.flush()
         jit.off()
         local ok, cap, rep = pcall(soak, 600, case.hz)
         jit.on()
@@ -350,6 +354,10 @@ describe("perf retained memory, real collectgarbage", function()
         assert.is_true(math.abs(growth(rep)) < 1, "growth " .. growth(rep) .. " KiB")
         -- JIT on (as in the game): LuaJIT counts compiled trace memory in
         -- collectgarbage("count"); a one-off few KiB, independent of length.
+        -- The recording's traces are compiled by a first soak (as the game's
+        -- are during the warm-up), so the measured soak shows what stays.
+        jit.flush()
+        soak(60, case.hz)
         local _, rep2 = soak(600, case.hz)
         assert.are.same({}, rep2.problems)
         assert.is_true(math.abs(growth(rep2)) < 32, "growth " .. growth(rep2) .. " KiB")
@@ -393,6 +401,7 @@ describe("perf retained memory, real collectgarbage", function()
 
   it("the budget is exact: a 200 KiB leak passes and is reported, 300 KiB fails", function()
     local table_new = require("table.new")
+    jit.flush() -- no earlier test's traces in the measurement
     jit.off() -- interpreter: the measured growth is exactly the leak
     local ok, err = pcall(function()
       for _, kib in ipairs({ 200, 300 }) do

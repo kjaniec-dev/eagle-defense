@@ -13,17 +13,40 @@
 -- lights; the simulation never sees them). After WARMUP frames, each frame
 -- records:
 --   interval   wall time between two presents (frame pacing)
+--   events     CPU time of the event pump and the event handlers
 --   update     CPU time of the fixed-step update (sim + presentation)
 --   draw       CPU time of command submission (state draw + post + HUD +
 --              upscale), up to but excluding love.graphics.present
+--   present    wall time inside love.graphics.present (it blocks on vsync)
+--   instrumentation  this capture's own work inside the interval: the
+--              previous frame's recording and love.graphics.getStats
+--   unaccounted  interval - (instrumentation + events + update + draw +
+--              present): the loop's own overhead and anything the process
+--              did not spend in the measured spans
 --   stats      love.graphics.getStats(): draw calls, canvas switches,
 --              shader switches, texture memory
--- A frame whose interval exceeds 1.5 x the display refresh interval counts
--- as a missed vsync. The simulation must never drop a tick: the loop's
--- dropped time stays 0 and ticks executed match the elapsed wall time.
--- Retained memory is measured after a controlled GC
--- (two full cycles) at the start and at the end of the sample (C7: Lua heap
--- growth <= 256 KiB, texture memory unchanged).
+-- A genuine runtime stall is never excluded: a Lua GC step runs inside the
+-- allocation that triggers it, so it is part of events, update or draw; an
+-- OS or driver stall is part of present or unaccounted.
+--
+-- missed_vsync_proxy: a frame whose interval exceeds 1.5 x the display
+-- refresh interval. It is a CPU-side long-interval proxy measured between
+-- the returns of love.graphics.present, NOT a confirmed display miss (LÖVE
+-- 11.5 has no presentation feedback).
+--
+-- Long intervals (N2): the TOP_N longest intervals of the sample are kept
+-- in TOP_N slots preallocated by M.new, each with its frame, simulation
+-- tick, elapsed time, the breakdown above and the Lua heap at the record.
+--
+-- The simulation must never drop a tick: the loop's dropped time stays 0
+-- and ticks executed match the elapsed wall time.
+-- Retained memory is measured after a controlled GC (two full cycles) at
+-- the start and at the end of the sample (C7: Lua heap growth <= 256 KiB,
+-- texture memory unchanged). The controlled GC is instrumentation: the
+-- start GC runs after the sample's first present, so the interval chain
+-- restarts when it ends and its duration is reported on its own
+-- (controlled_gc_ms), never as a frame interval. The end GC runs after the
+-- last sampled frame.
 --
 -- Bounded storage (R3 review P2-1). The capture never retains per-frame
 -- samples: the times go into fixed-size histograms and the counts into
@@ -62,17 +85,36 @@ M.MISSED_FACTOR = 1.5
 M.HEAP_GROWTH_MAX_KIB = 256
 M.SOAK_MAX_INTERVAL_MS = 50
 M.BUDGET = { update_p95_ms = 2, draw_p95_ms = 4, draw_calls = 100, canvas_switches = 12 }
+-- The longest frame intervals kept with their breakdown (N2).
+M.TOP_N = 32
+-- The numeric fields of one long-interval slot (all ms, except frame, tick,
+-- elapsed_s and the heap in KiB).
+M.TOP_FIELDS = {
+  "interval",
+  "frame",
+  "tick",
+  "elapsed_s",
+  "instr",
+  "events",
+  "update",
+  "draw",
+  "present",
+  "unaccounted",
+  "heap_kib",
+  "heap_delta_kib",
+}
 
 -- Open-ground explosion sites (field pixels, the showcase arena): each
 -- injected explosion takes the next one.
 M.SITES = { { 60, 60 }, { 156, 108 }, { 252, 60 }, { 60, 204 }, { 156, 180 }, { 240, 216 } }
 
--- Histogram bins (ms): frame intervals in 0.01 ms bins up to 250 ms; update
--- and draw CPU times in 0.001 ms bins up to 25 ms.
+-- Histogram bins (ms): frame intervals and present times in 0.01 ms bins
+-- up to 250 ms; update and draw CPU times in 0.001 ms bins up to 25 ms.
 M.HIST = {
   interval = { width = 0.01, limit = 250 },
   update = { width = 0.001, limit = 25 },
   draw = { width = 0.001, limit = 25 },
+  present = { width = 0.01, limit = 250 },
 }
 
 -- A fixed-size histogram: every bin exists from the start, so adding a
@@ -227,6 +269,14 @@ end
 -- field the recording writes exists here, so recording never grows a table.
 function M.new(opts)
   local H = M.HIST
+  local top = {}
+  for i = 1, M.TOP_N do
+    local slot = {}
+    for _, k in ipairs(M.TOP_FIELDS) do
+      slot[k] = 0
+    end
+    top[i] = slot
+  end
   return {
     mode = opts.soak and "soak" or "perf",
     frames = opts.perf or 0,
@@ -236,6 +286,18 @@ function M.new(opts)
     interval = M.hist_new(H.interval.width, H.interval.limit),
     update = M.hist_new(H.update.width, H.update.limit),
     draw = M.hist_new(H.draw.width, H.draw.limit),
+    present = M.hist_new(H.present.width, H.present.limit),
+    events = counter(),
+    instr = counter(),
+    unaccounted = counter(),
+    top = top,
+    top_used = 0,
+    top_min = 1,
+    gc_start_ms = -1,
+    gc_end_ms = -1,
+    prev_end = 0,
+    heap_prev = 0,
+    overlay_frames = 0,
     drawcalls = counter(),
     canvas = counter(),
     shader = counter(),
@@ -257,10 +319,47 @@ function M.new(opts)
   }
 end
 
+-- Keeps the longest intervals in the preallocated slots: a new interval
+-- takes a free slot, or replaces the shortest kept one if it is strictly
+-- longer (ties keep the earlier frame). Never allocates.
+local function top_slot(cap, interval)
+  local top = cap.top
+  if cap.top_used < M.TOP_N then
+    cap.top_used = cap.top_used + 1
+    return top[cap.top_used]
+  end
+  local m = top[cap.top_min]
+  if interval > m.interval then
+    return m
+  end
+  return nil
+end
+
+-- The slot to evict next: the shortest kept interval, and among equal ones
+-- the latest frame (so ties keep the earlier frames).
+local function top_refresh_min(cap)
+  local top = cap.top
+  local mi = 1
+  for i = 2, cap.top_used do
+    local a, b = top[i], top[mi]
+    if a.interval < b.interval or (a.interval == b.interval and a.frame > b.frame) then
+      mi = i
+    end
+  end
+  cap.top_min = mi
+end
+
 -- Records one frame (times in seconds). Returns true when the capture is
--- complete. `env.gc` is collectgarbage (tests may inject a counter) and
--- `env.refresh`, if given, returns the refresh rate the display reports
--- (0 when unknown); it is read once, at the start of the sample.
+-- complete. Frame fields: presented (the clock right after
+-- love.graphics.present returned), update and draw (CPU durations), and
+-- optionally events, present and stats_time (durations: the event pump and
+-- handlers, love.graphics.present, love.graphics.getStats), overlay (the
+-- debug overlay was drawn), tick, dropped and stats.
+-- `env.gc` is collectgarbage (tests may inject a counter), `env.refresh`, if
+-- given, returns the refresh rate the display reports (0 when unknown; read
+-- once, at the start of the sample) and `env.clock`, if given, is the clock
+-- (love.timer.getTime) that times the controlled GC. The caller reports the
+-- clock after its own recording work with M.mark_end.
 function M.record(cap, f, env)
   cap.seen = cap.seen + 1
   local prev = cap.last_present
@@ -279,18 +378,58 @@ function M.record(cap, f, env)
     cap.t_start = f.presented
     cap.tick_start = f.tick
     cap.dropped_start = f.dropped
+    local g0 = env.clock and env.clock() or f.presented
     env.gc("collect")
     env.gc("collect")
     cap.heap_start = env.gc("count")
+    local g1 = env.clock and env.clock() or g0
+    cap.gc_start_ms = (g1 - g0) * 1000
+    -- the controlled GC is instrumentation: the first sampled interval is
+    -- measured from its end, never across it
+    cap.last_present = f.presented + (g1 - g0)
+    cap.heap_prev = cap.heap_start
     return false
   end
   local interval = (f.presented - prev) * 1000
+  local update, draw = f.update * 1000, f.draw * 1000
+  local events, present = (f.events or 0) * 1000, (f.present or 0) * 1000
+  -- the previous record (after `prev`) and this frame's getStats
+  local instr = (f.stats_time or 0) * 1000
+  if cap.prev_end > prev then
+    instr = instr + (cap.prev_end - prev) * 1000
+  end
+  local unaccounted = interval - instr - events - update - draw - present
   M.hist_add(cap.interval, interval)
-  M.hist_add(cap.update, f.update * 1000)
-  M.hist_add(cap.draw, f.draw * 1000)
+  M.hist_add(cap.update, update)
+  M.hist_add(cap.draw, draw)
+  M.hist_add(cap.present, present)
+  count_add(cap.events, events)
+  count_add(cap.instr, instr)
+  count_add(cap.unaccounted, unaccounted)
   if interval > cap.missed_limit then
     cap.missed = cap.missed + 1
   end
+  if f.overlay then
+    cap.overlay_frames = cap.overlay_frames + 1
+  end
+  local heap = env.gc("count")
+  local slot = top_slot(cap, interval)
+  if slot then
+    slot.interval = interval
+    slot.frame = cap.interval.n
+    slot.tick = f.tick
+    slot.elapsed_s = f.presented - cap.t_start
+    slot.instr = instr
+    slot.events = events
+    slot.update = update
+    slot.draw = draw
+    slot.present = present
+    slot.unaccounted = unaccounted
+    slot.heap_kib = heap
+    slot.heap_delta_kib = heap - cap.heap_prev
+    top_refresh_min(cap)
+  end
+  cap.heap_prev = heap
   count_add(cap.drawcalls, f.stats.drawcalls)
   count_add(cap.canvas, f.stats.canvasswitches)
   count_add(cap.shader, f.stats.shaderswitches)
@@ -305,11 +444,47 @@ function M.record(cap, f, env)
     done = cap.interval.n >= cap.frames
   end
   if done then
+    local g0 = env.clock and env.clock() or 0
     env.gc("collect")
     env.gc("collect")
     cap.heap_end = env.gc("count")
+    if env.clock then
+      cap.gc_end_ms = (env.clock() - g0) * 1000
+    end
   end
   return done
+end
+
+-- The clock when the caller's recording work for the last frame ended (it
+-- is charged to the next interval as instrumentation).
+function M.mark_end(cap, t)
+  cap.prev_end = t
+end
+
+-- The kept long intervals, longest first (ties: earlier frame first).
+function M.long_intervals(cap)
+  local list = {}
+  for i = 1, cap.top_used do
+    list[i] = cap.top[i]
+  end
+  table.sort(list, function(a, b)
+    if a.interval ~= b.interval then
+      return a.interval > b.interval
+    end
+    return a.frame < b.frame
+  end)
+  return list
+end
+
+-- The largest component of a long interval's breakdown.
+function M.dominant(e)
+  local best, name = -math.huge, nil
+  for _, k in ipairs({ "instr", "events", "update", "draw", "present", "unaccounted" }) do
+    if e[k] > best then
+      best, name = e[k], k
+    end
+  end
+  return name
 end
 
 -- The capture's report:
@@ -318,7 +493,9 @@ end
 --   timing     { verdict = "PASS" | "FAIL" | "INCOMPLETE" | "NOT-JUDGED",
 --                failures = {...}, notes = {...} }
 -- `info`: vsync (bool), post settings text, window, native (bool: the
--- acceptance platform, macOS).
+-- acceptance platform, macOS) and, optionally, display (text: the active
+-- display and the display count) and keys_ignored (keyboard events the
+-- automated mode ignored).
 function M.report(cap, info)
   local iv = M.hist_summary(cap.interval)
   local up = M.hist_summary(cap.update)
@@ -348,6 +525,10 @@ function M.report(cap, info)
     ("Lua heap grew %.1f KiB > %d KiB after GC"):format(heap_kib, M.HEAP_GROWTH_MAX_KIB)
   )
   check(cap.tex_end == cap.tex_start, "texture memory changed")
+  check(
+    cap.overlay_frames == 0,
+    ("debug overlay drawn in %d sampled frames"):format(cap.overlay_frames)
+  )
 
   -- Timing budgets (C7): native evidence only.
   local measured_hz = (info.vsync and iv.p50 > 0) and 1000 / iv.p50 or nil
@@ -368,9 +549,12 @@ function M.report(cap, info)
   judge(dropped == 0, ("sim dropped %.3f s (accumulator clamped)"):format(dropped))
   if info.vsync then
     if cap.refresh_reported <= 0 then
-      notes[#notes + 1] = "missed vsyncs not judged: the display reported no refresh rate"
+      notes[#notes + 1] = "missed-vsync proxy not judged: the display reported no refresh rate"
     else
-      judge(cap.missed <= 0.001 * iv.n, ("missed vsyncs %d of %d > 0.1%%"):format(cap.missed, iv.n))
+      judge(
+        cap.missed <= 0.001 * iv.n,
+        ("missed-vsync proxy %d of %d > 0.1%%"):format(cap.missed, iv.n)
+      )
       if measured_hz and math.abs(measured_hz - cap.refresh) > 0.05 * cap.refresh then
         local fmt = "measured %.1f Hz differs from the reported %d Hz:"
           .. " the missed-vsync limit may not match the real refresh"
@@ -398,6 +582,13 @@ function M.report(cap, info)
 
   local function over(s)
     return s.over > 0 and (" over_limit=%d"):format(s.over) or ""
+  end
+  local pr = M.hist_summary(cap.present)
+  local function gc_ms(v)
+    return v >= 0 and ("%.3f"):format(v) or "n/a"
+  end
+  local function mean_max(c)
+    return ("mean=%.3f max=%.3f"):format(count_mean(c), c.n > 0 and c.max or 0)
   end
   local timing_text
   if verdict == "NOT-JUDGED" then
@@ -444,12 +635,11 @@ function M.report(cap, info)
     },
     { "fps_mean", ("%.1f"):format(iv.mean > 0 and 1000 / iv.mean or 0) },
     {
-      "missed_vsync",
-      ("%d (%.3f%%, limit %.2f ms)"):format(
-        cap.missed,
-        iv.n > 0 and 100 * cap.missed / iv.n or 0,
-        cap.missed_limit
-      ),
+      "missed_vsync_proxy",
+      (
+        "%d (%.3f%%, limit %.2f ms; CPU-side present-to-present intervals over the limit,"
+        .. " not confirmed display misses)"
+      ):format(cap.missed, iv.n > 0 and 100 * cap.missed / iv.n or 0, cap.missed_limit),
     },
     {
       "update_ms",
@@ -458,6 +648,25 @@ function M.report(cap, info)
     {
       "draw_submit_ms",
       ("p50=%.3f p95=%.3f max=%.3f%s"):format(dr.p50, dr.p95, dr.max, over(dr)),
+    },
+    {
+      "present_ms",
+      ("p50=%.2f p95=%.2f max=%.2f%s (wall time in love.graphics.present)"):format(
+        pr.p50,
+        pr.p95,
+        pr.max,
+        over(pr)
+      ),
+    },
+    { "events_ms", mean_max(cap.events) },
+    { "instrumentation_ms", mean_max(cap.instr) .. " (recording + getStats, inside the interval)" },
+    { "unaccounted_ms", mean_max(cap.unaccounted) },
+    {
+      "controlled_gc_ms",
+      ("start=%s end=%s (2 full cycles each; instrumentation, never a frame interval)"):format(
+        gc_ms(cap.gc_start_ms),
+        gc_ms(cap.gc_end_ms)
+      ),
     },
     { "draw_calls", ("mean=%.1f max=%d"):format(count_mean(dc), dc.max) },
     { "canvas_switches", ("mean=%.1f max=%d"):format(count_mean(cs), cs.max) },
@@ -473,10 +682,20 @@ function M.report(cap, info)
         dropped
       ),
     },
+    { "display", info.display or "n/a" },
+    {
+      "overlay",
+      cap.overlay_frames == 0 and "off" or ("ON in %d frames"):format(cap.overlay_frames),
+    },
+    { "keys_ignored", tostring(info.keys_ignored or 0) },
     {
       "stats_storage",
-      ("bounded: %d histogram bins + 3 counters, preallocated before the warm-up"):format(
-        cap.interval.nbins + cap.update.nbins + cap.draw.nbins
+      (
+        "bounded: %d histogram bins + 6 counters + %d long-interval slots,"
+        .. " preallocated before the warm-up"
+      ):format(
+        cap.interval.nbins + cap.update.nbins + cap.draw.nbins + cap.present.nbins,
+        M.TOP_N
       ),
     },
     {
@@ -489,6 +708,61 @@ function M.report(cap, info)
     { "structural", #problems == 0 and "OK" or "FAIL" },
     { "timing_budgets", timing_text },
   }
+  -- Long intervals (N2): the kept slots, longest first, each with its
+  -- breakdown; then how many of those over the missed limit each component
+  -- dominates.
+  local long = M.long_intervals(cap)
+  local dom = { instr = 0, events = 0, update = 0, draw = 0, present = 0, unaccounted = 0 }
+  local over_limit = 0
+  for _, e in ipairs(long) do
+    if e.interval > cap.missed_limit then
+      over_limit = over_limit + 1
+      local k = M.dominant(e)
+      dom[k] = dom[k] + 1
+    end
+  end
+  fields[#fields + 1] = {
+    "long_intervals",
+    (
+      "%d kept of %d frames (the longest; %d preallocated slots); %d over the %.2f ms limit,"
+      .. " largest part: present=%d unaccounted=%d update=%d draw=%d events=%d instrumentation=%d"
+    ):format(
+      #long,
+      iv.n,
+      M.TOP_N,
+      over_limit,
+      cap.missed_limit,
+      dom.present,
+      dom.unaccounted,
+      dom.update,
+      dom.draw,
+      dom.events,
+      dom.instr
+    ),
+  }
+  for i, e in ipairs(long) do
+    fields[#fields + 1] = {
+      ("long_interval_%02d"):format(i),
+      (
+        "interval=%.3f frame=%d tick=%d elapsed_s=%.3f instrumentation=%.3f events=%.3f"
+        .. " update=%.3f draw=%.3f present=%.3f unaccounted=%.3f heap_kib=%.1f"
+        .. " heap_delta_kib=%.1f"
+      ):format(
+        e.interval,
+        e.frame,
+        e.tick,
+        e.elapsed_s,
+        e.instr,
+        e.events,
+        e.update,
+        e.draw,
+        e.present,
+        e.unaccounted,
+        e.heap_kib,
+        e.heap_delta_kib
+      ),
+    }
+  end
   return { fields = fields, problems = problems, timing = timing }
 end
 

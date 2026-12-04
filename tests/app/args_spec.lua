@@ -27,6 +27,31 @@ describe("app.args", function()
 
   it("defaults to interactive mode", function()
     assert.is_nil(args.parse({}).smoke)
+    assert.is_nil(args.automated(args.parse({})))
+  end)
+
+  it("names the automated modes that ignore keyboard shortcuts (N1)", function()
+    assert.are.equal("smoke", args.automated(args.parse({ "--smoke=120" })))
+    assert.are.equal("perf", args.automated(args.parse({ "--perf=600" })))
+    assert.are.equal("soak", args.automated(args.parse({ "--soak=600" })))
+    assert.are.equal("shader-check", args.automated(args.parse({ "--shader-check=all" })))
+    assert.are.equal("render-check", args.automated(args.parse({ "--render-check=x.replay" })))
+    -- the review-capture scripts run as smoke runs
+    assert.are.equal("smoke", args.automated(args.parse({ "--smoke=406", "--script=showcase" })))
+    assert.is_nil(args.automated(args.parse({ "--arena=g1_arena", "--preset=cinematic" })))
+  end)
+
+  it("parses --inject-keys for the automated modes only", function()
+    local o = args.parse({ "--smoke=120", "--inject-keys=f3,f4,1@60" })
+    assert.are.same({ tick = 60, keys = { "f3", "f4", "1" } }, o.inject_keys)
+    assert.has_error(function()
+      args.parse({ "--inject-keys=f3@60" }) -- interactive play: refused
+    end)
+    for _, bad in ipairs({ "--inject-keys=f3", "--inject-keys=@60", "--inject-keys=f3@x" }) do
+      assert.has_error(function()
+        args.parse({ "--smoke=120", bad })
+      end)
+    end
   end)
 
   it("rejects invalid tick counts", function()

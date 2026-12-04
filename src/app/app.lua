@@ -23,6 +23,9 @@ function App.load(argv)
     App.opts.arena = App.rc.replay.arena
   end
   App.perf_mode = App.opts.perf or App.opts.soak
+  -- automated modes ignore keyboard shortcuts (N1; src/app/args.lua)
+  App.automated = args_mod.automated(App.opts)
+  App.keys_ignored = 0
   if App.opts.smoke or App.rc or App.opts.shader_check or App.perf_mode then
     io.stdout:setvbuf("no")
     -- In smoke runs an error must fail the process instead of showing the
@@ -64,6 +67,9 @@ function App.load(argv)
   if App.perf_mode then
     local perf = require("src.app.perf")
     App.cap = perf.new(App.opts)
+    -- reused every frame, so the recording itself allocates nothing
+    App.perf_f = { stats = {} }
+    App.perf_env = { gc = collectgarbage, refresh = App.perf_refresh, clock = love.timer.getTime }
     ctx.present_extra = perf.stress_events
     ctx.debug_hud = false
   end
@@ -135,6 +141,24 @@ function App.frame(dt)
   App.stats.ticks_last = App.loop:advance(dt, on_tick)
   App.stats.sim_ms = (love.timer.getTime() - t0) * 1000
   App.stats.frame_ms = dt * 1000
+  local inj = App.opts.inject_keys
+  if inj and not App.injected and App.loop.tick >= inj.tick then
+    -- test only: through the real event queue, handled next frame
+    App.injected = true
+    for _, k in ipairs(inj.keys) do
+      love.event.push("keypressed", k, k, false)
+    end
+  end
+end
+
+-- The active display, the display count, its name and desktop size.
+function App.display_info()
+  local _, _, flags = love.window.getMode()
+  local idx = flags.display or 0
+  local count = love.window.getDisplayCount()
+  local ok, name = pcall(love.window.getDisplayName, idx)
+  local dw, dh = love.window.getDesktopDimensions(idx)
+  return idx, count, ok and name or "?", dw, dh
 end
 
 local function write_file(path, bytes)
@@ -175,16 +199,20 @@ local function capture_tick()
 end
 
 -- Perf capture: one frame's timings (see src/app/perf.lua).
-local function perf_frame(t_update, t_draw, t_presented, gstats)
+-- Durations in seconds; `f` is App.perf_f with stats already filled.
+local function perf_frame(t_events, t_update, t_draw, t_stats, t_present, t_presented)
   local perf = require("src.app.perf")
-  local done = perf.record(App.cap, {
-    presented = t_presented,
-    update = t_update,
-    draw = t_draw,
-    tick = App.loop.tick,
-    dropped = App.loop.dropped,
-    stats = gstats,
-  }, { gc = collectgarbage, refresh = App.perf_refresh })
+  local f = App.perf_f
+  f.presented = t_presented
+  f.events = t_events
+  f.update = t_update
+  f.draw = t_draw
+  f.stats_time = t_stats
+  f.present = t_present
+  f.overlay = App.overlay_on
+  f.tick = App.loop.tick
+  f.dropped = App.loop.dropped
+  local done = perf.record(App.cap, f, App.perf_env)
   if not done then
     return
   end
@@ -203,10 +231,12 @@ local function perf_frame(t_update, t_draw, t_presented, gstats)
     ),
     window = ("%dx%d@%.2f"):format(pw, ph, love.graphics.getDPIScale()),
     native = love.system.getOS() == "OS X",
+    display = ("%d of %d (%s) desktop=%dx%d"):format(App.display_info()),
+    keys_ignored = App.keys_ignored,
   })
   local lines = {}
-  for _, f in ipairs(rep.fields) do
-    lines[#lines + 1] = f[1] .. ": " .. tostring(f[2])
+  for _, fld in ipairs(rep.fields) do
+    lines[#lines + 1] = fld[1] .. ": " .. tostring(fld[2])
   end
   lines[#lines + 1] = "renderer: " .. renderer
   lines[#lines + 1] = "os: " .. love.system.getOS()
@@ -360,6 +390,17 @@ local function smoke_report(window_image)
   }
   fields[#fields + 1] = { "passes", #executed > 0 and table.concat(executed, "+") or "-" }
 
+  -- Acceptance diagnostics (N1/N2): the debug overlay must not be in the
+  -- captured frame, keys pressed during the run were ignored, and the
+  -- display the window is on.
+  fields[#fields + 1] = { "overlay", App.overlay_on and "on" or "off" }
+  if App.overlay_on then
+    problems[#problems + 1] = "debug_overlay_drawn"
+  end
+  fields[#fields + 1] = { "keys_ignored", App.keys_ignored }
+  local d_idx, d_count = App.display_info()
+  fields[#fields + 1] = { "display", ("%d/%d"):format(d_idx, d_count) }
+
   local info = App.machine.current.smoke_info and App.machine.current:smoke_info() or {}
   local renderer = { love.graphics.getRendererInfo() }
   local passed = #problems == 0
@@ -492,6 +533,12 @@ local function toggle_fullscreen()
 end
 
 function App.keypressed(key, scancode, isrepeat)
+  if App.automated then
+    -- scripted input only: no shortcut may change an acceptance run (N1)
+    App.keys_ignored = App.keys_ignored + 1
+    print(("%s: key %s ignored (automated mode)"):format(App.automated, tostring(key)))
+    return
+  end
   App.devices:keypressed(key, scancode, isrepeat)
   if not isrepeat then
     App.machine:dispatch("keypressed", key)
@@ -539,6 +586,7 @@ function App.run()
   love.timer.step()
 
   return function()
+    local tl = love.timer.getTime()
     love.event.pump()
     for name, a, b, c, d, e, f in love.event.poll() do
       if name == "quit" then
@@ -558,10 +606,15 @@ function App.run()
       love.graphics.origin()
       App.draw()
       local t2 = love.timer.getTime()
-      local gstats = App.cap and love.graphics.getStats()
+      if App.cap then
+        love.graphics.getStats(App.perf_f.stats)
+      end
+      local t3 = love.timer.getTime()
       love.graphics.present()
       if App.cap and App.exit_code == nil then
-        App.perf_frame(t1 - t0, t2 - t1, love.timer.getTime(), gstats)
+        local t4 = love.timer.getTime()
+        App.perf_frame(t0 - tl, t1 - t0, t2 - t1, t3 - t2, t4 - t3, t4)
+        require("src.app.perf").mark_end(App.cap, love.timer.getTime())
       end
     end
 

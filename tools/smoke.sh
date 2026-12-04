@@ -22,6 +22,14 @@
 #   Outputs: OUT_PNG for the G1 arena at the first size, then
 #     <OUT>-<size>.png; every other arena uses <OUT>-<arena>.png and
 #     <OUT>-<arena>-<size>.png (each with -window.png and .log).
+#   One more run, <OUT>-injected-keys.png (first arena, first size), pushes
+#     presentation and debug shortcuts (F3 overlay, F4 scale mode, F11
+#     fullscreen, F6 arena, F2 restart, F5 tuning editor, 1 lights) through
+#     the real event queue at tick 60 (--inject-keys): the automated mode
+#     must ignore them all (keys_ignored=7, overlay=off) and the run must
+#     still meet every expectation (N1 regression).
+#   Every run must report overlay=off. The last line counts the runs
+#     (runs=N), so a caller can check it read exactly this execution's logs.
 #
 # Linux runs under Xvfb with software GL (sandbox evidence only).
 # macOS opens a real window and needs a logged-in GUI session. Its
@@ -93,8 +101,13 @@ smoke_one() {
   local expect
   expect="$(expect_for "$arena")" || exit 1
   local post="${4:-on}"
+  local inject="${5:-}"
   local run=("$LOVE" "$ROOT" "--smoke=$TICKS" "--arena=$arena" "--window=$size" "--smoke-out=$out"
     "--smoke-window-out=$window_out" "--post=$post")
+  if [[ -n "$inject" ]]; then
+    run+=("--inject-keys=$inject@60")
+  fi
+  RUNS=$((RUNS + 1))
   local code
   rm -f "$out" "$window_out" "$log"
   set +e
@@ -115,6 +128,17 @@ smoke_one() {
   fi
   grep -q '^SMOKE OK' "$log" || { echo "smoke[$arena $size]: no SMOKE OK line" >&2; exit 1; }
   grep -q " arena=$arena " "$log" || { echo "smoke[$arena $size]: the app did not run arena $arena" >&2; exit 1; }
+  # N1: the debug overlay is never in an automated capture; injected keys
+  # were all received and ignored
+  grep -q " overlay=off " "$log" || { echo "smoke[$arena $size]: debug overlay not reported off" >&2; exit 1; }
+  if [[ -n "$inject" ]]; then
+    local nkeys
+    nkeys="$(printf '%s' "$inject" | awk -F, '{ print NF }')"
+    grep -q " keys_ignored=$nkeys " "$log" || {
+      echo "smoke[$arena $size]: injected keys ($inject) not all ignored (expected keys_ignored=$nkeys)" >&2
+      exit 1
+    }
+  fi
   # Post stack (R3, C5): post on must have executed the composite and every
   # bloom pass (no fallback); post off is the plain blit, the reference.
   if [[ "$post" == "on" ]]; then
@@ -150,6 +174,7 @@ smoke_one() {
   [[ -s "$window_out" ]] || { echo "smoke[$arena $size]: missing window capture" >&2; exit 1; }
 }
 
+RUNS=0
 for arena in $ARENAS; do
   if [[ "$arena" == "g1_arena" ]]; then base="${OUT%.png}"; else base="${OUT%.png}-$arena"; fi
   first=1
@@ -164,4 +189,8 @@ for arena in $ARENAS; do
   # post off (the shader-off reference) at one size per arena (C6)
   smoke_one "$arena" "$POST_OFF_SIZE" "$base-postoff-$POST_OFF_SIZE.png" off
 done
-echo "smoke: OK (arenas: $ARENAS; sizes: $SIZES post on, $POST_OFF_SIZE post off) on $OS -> $(dirname "$OUT")"
+# N1 regression: shortcuts injected through the real event queue
+read -r first_arena _ <<<"$ARENAS"
+read -r first_size _ <<<"$SIZES"
+smoke_one "$first_arena" "$first_size" "${OUT%.png}-injected-keys.png" on "f3,f4,f11,f6,f2,f5,1"
+echo "smoke: OK runs=$RUNS (arenas: $ARENAS; sizes: $SIZES post on, $POST_OFF_SIZE post off; injected keys) on $OS -> $(dirname "$OUT")"

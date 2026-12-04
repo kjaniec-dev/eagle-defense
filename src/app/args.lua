@@ -34,6 +34,15 @@
 --                      crops, --capture-zoom=N enlarges (nearest)
 --   --review-crt       evidence only: run the CRT pass in a smoke capture
 --                      (the window pixel check is then not applicable)
+--   --inject-keys=K[,K...]@TICK  test only (automated modes): push these
+--                      keypressed events through the real event queue at
+--                      TICK, to prove the automated mode ignores them
+--
+-- Automated modes (smoke, render check, shader check, perf, soak) take no
+-- keyboard shortcuts: their input is scripted, and a key pressed during an
+-- acceptance run (F3 overlay, F4 scale mode, F11/Alt+Enter fullscreen, the
+-- arena's F-keys and 1-5 post toggles) must not change what is measured or
+-- captured (N1). The app counts and ignores such keys (M.automated).
 
 local viewport = require("src.render.viewport")
 
@@ -57,6 +66,22 @@ local function on_off(key, value)
     error("--" .. key .. " expects on or off, got " .. value, 0)
   end
   return value == "on"
+end
+
+-- The automated mode of parsed options, or nil for interactive play.
+function M.automated(opts)
+  if opts.render_check then
+    return "render-check"
+  elseif opts.shader_check then
+    return "shader-check"
+  elseif opts.soak then
+    return "soak"
+  elseif opts.perf then
+    return "perf"
+  elseif opts.smoke then
+    return "smoke"
+  end
+  return nil
 end
 
 function M.parse(argv)
@@ -185,7 +210,20 @@ function M.parse(argv)
         error("--arena expects one of " .. table.concat(M.ARENAS, ", ") .. ", got " .. value, 0)
       end
       opts.arena = value
+    elseif key == "inject-keys" then
+      local list, at = value:match("^([%w,]+)@(%d+)$")
+      if not list then
+        error("--inject-keys expects KEY[,KEY...]@TICK, got " .. value, 0)
+      end
+      local keys = {}
+      for k in list:gmatch("[^,]+") do
+        keys[#keys + 1] = k
+      end
+      opts.inject_keys = { tick = tonumber(at), keys = keys }
     end
+  end
+  if opts.inject_keys and not M.automated(opts) then
+    error("--inject-keys is a test option of the automated modes only", 0)
   end
   return opts
 end
