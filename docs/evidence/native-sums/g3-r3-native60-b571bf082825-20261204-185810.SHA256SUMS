@@ -1,0 +1,12 @@
+47091df7218032f741bb6ea09f29f98d918dbac9dc2575e333b99e7ef94ab501  ./SUMMARY.txt
+12d5aed4f0bd013338cd155fc8bc391ea47965f2e2adffb413e7b609ad7a2d42  ./captures/showcase-t406-cinematic-window.png
+77400fcc65ce91d411e4b7a503e21de17257c1412adc338a7cb30c5f0645f35b  ./captures/showcase-t406-cinematic.log
+f70927706202c1b335c338000170320069b4d3d7486f96b09b5061bb8c067c80  ./captures/showcase-t406-cinematic.png
+b64e20a3c11ef35185d886bc31365ff0709ffdd4cd897910468ed6f6d748c3e9  ./env/displays.txt
+43063d18ba12f1ac095a7a42aa9f2345b1874b0145a49edb9edda49caac24de3  ./env/machine.txt
+a1cf32a89d51b5322d48ced574e48e6e28f638e823acf2cf07b80416a2a391df  ./env/processes-before-60hz-1440p-vsync-post-off.txt
+c392179bff2079077b37263ce454eb9e0c6e2d6d6bd127bde5f7a7b2f5dc431c  ./env/processes-before-60hz-1440p-vsync-post-on.txt
+fb60474bb784c17816445396839a5b816d610316c79d5165ea800aecf8491a80  ./env/processes-end.txt
+e0fe9afd300eda30059f306f92bcf01b32ea3ca2561243e22ea5ea90c7e60093  ./env/processes-start.txt
+654516cdc8e3bc533751a37a77197d3ae7193fc719f0f730039a2bce310b67b9  ./perf/60hz-1440p-vsync-post-off.log
+15929f457211ca4799fa1862f4a49d76ee2d207919427794cccfd010d9929212  ./perf/60hz-1440p-vsync-post-on.log
