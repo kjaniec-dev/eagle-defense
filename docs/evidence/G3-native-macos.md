@@ -1,6 +1,6 @@
 # G3 R3 — native macOS evidence and the N1/N2 acceptance-tooling corrections
 
-**Evidence classes are kept apart.** The native sets below were produced by the owner on the MacBook Pro (Apple M3 Pro, macOS 27.2, LÖVE 11.5, renderer `OpenGL / 4.1 Metal - 91.7 / Apple / Apple M3 Pro`) at the reviewed HEAD `b571bf082825c3040b58e5043b5a744aa89079cc`. They are preserved unchanged in `native-evidence/` (ignored by Git, never removed by `make clean`). Everything this document says about the tooling corrections themselves is SANDBOX evidence (Linux, Xvfb, Mesa llvmpipe) until the targeted native validation in `docs/acceptance/G3-macos.md` §A has been run.
+**Evidence classes are kept apart.** The native sets below were produced by the owner on the MacBook Pro (Apple M3 Pro, macOS 27.2, LÖVE 11.5, renderer `OpenGL / 4.1 Metal - 91.7 / Apple / Apple M3 Pro`) at the reviewed HEAD `b571bf082825c3040b58e5043b5a744aa89079cc`. They are preserved unchanged in `native-evidence/` (ignored by Git, never removed by `make clean`). Everything this document says about the tooling corrections themselves is SANDBOX evidence (Linux, Xvfb, Mesa llvmpipe) until the targeted native validation in `docs/acceptance/G3-macos.md` §A has been run. §7 records the native run of that validation at `ae1c0daf36ce38b5c1fc7f6245f5b4623c774563` (2026-12-05) and the findings F-01 to F-03.
 
 ## 1. Preserved native sets
 
@@ -12,6 +12,7 @@ Each set's full per-file manifest is committed in `docs/evidence/native-sums/<se
 | `g3-r3-native60-b571bf082825-20261204-185712` | 60 Hz retest attempt 1. It stopped at the setup check `SETUP INVALID: not on AC power` before any LÖVE run. | 4 | **post hoc**: the run stopped before sealing; manifest computed 2026-12-04 from the untouched folder | none |
 | `g3-r3-native60-b571bf082825-20261204-185810` | 60 Hz retest attempt 2. The Cinematic t406 capture passed (`mismatches=0`; PNGs byte-identical to attempt 3). Both 1440p perf runs exited 0 within about 1 s, with **no output and no report**. The retest script classified them `SETUP INVALID` and stopped. The cause is not recorded (the logs hold only the command line). The folder has no `SHA256SUMS` or archive. | 12 | **post hoc**, as above | none |
 | `g3-r3-native60-b571bf082825-20261204-185843` | 60 Hz retest attempt 3, **the retest result** (§2). | 20 | own `SHA256SUMS`, 20/20 verified 2026-12-04 | `.tar.gz` sha256 `af2b89bc697a1fb0eb59f77c7c9be644bdcf104e1a451f13f29c92ebbc9fb188`; its contents equal the folder (only macOS AppleDouble `._*` entries added by `tar`) |
+| `g3-r3-native-ae1c0daf36ce-20261205-154057` | Targeted native validation (§A) at `ae1c0da`, steps `gate soak`, 60 Hz, 1 display online. Runner exit 1, 3 failed steps: the gate stopped at one unit test (F-01), so the smoke count found no smoke run, and the soak failed one timing budget (F-02). §7. | 10 (and the empty `gate/build/`) | own `SHA256SUMS`, 10/10 verified 2026-12-05; committed copy in `native-sums/` | `.tar.gz` sha256 `736d679c893fbd61dd8a53b3ab3d10f7d76d4fb871066d9ee509804f1e315c91`; its contents equal the folder (only macOS AppleDouble `._*` entries added by `tar`) |
 
 **Provenance.**
 - All three 60 Hz attempts were made by the targeted retest script `build/g3_60hz_retest.sh`, which is gitignored and was handed to the owner for investigation N3. The sandbox copy has sha256 `1f03318474011d7859d2d5d47878dcf1af050baa7f77cece43ff934642a3c0ea`. The summaries match its output format line for line. The copy the owner ran is not in the evidence, so its hash is not proven.
@@ -133,6 +134,149 @@ A committed copy of a sealed set's own `SHA256SUMS` in `native-sums/` counts as 
 - No native claim is made for the injected-key run, the isolation seal or the long-interval diagnostics.
 - The soak condition remains **FAIL** at `b571bf0`, and no cause is asserted.
 - The 120 Hz matrix is not re-judged: its timing failures were investigated as N2, and nothing here changes them.
+
+## 7. Final native run at `ae1c0da` (`…-20261205-154057`)
+
+The owner ran §A of `docs/acceptance/G3-macos.md` on 2026-12-05 at `ae1c0daf36ce38b5c1fc7f6245f5b4623c774563`:
+- command: `G3_ACCEPT_EXPECT_HZ=60 … tools/g3_native_acceptance.sh … gate soak`;
+- machine: Apple M3 Pro, macOS 27.2, LÖVE 11.5, renderer `OpenGL / 4.1 Metal - 91.7`;
+- displays: the built-in display only, at 60 Hz; AC power, Low Power Mode 0;
+- runner exit 1, 3 failed steps.
+
+The set is preserved unchanged. Its runner-written `SHA256SUMS` verifies 10/10. The archive's contents equal the folder.
+
+### 7.1 Native results
+
+| Item | Result |
+|---|---|
+| Lint | 262 files, 0 warnings, 0 errors |
+| Busted | **716 successes / 1 failure** (F-01, §7.2). `make check exit=2`. |
+| Not run (the gate stopped at `make test`) | validate, art-check, smoke and its injected-key run, render-check, shader-check, hidpi-sim. The smoke count (`step … exit=5`) found no smoke run as a consequence. It is not a separate defect. |
+| Isolation | `isolation: OK (every file written by this execution, after env/run-start.stamp)` |
+| Soak, structural | OK: draw calls mean 62.0, max 76; canvas switches max 11; shader switches 7; texture 9.38 MiB; Lua heap growth 75.2 KiB (≤ 256) |
+| Soak, timing | **FAIL** on one budget only: `draw submission p95 4.492 ms > 4 ms` (F-02, §7.4) |
+| Mean FPS, measured refresh | 60.0, 60.0 Hz (reported 60) |
+| Max frame interval | 47.268 ms, PASS (≤ 50 ms). The 68.16 ms of the `b571bf0` 60 Hz soak did not recur. This is one run, and no game code changed between the two. |
+| Missed-vsync proxy | 2 of 35,998 (0.006 %), PASS |
+| Update p95, dropped sim time | 0.293 ms PASS; 36,000 ticks in 600.00 s, dropped 0.000 s |
+| Controlled GC | start 2.915 ms, end 2.754 ms (outside every interval) |
+| N2 diagnostics on the native window | all present: `display: 1 of 1`, `overlay: off`, `keys_ignored: 0`, `missed_vsync_proxy`, `present_ms`, `controlled_gc_ms`, `long_intervals` and 32 `long_interval_NN` lines with breakdowns |
+
+**The two intervals over the 25 ms proxy limit.**
+- `long_interval_01`: 47.268 ms at 405.0 s; `present` 43.328 ms.
+- `long_interval_02`: 33.344 ms at 27.7 s; `present` 15.792 ms **and `events` 14.498 ms**.
+
+The runner classifies both as present-dominated, because `present` is the largest part of each. For the second, that is true only narrowly: 43 % of it was spent in the event pump and its handlers. Neither interval establishes an OS, driver or game cause.
+
+**Not recorded natively:** the LuaJIT version used by `busted --lua=luajit`. The runner does not record it.
+
+### 7.2 F-01: the world-only memory control (test defect, fixed in the test)
+
+**The failure.** `tests/app/session_recorder_spec.lua:161: world alone grew 46.6 KiB` (limit 32), in the 36,000-tick case. That control runs the `g3_showcase` world under the stress script with no recorder. The 72,000-tick case uses the same method and ran right after it in the same process. It passed.
+
+**Cause (demonstrated in the sandbox; no defect in the simulation or the recorder).** `collectgarbage("count")` counts LuaJIT's compiler memory as well as Lua data:
+- **Compiled traces.** The control took both heap baselines under the JIT, with traces in. Every trace compiled between the two counts read as world growth. That includes code paths that first get hot after the 3000-tick warm-up.
+- **Grow-only compiler buffers.** `jit.flush()` frees the traces but not these buffers. They grow in steps of 8 or 16 KiB.
+
+Both depend on what the process compiled before, and they differ between identical runs.
+
+Measurements (sandbox: Linux arm64, LuaJIT 2.1.1761786044; the same world and script):
+
+| Measurement of the world alone, 36,000 ticks | Result |
+|---|---|
+| Interpreter, in a fresh process, 3 repetitions | −0.063 KiB each time |
+| Interpreter, in the spec, GC settled (below), 30 runs (also at 72,000 ticks) | **0.000 KiB every time** |
+| JIT, traces counted (the original method), 100 fresh processes, first measurement | median 538 KiB, max 1580 KiB |
+| … the same process, second / third measurement | median 76 / 2.8 KiB, max 233 / 32.0 KiB |
+| JIT, traces counted, in the full sandbox suite at `ae1c0da` | −0.785 KiB, with 2 traces compiled in the window (why the sandbox passed) |
+| JIT, traces freed before both counts, 100 fresh processes × 3 | −1.4 to 19.0 KiB (p95 8–10 KiB, discrete 8 / 16 KiB steps) |
+| JIT, traces freed, in the spec, 70 runs | −0.2 to 19.3 KiB (36,000 ticks); −1.9 to 8.0 KiB (72,000) |
+| Positive control: one small table kept every 8th tick, interpreter / JIT with traces freed | 450.4–450.7 / 449.9–453.9 KiB |
+
+The native 46.6 KiB fits the "traces counted" rows: a first long measurement in a process whose earlier specs had compiled most, but not all, of these paths. How many traces compiled natively in that window was not measured. The native vs sandbox difference (LuaJIT build, OS, code-memory allocation) is not established.
+
+**A second measurement defect.** Two full collections do not settle the heap after the string-heavy specs that run before this one: each GC cycle halves an oversized string table only once. The interpreter then read −1.938 KiB instead of 0. That drift would hide the same amount of real growth. The controlled GC now collects until the count is stable (at most 64 cycles, otherwise an error).
+
+**Fix (`tests/app/session_recorder_spec.lua` only; no production code changed).** Every measurement of the three sessions (world only, compact recorder, `replay.record`) is made twice:
+1. **Interpreter (exact).** All original bounds: world `|growth| < 32`, `replay.record` > 4 × 256 KiB, compact recorder < 128 KiB. Plus a new exact bound: world `|growth| < 1` KiB.
+2. **JIT on, as in the game.** The same original bounds, with traces freed before each count. The 3000-tick trace warm-up is removed: it existed only to pre-compile traces.
+
+The recorded content checks are unchanged: `r.ticks` and frames and checkpoints identical to `replay.record`, under both measurements.
+
+A new positive control keeps 40 KiB on the world at tick 1800, less than the 46.6 KiB of F-01:
+- interpreter: measured 40.070 KiB (asserted 40 ± 1), and it fails the world-only control;
+- JIT: measured 38.2–41.1 KiB in 70 sandbox runs, and it fails the world-only control (≥ 32).
+
+Nothing is subtracted from an inflated baseline. The JIT world baseline is now −1.9 to 19.3 KiB, and the compact recorder is bounded exactly in the interpreter: 67.359 KiB at 36,000 ticks and 73.887 KiB at 72,000 ticks.
+
+**Proof (sandbox).**
+- The spec passes 30 of 30 runs in isolation.
+- Temporary mutations, all reverted, are each detected:
+
+| Mutation | Detected by |
+|---|---|
+| The simulation keeps a small table every 64 ticks | world 56.2 / 112.6 KiB (interpreter); positive control 96.2 |
+| The simulation keeps one number every 16 ticks | world 31.5 / 63.5 KiB (interpreter). The old test would have passed the 31.5. |
+| The simulation keeps 8 KiB once, at tick 5000 | world 8.070 KiB (interpreter). The old test would have passed. |
+| The recorder keeps one number per tick | recorder 579.4 / 1098.0 KiB (interpreter) |
+| The old controlled GC (two collections, traces counted) | JIT world 542.1 / 789.6 KiB; positive control 38.133 (interpreter) |
+
+### 7.3 F-03 (new): `tests/app/perf_spec.lua` JIT heap assertions are not deterministic
+
+The F-01 investigation found the same defect class in `perf retained memory, real collectgarbage` (`tests/app/perf_spec.lua`). It passed in the native run. It also passed in an earlier and a later sandbox `make check`.
+
+It failed in this session's sandbox full suite at `ae1c0da` (`perf_spec.lua:382: growth 86.1 KiB`). The file was unmodified at that `ae1c0da` test run. The only modified file was a diagnostic copy of the recorder spec, and it runs after `perf_spec`, because busted sorts the files.
+
+40 isolated runs of the unmodified `perf_spec` (filter `instrumentation`) at `ae1c0da` gave **9 failing runs**:
+
+| Assertion | Bound | Failures | Values |
+|---|---|---|---|
+| Interpreter (`:371`) | < 1 KiB | 0 | — |
+| JIT, traces freed before both counts (`:377`) | < 1 KiB | 3 | 22.3, 66.9, 66.9 KiB |
+| JIT, traces counted, "exactly as the game measures" (`:382`) | < 32 KiB | 8 | 32.5 to 108 KiB |
+
+In 60 instrumented runs, the "as the game measures" figure ranged 5.5–105.1 KiB at 36,000 samples and 5.8–42.5 KiB at 72,000 samples.
+
+§4 claimed −0.2 to 0.2 KiB for the trace-freed measurement and 5.8–20.1 KiB over 10 runs for the trace-counted one. Those samples were too small, and §4 is corrected here.
+
+The interpreter assertion, the positive controls (six per-frame arrays, one small table every 8th frame) and the budget-exactness test (200 / 300 KiB) are exact and unaffected.
+
+The two JIT assertions were kept at the independent review's explicit request (§4). Changing them is therefore an owner decision. It is **not implemented**. See `docs/acceptance/G3-macos.md` §B.
+
+### 7.4 F-02: draw submission p95 4.492 ms (budget 4 ms)
+
+Draw submission is CPU wall time inside `App.draw()`. LÖVE 11.5 has no GPU timers. The timer brackets exactly the same code as at `b571bf0`. Between `b571bf0` and `ae1c0da`:
+- `src/render`, `src/ui`, `src/sim`, `config`, `art` and `assets` are unchanged;
+- `src/app/app.lua` changed only outside the timed span (event timing, key filtering, the `getStats` table).
+
+Every native measurement of the same post-on scene on this machine:
+
+| Run (HEAD, refresh) | Window | Frames | Draw p50 / p95 / max (ms) |
+|---|---|---|---|
+| **Soak 600 s (`ae1c0da`, 60 Hz)** | 2560×1440 @2 | 35,998 | 2.937 / **4.492** / 6.901 |
+| Soak 600 s (`b571bf0`, 60 Hz) | 2560×1440 @2 | 35,980 | 2.341 / 3.635 / 6.967 |
+| 1440p post on (`b571bf0`, 60 Hz) | 2560×1440 @2 | 3600 | 2.357 / 3.729 / 5.648 |
+| 1080p post on (`b571bf0`, 60 Hz) | 1920×1080 @2 | 3600 | 2.502 / 3.762 / 5.167 |
+| Soak 600 s (`b571bf0`, 120 Hz) | 2560×1440 @2 | 71,610 | 1.719 / 2.605 / 6.660 |
+| 1440p post on, vsync (`b571bf0`, 120 Hz) | 2560×1440 @2 | 3600 | 1.891 / 3.133 / 6.446 |
+| 1440p post on, uncapped (`b571bf0`) | 2560×1440 @2 | 3600 | 1.525 / 2.995 / 17.054 |
+
+**Observations.**
+- The same code, the same scene and the same window measured p95 3.635 ms in one 600 s soak at 60 Hz and 4.492 ms in the other. The whole distribution moved, not only the tail: p50 2.341 → 2.937 ms.
+- Every 60 Hz run is slower than every 120 Hz run, for identical work.
+- The background process lists differ between the runs (`env/processes-before-*`).
+
+These observations are consistent with system-level variation: CPU clock and power state, or background load. That is not established: no CPU frequency or scheduling data was recorded. GC work triggered by the game's own allocations also lands in `draw` (§3). How much it contributes natively is not measured.
+
+The rest of the frame at the p95: update 0.293 ms plus draw 4.492 ms = 4.8 ms of the 16.67 ms frame, mean 60.0 FPS, 0 dropped sim time. Nothing was optimised (no speculative renderer or shader work). The global 4 ms budget, `src/app/perf.lua` and the FAIL verdict are unchanged.
+
+### 7.5 What is not claimed
+
+- The F-01 fix is sandbox evidence until the native gate in `docs/acceptance/G3-macos.md` §A has passed.
+- The JIT residual of the world-only control (at most 19.3 KiB in 370 sandbox runs) is not measured natively.
+- The native smoke, the injected-F3 run, render-check, shader-check and hidpi-sim at `ae1c0da` or later are NOT RUN. The last native gate pass was `b571bf0`.
+- F-02 is a native **FAIL** at `ae1c0da`. No cause is asserted, and no exception exists unless the owner grants one (`docs/acceptance/G3-macos.md` §B).
+- F-03 is not fixed. It can fail the native gate spuriously.
 
 ## Appendix: per-file hashes of the two unsealed attempts
 
