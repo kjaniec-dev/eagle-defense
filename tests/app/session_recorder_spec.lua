@@ -12,6 +12,7 @@ local sim = require("src.sim.sim")
 local level = require("src.sim.level")
 local recorder = require("src.app.session_recorder")
 local perf = require("src.app.perf")
+local table_new = require("table.new")
 
 local DIR = "tests/fixtures/replays/"
 local NAMES = {
@@ -104,9 +105,41 @@ describe("session recorder: F8 saves exactly what replay.record saves", function
 end)
 
 describe("session recorder: retained memory (real collectgarbage)", function()
+  -- Two measurements of the same sessions (F-01, G3-native-macos.md §7).
+  --
+  -- Interpreter (exact): no compiled code, so the growth between the two
+  -- controlled GCs is exactly the Lua data retained. Every retention bound
+  -- is asserted here.
+  --
+  -- JIT on, as in the game: collectgarbage("count") also counts LuaJIT's
+  -- compiler memory, which differs between identical runs. Compiled traces
+  -- (hundreds of KiB in a fresh process, 46.6 KiB in the native gate at
+  -- ae1c0da) are freed before each count; the compiler's grow-only buffers
+  -- are not (steps of 8 or 16 KiB, at most 19 KiB in 300 sandbox runs). The
+  -- original JIT assertions keep their original bounds on top of that.
+  --
+  -- Every controlled GC collects until the count is stable: one cycle only
+  -- halves an oversized string table, so after the string-heavy specs
+  -- before this one two cycles leave up to 2 KiB of shrinking for the next
+  -- count, which would hide that much retained growth.
+  local function controlled_gc()
+    jit.flush()
+    local count
+    for _ = 1, 64 do
+      local last = count
+      collectgarbage("collect")
+      count = collectgarbage("count")
+      if count == last then
+        return
+      end
+    end
+    error(("heap did not settle after 64 full collections: %.3f KiB"):format(count))
+  end
+
   -- A real g3_showcase world driven by the perf stress script for `ticks`
-  -- ticks after a warm-up; `rec(frame, w)` records each tick. Returns the
-  -- Lua heap growth in KiB between two controlled GCs.
+  -- ticks after a warm-up; `rec(frame, w, k)` runs after each measured
+  -- tick k. Returns the Lua heap growth in KiB between two controlled GCs,
+  -- and the world (alive at the second count).
   local function session(ticks, rec)
     local w = sim.new({
       arena = level.load_arena("g3_showcase", levels.read_arena),
@@ -117,63 +150,107 @@ describe("session recorder: retained memory (real collectgarbage)", function()
       sim.step(w, perf.stress_frame(w.tick + 1))
       w.events:drain()
     end
-    collectgarbage("collect")
-    collectgarbage("collect")
+    controlled_gc()
     local before = collectgarbage("count")
-    for _ = 1, ticks do
+    for k = 1, ticks do
       local frame = perf.stress_frame(w.tick + 1)
       sim.step(w, frame)
       w.events:drain()
       if rec then
-        rec(frame, w)
+        rec(frame, w, k)
       end
     end
-    collectgarbage("collect")
-    collectgarbage("collect")
-    return collectgarbage("count") - before
+    controlled_gc()
+    return collectgarbage("count") - before, w
   end
 
-  -- Compile the traces of all three variants first: LuaJIT counts trace
-  -- memory in collectgarbage("count"), once.
-  local warm = recorder.new({ arena = "g3_showcase", seed = 1 })
-  local warm_ref = replay.new_recording({ arena = "g3_showcase", seed = 1 })
-  session(3000)
-  session(3000, function(frame, w)
-    recorder.record(warm, frame, w)
-    replay.record(warm_ref, frame, w)
-  end)
+  -- `session` with the JIT off
+  local function interpreted(ticks, rec)
+    jit.flush()
+    jit.off()
+    local ok, growth, w = pcall(session, ticks, rec)
+    jit.on()
+    assert(ok, growth)
+    return growth, w
+  end
+
+  -- world only, with the compact recorder, with replay.record
+  local function three(measure, ticks)
+    local base = measure(ticks)
+    local r = recorder.new({ arena = "g3_showcase", seed = 1 })
+    local compact = measure(ticks, function(frame, w)
+      recorder.record(r, frame, w)
+    end)
+    local ref = replay.new_recording({ arena = "g3_showcase", seed = 1 })
+    local plain = measure(ticks, function(frame, w)
+      replay.record(ref, frame, w)
+    end)
+    assert.are.equal(ticks, r.ticks)
+    assert.are.same(ref.frames, recorder.full(r).frames)
+    assert.are.same(ref.checkpoints, recorder.full(r).checkpoints)
+    return base, compact, plain
+  end
+
+  -- the original bounds, on either measurement
+  local function check(base, compact, plain, how)
+    -- the world itself does not grow (control for the two measurements)
+    assert.is_true(math.abs(base) < 32, ("world alone grew %.3f KiB (%s)"):format(base, how))
+    -- the plain replay tables are the growth the perf capture found
+    assert.is_true(
+      plain - base > 4 * perf.HEAP_GROWTH_MAX_KIB,
+      ("replay.record grew %.1f KiB (%s)"):format(plain - base, how)
+    )
+    -- the compact recording keeps every tick in a fraction of the budget
+    -- (about 1 byte per tick under this script)
+    assert.is_true(
+      compact - base < perf.HEAP_GROWTH_MAX_KIB / 2,
+      ("session recorder grew %.1f KiB (%s)"):format(compact - base, how)
+    )
+  end
+
+  -- `rec` that keeps `kib` KiB of array slots on the world at tick 1800
+  local function world_leak(kib)
+    return function(_, w, k)
+      if k == 1800 then
+        local keep = table_new(kib * 128, 0)
+        for i = 1, kib * 128 do
+          keep[i] = i
+        end
+        w.test_leak = keep
+      end
+    end
+  end
 
   -- a 600 s session at 60 Hz, and twice that
   for _, ticks in ipairs({ 36000, 72000 }) do
     it(
       ("%d ticks of stress input: the compact recording stays far inside 256 KiB"):format(ticks),
       function()
-        local base = session(ticks)
-        local r = recorder.new({ arena = "g3_showcase", seed = 1 })
-        local compact = session(ticks, function(frame, w)
-          recorder.record(r, frame, w)
-        end)
-        local ref = replay.new_recording({ arena = "g3_showcase", seed = 1 })
-        local plain = session(ticks, function(frame, w)
-          replay.record(ref, frame, w)
-        end)
-        -- the world itself does not grow (control for the two measurements)
-        assert.is_true(math.abs(base) < 32, ("world alone grew %.1f KiB"):format(base))
-        -- the plain replay tables are the growth the perf capture found
-        assert.is_true(
-          plain - base > 4 * perf.HEAP_GROWTH_MAX_KIB,
-          ("replay.record grew %.1f KiB"):format(plain - base)
-        )
-        -- the compact recording keeps every tick in a fraction of the budget
-        -- (about 1 byte per tick under this script)
-        assert.is_true(
-          compact - base < perf.HEAP_GROWTH_MAX_KIB / 2,
-          ("session recorder grew %.1f KiB"):format(compact - base)
-        )
-        assert.are.equal(ticks, r.ticks)
-        assert.are.same(ref.frames, recorder.full(r).frames)
-        assert.are.same(ref.checkpoints, recorder.full(r).checkpoints)
+        local base, compact, plain = three(interpreted, ticks)
+        check(base, compact, plain, "interpreter")
+        -- exact: the world retains nothing at all
+        assert.is_true(math.abs(base) < 1, ("world alone grew %.3f KiB (interpreter)"):format(base))
+        local jbase, jcompact, jplain = three(session, ticks)
+        check(jbase, jcompact, jplain, "JIT")
       end
     )
   end
+
+  it("positive control: retained world data fails the world-only control", function()
+    -- 40 KiB kept on the world, less than the 46.6 KiB of F-01
+    local kib = 40
+    local exact, w1 = interpreted(36000, world_leak(kib))
+    assert.is_true(
+      exact > kib - 1 and exact < kib + 1,
+      ("%d KiB kept, measured %.3f KiB (interpreter)"):format(kib, exact)
+    )
+    assert.is_false(math.abs(exact) < 32)
+    local jitted, w2 = session(36000, world_leak(kib))
+    assert.is_false(
+      math.abs(jitted) < 32,
+      ("%d KiB kept, measured %.3f KiB (JIT)"):format(kib, jitted)
+    )
+    assert.are.equal(kib * 128, #w1.test_leak)
+    assert.are.equal(kib * 128, #w2.test_leak)
+  end)
 end)
