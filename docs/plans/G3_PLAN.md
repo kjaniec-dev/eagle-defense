@@ -366,7 +366,7 @@ LÖVE 11.5 has no GPU timers, so the metrics are CPU-side and frame-pacing ones.
 
 Budgets (Decision G3-D7, approved with the adjustments of C7, §18.7):
 - **Missed vsyncs:** a frame interval longer than 1.5 × the refresh interval counts as missed. At most 0.1 % missed over the stress run with vsync on, at 1080p and 1440p, with all effects on. The 60 Hz simulation never drops a tick (the accumulator never clamps).
-- **CPU time:** update p95 ≤ 2 ms and draw (command submission) p95 ≤ 4 ms. Draw calls ≤ 100 per frame, and canvas switches ≤ 12.
+- **CPU time:** update p95 ≤ 2 ms and draw (command submission) p95 ≤ 4 ms. Draw calls ≤ 100 per frame, and canvas switches ≤ 12. (One narrow owner exception for G3 closure, for one native measurement only: §18.16. The budget itself is unchanged.)
 - **Headroom:** a vsync-off run of the same script reports mean and p99 frame time, as GPU-bound headroom. Mean ≥ 240 fps at 1440p with all effects on is an **optimisation target, not a release blocker** (C7).
 - **Memory:** in steady state Lua memory does not grow (pool-based FX), and texture memory is reported.
 - **Soak:** 10 minutes in the showcase arena with no memory growth and no frame interval > 50 ms.
@@ -725,3 +725,15 @@ Changing any of them needs an explicit owner decision and a newly recorded hash.
 - `tools/g3_native_acceptance.sh` (macOS `/bin/bash` 3.2, `pipefail`) is a single runner. It checks the exact reviewed HEAD and a clean worktree, and creates the log directories before `tee`.
 - It captures every exit status and the reported and measured refresh rates. It keeps native and SIMULATED DPI evidence apart.
 - It preserves everything in a new `native-evidence/` folder before any later sandbox run, sealed with checksums and an archive.
+
+### 18.16 G3 final owner decisions (2026-12-06)
+
+An independent review of `8e0e26c2dfcfe6aacba66a11c17b7e01f69133cb` passed. The owner then decided (details: `docs/acceptance/G3-macos.md` §B, `docs/evidence/G3-native-macos.md` §7):
+- **F-01 approved:** the test-only fix of `tests/app/session_recorder_spec.lua` (`d5143a2`). The native 46.6 KiB is not claimed as conclusively attributed to JIT traces: the mechanism is supported by the sandbox investigation, but the native trace memory was not measured.
+- **F-03, option A approved:** in `tests/app/perf_spec.lua` only the two JIT heap-growth assertions are removed (test-only commit `2ad6f8f`). Interpreter retention at 36,000 and 72,000 samples, the positive controls, the exact 200 / 300 KiB budget tests, JIT execution with sample-count and structural checks, and the 256 KiB production budget are kept. The JIT heap growth stays available as a diagnostic.
+- **F-02, option A approved (narrow exception, exactly as documented):**
+  > G3 exception, owner, 2026-12-06: the measured draw-submission p95 of 4.492 ms (budget 4 ms) in native set `g3-r3-native-ae1c0daf36ce-20261205-154057` is accepted for G3 closure only. It covers this measurement and later G3 heads whose diff from `ae1c0da` touches no game code (`src/`, `config/`, `levels/`, `art/`, `assets/`, shaders). It does not cover any other budget, machine or mode, and it does not carry into G4. The global 4 ms budget, `src/app/perf.lua` and the recorded FAIL verdict stay unchanged. The next native soak that includes renderer changes is judged against 4 ms.
+- **Refresh rate:** G3 mandatory performance acceptance is evaluated at 60 Hz. The earlier 120 Hz failures (at `b571bf0`) remain recorded as FAIL.
+- **Accepted as recorded:** every other passing soak budget at `ae1c0da`, and the native captures at `b571bf0`.
+
+Remaining: one native gate run (`tools/g3_native_acceptance.sh <reviewed HEAD> gate`) and one consolidated manual playtest including P3-1 (`docs/acceptance/G3-macos.md` §D). No further soak, perf runs, captures or native memory tests. No G4, and no merge without explicit owner authorisation.

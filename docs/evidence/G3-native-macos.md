@@ -174,7 +174,7 @@ The runner classifies both as present-dominated, because `present` is the larges
 
 **The failure.** `tests/app/session_recorder_spec.lua:161: world alone grew 46.6 KiB` (limit 32), in the 36,000-tick case. That control runs the `g3_showcase` world under the stress script with no recorder. The 72,000-tick case uses the same method and ran right after it in the same process. It passed.
 
-**Cause (demonstrated in the sandbox; no defect in the simulation or the recorder).** `collectgarbage("count")` counts LuaJIT's compiler memory as well as Lua data:
+**Mechanism (supported by the sandbox investigation; no defect found in the simulation or the recorder).** `collectgarbage("count")` counts LuaJIT's compiler memory as well as Lua data:
 - **Compiled traces.** The control took both heap baselines under the JIT, with traces in. Every trace compiled between the two counts read as world growth. That includes code paths that first get hot after the 3000-tick warm-up.
 - **Grow-only compiler buffers.** `jit.flush()` frees the traces but not these buffers. They grow in steps of 8 or 16 KiB.
 
@@ -193,7 +193,7 @@ Measurements (sandbox: Linux arm64, LuaJIT 2.1.1761786044; the same world and sc
 | JIT, traces freed, in the spec, 70 runs | −0.2 to 19.3 KiB (36,000 ticks); −1.9 to 8.0 KiB (72,000) |
 | Positive control: one small table kept every 8th tick, interpreter / JIT with traces freed | 450.4–450.7 / 449.9–453.9 KiB |
 
-The native 46.6 KiB fits the "traces counted" rows: a first long measurement in a process whose earlier specs had compiled most, but not all, of these paths. How many traces compiled natively in that window was not measured. The native vs sandbox difference (LuaJIT build, OS, code-memory allocation) is not established.
+The native 46.6 KiB is consistent with the "traces counted" rows: a first long measurement in a process whose earlier specs had compiled most, but not all, of these paths. **It is not conclusively attributed to JIT traces:** the native trace memory in that window was not measured, and no further native memory test is requested (owner, 2026-12-06). The native vs sandbox difference (LuaJIT build, OS, code-memory allocation) is not established.
 
 **A second measurement defect.** Two full collections do not settle the heap after the string-heavy specs that run before this one: each GC cycle halves an oversized string table only once. The interpreter then read −1.938 KiB instead of 0. That drift would hide the same amount of real growth. The controlled GC now collects until the count is stable (at most 64 cycles, otherwise an error).
 
@@ -241,7 +241,17 @@ In 60 instrumented runs, the "as the game measures" figure ranged 5.5–105.1 Ki
 
 The interpreter assertion, the positive controls (six per-frame arrays, one small table every 8th frame) and the budget-exactness test (200 / 300 KiB) are exact and unaffected.
 
-The two JIT assertions were kept at the independent review's explicit request (§4). Changing them is therefore an owner decision. It is **not implemented**. See `docs/acceptance/G3-macos.md` §B.
+The two JIT assertions were kept at the independent review's explicit request (§4). Changing them was therefore an owner decision (`docs/acceptance/G3-macos.md` §B2).
+
+**Resolution: owner decision 2026-12-06, option A, implemented test-only in `2ad6f8f`.**
+- Only the two JIT heap-growth assertions (`:377`, `:382` at `ae1c0da`) are removed.
+- Unchanged: the interpreter assertion at 36,000 and 72,000 samples, both positive controls at both lengths, the 200 / 300 KiB budget-exactness test, `perf.HEAP_GROWTH_MAX_KIB = 256`.
+- The two JIT runs still execute and assert their sample counts (`interval.n`, `drawcalls.n`) and `problems = {}` (which includes the 256 KiB budget). Their growth is printed to stderr as `perf_spec diagnostic (not asserted, F-03): …`.
+- Sandbox at `2ad6f8f` (Linux arm64, LuaJIT 2.1.1761786044): **40 of 40** isolated runs of the whole `perf_spec.lua` pass (22 successes each). The diagnostics over those 80 measurements: −0.3 to 0.8 KiB with traces freed, **5.9 to 107.2 KiB with traces counted**. The removed `< 32 KiB` assertion would have failed some of them again.
+- Comment-only correction in the same commit: `tests/app/session_recorder_spec.lua` no longer states that the native 46.6 KiB was trace memory.
+- Sandbox `make check` at `2ad6f8f` (Linux arm64, Xvfb, Mesa llvmpipe): `make check exit=0`, **718 successes / 0 failures / 0 errors**, smoke `runs=16`, render-check, shader-check, hidpi-sim (SIMULATED) OK. Its diagnostics: 0.0 / 23.1 KiB (36,000 samples) and 0.0 / 19.0 KiB (72,000 samples), traces freed / counted.
+- `tools/g3_mutations.sh` at `2ad6f8f`: **74 of 74 mutations detected**, including `perf-retains-samples` and `perf-heap-budget-relaxed` against `perf_spec.lua`.
+- `git diff --name-only ae1c0da..<final HEAD>` lists only `tests/` and `docs/` files, so the F-02 exception's no-game-code condition holds.
 
 ### 7.4 F-02: draw submission p95 4.492 ms (budget 4 ms)
 
@@ -270,13 +280,16 @@ These observations are consistent with system-level variation: CPU clock and pow
 
 The rest of the frame at the p95: update 0.293 ms plus draw 4.492 ms = 4.8 ms of the 16.67 ms frame, mean 60.0 FPS, 0 dropped sim time. Nothing was optimised (no speculative renderer or shader work). The global 4 ms budget, `src/app/perf.lua` and the FAIL verdict are unchanged.
 
+**Owner decision 2026-12-06: the narrow G3 exception (option A), exactly as documented** in `docs/acceptance/G3-macos.md` §B1 and `docs/plans/G3_PLAN.md` §18.16. It covers this one measurement for G3 closure and later G3 heads whose diff from `ae1c0da` touches no game code. The verdict recorded here stays `timing=FAIL`. G3 performance acceptance is judged at 60 Hz; the 120 Hz results at `b571bf0` stay FAIL (§1, §6).
+
 ### 7.5 What is not claimed
 
-- The F-01 fix is sandbox evidence until the native gate in `docs/acceptance/G3-macos.md` §A has passed.
+- The F-01 fix (approved by the owner on 2026-12-06) and the F-03 change are sandbox evidence until the native gate in `docs/acceptance/G3-macos.md` §A has passed.
+- The native 46.6 KiB of F-01 is not attributed conclusively to JIT traces (§7.2).
 - The JIT residual of the world-only control (at most 19.3 KiB in 370 sandbox runs) is not measured natively.
 - The native smoke, the injected-F3 run, render-check, shader-check and hidpi-sim at `ae1c0da` or later are NOT RUN. The last native gate pass was `b571bf0`.
-- F-02 is a native **FAIL** at `ae1c0da`. No cause is asserted, and no exception exists unless the owner grants one (`docs/acceptance/G3-macos.md` §B).
-- F-03 is not fixed. It can fail the native gate spuriously.
+- F-02 is a native **FAIL** at `ae1c0da`. No cause is asserted. The owner's narrow G3 exception (2026-12-06) accepts it for G3 closure only; it is not a pass.
+- F-03 is resolved test-only (§7.3). Its native pass rate is not measured separately; the gate runs it once.
 
 ## Appendix: per-file hashes of the two unsealed attempts
 

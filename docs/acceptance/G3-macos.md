@@ -12,16 +12,22 @@ Fill this in on the owner's MacBook Pro (Apple M3 Pro). Sandbox evidence (Linux,
 
 Details and evidence: `docs/evidence/G3-native-macos.md` §7.
 
+**Owner decisions (2026-12-06), after an independent review of `8e0e26c` (PASS).** Recorded in §B and `docs/plans/G3_PLAN.md` §18.16:
+- F-01 fix approved;
+- F-03: §B2 option A approved, implemented test-only in `2ad6f8f`;
+- F-02: §B1 option A approved, the narrow exception exactly as written;
+- G3 mandatory performance acceptance is evaluated at 60 Hz; the 120 Hz FAIL results stay recorded as FAIL;
+- every other passing soak budget at `ae1c0da` and the native captures at `b571bf0` are accepted.
+
 What remains:
-1. the owner decisions in §B;
-2. the gate-only native validation in §A;
-3. the manual review (§4) and the art approval (§5), all collected in the final checklist §C.
+1. the gate-only native validation in §A, at the HEAD named in the review request;
+2. the consolidated manual playtest in §D (the remaining visual items, P3-1 and the art rulings), collected in the final checklist §C.
 
 G3 cannot close without the owner's explicit approval, recorded here.
 
 ## A. Remaining native validation: the gate only (about 15 minutes)
 
-**Run it after the F-03 decision (§B2).** That decision fixes the HEAD the runner checks. Run it at the HEAD named in the review request.
+Run it at the HEAD named in the review request (the F-03 decision, §B2 option A, is implemented there). This is the only remaining native command.
 
 **What it covers:**
 - **F-01:** the recorder memory spec inside the full suite, the context in which it failed;
@@ -70,23 +76,25 @@ caffeinate -dims /bin/bash tools/g3_native_acceptance.sh "$REVIEWED" gate; echo 
 | Isolation | `isolation: OK (every file written by this execution …)` |
 | End | `native-acceptance: every step exited 0` |
 
-If the gate fails, send the folder name; no rerun without a decision. With §B2 option B, a failure at `perf_spec.lua:377` or `:382` alone is F-03, not a new finding.
+If the gate fails, send the folder name; no rerun without a decision.
 
-**Optional, measurement only (about 4 minutes):** how often the recorder memory spec passes natively in isolation. It measures the native JIT residual the sandbox put at 19.3 KiB at most; it is not acceptance evidence.
+`gate/make-check.log` also contains two `perf_spec diagnostic (not asserted, F-03)` lines, one per length: the JIT heap growth of the two JIT runs. They are diagnostics, not pass/fail, and not a measurement of the native F-01 figure.
 
-```sh
-P=.rocks/darwin-arm64
-export LUA_PATH="./?.lua;./?/init.lua;$PWD/$P/share/lua/5.1/?.lua;$PWD/$P/share/lua/5.1/?/init.lua;;" LUA_CPATH="$PWD/$P/lib/lua/5.1/?.so;;"
-for i in 1 2 3 4 5 6 7 8 9 10; do "$P/bin/busted" --lua=luajit -o utfTerminal --filter=retained tests/app/session_recorder_spec.lua | grep -a -E 'successes|session_recorder_spec.lua:[0-9]+:'; done
-```
-
-Expected: ten lines of `3 successes / 0 failures`.
+No other native run is requested: no soak, perf run, capture, monitor disconnection or repeated memory test.
 
 ## B. Owner decisions
 
-Claude grants no exception and changes no assertion that these decisions cover.
+Claude grants no exception and changes no assertion that these decisions cover. Both decisions below were taken by the owner on 2026-12-06.
 
 ### B1. F-02: a narrow G3 exception for draw submission p95?
+
+**Owner decision (2026-12-06): option A, the narrow exception exactly as documented.** The recorded text:
+
+> G3 exception, owner, 2026-12-06: the measured draw-submission p95 of 4.492 ms (budget 4 ms) in native set `g3-r3-native-ae1c0daf36ce-20261205-154057` is accepted for G3 closure only. It covers this measurement and later G3 heads whose diff from `ae1c0da` touches no game code (`src/`, `config/`, `levels/`, `art/`, `assets/`, shaders). It does not cover any other budget, machine or mode, and it does not carry into G4. The global 4 ms budget, `src/app/perf.lua` and the recorded FAIL verdict stay unchanged. The next native soak that includes renderer changes is judged against 4 ms.
+
+The soak verdict at `ae1c0da` stays `timing=FAIL`; the exception accepts it for G3 closure, it does not turn it into a pass.
+
+The analysis presented for the decision:
 
 **Measured (native, `ae1c0da`, set `…-20261205-154057`):**
 - draw submission p95 **4.492 ms** against the 4 ms budget: 0.492 ms or 12.3 % over;
@@ -107,6 +115,14 @@ Recommendation: **A**.
 
 ### B2. F-03: the two JIT heap assertions in `tests/app/perf_spec.lua`?
 
+**Owner decision (2026-12-06): option A. Implemented in `2ad6f8f` (test-only).**
+- Removed: the two JIT heap-growth assertions (traces freed `< 1 KiB`, traces counted `< 32 KiB`).
+- Unchanged: the interpreter retention assertion `< 1 KiB` at 36,000 and 72,000 samples; both positive controls at both lengths; the exact 200 / 300 KiB budget test; `perf.HEAP_GROWTH_MAX_KIB = 256`.
+- The two JIT runs still execute at both lengths. They assert both sample counts and `problems = {}`, which includes the 256 KiB production budget. Their heap growth is written to stderr as a diagnostic.
+- Sandbox: 40 of 40 isolated runs pass (was 31 of 40). Their diagnostics ranged −0.3 to 0.8 KiB with traces freed and 5.9 to 107.2 KiB with traces counted; the latter would have failed the removed `< 32 KiB` assertion. Evidence §7.3.
+
+The analysis presented for the decision:
+
 At unchanged `ae1c0da`, 9 of 40 isolated sandbox runs fail:
 - the JIT assertion with traces freed (`< 1 KiB`): 22.3–66.9 KiB;
 - the JIT assertion with traces counted (`< 32 KiB`): 32.5–108 KiB.
@@ -125,19 +141,41 @@ Recommendation: **A**. Retention detection is unchanged: the exact interpreter m
 
 | # | Item | Where | Owner result |
 |---|---|---|---|
-| 1 | F-03 decision (A / B / C) | §B2 | |
-| 2 | Native gate at the HEAD named after decision 1: runner exit 0, `make check exit=0`, 0 test failures, smoke 13/13 from this execution, injected keys `keys_ignored=7 overlay=off`, shader-check GL OK with 4 fallbacks, isolation OK; and the `luajit -v` output | §A | |
+| 1 | F-03 decision | §B2 | **A**, 2026-12-06 (implemented in `2ad6f8f`) |
+| 2 | Native gate at the reviewed HEAD: runner exit 0, `make check exit=0`, 0 test failures, smoke 13/13 from this execution, injected keys `keys_ignored=7 overlay=off`, shader-check GL OK with 4 fallbacks, isolation OK; and the `luajit -v` output | §A | |
 | 3 | Evidence folder name and `.tar.gz` handed to Claude, to be recorded in `docs/evidence/` | §A | |
-| 4 | F-02 decision: exception A (text as written or amended) or B | §B1 | |
-| 5 | The rest of the `ae1c0da` soak accepted as recorded: max interval 47.268 ms, missed-vsync proxy 0.006 %, update p95 0.293 ms, 0 dropped, heap 75.2 KiB, draw calls ≤ 76, canvas switches ≤ 11, texture 9.38 MiB | evidence §7.1 | |
-| 6 | G3 timing judged at 60 Hz. The 120 Hz (ProMotion target) results at `b571bf0` remain FAIL on the missed-vsync proxy and the soak maximum (N2). They are not re-judged. Acknowledge, or ask for a 120 Hz decision. | evidence §1, §6 | |
-| 7 | Captures at `b571bf0` accepted for G3: 60 Hz cinematic `mismatches=0`. The rendering code is unchanged since. | evidence §2 | |
-| 8 | Manual review on real displays, items 1–10 | §4 | |
-| 9 | P3-1: projectile contrast inside full-flash explosions, acceptable or the bounded bloom correction | §4 item 8a, §5 | |
-| 10 | Art approval: the R3 vertical slice, default preset (balanced proposed), outline never brightens, cinematic tuning | §5 | |
+| 4 | F-02 decision | §B1 | **A**, exception as written, 2026-12-06 |
+| 5 | The rest of the `ae1c0da` soak accepted as recorded: max interval 47.268 ms, missed-vsync proxy 0.006 %, update p95 0.293 ms, 0 dropped, heap 75.2 KiB, draw calls ≤ 76, canvas switches ≤ 11, texture 9.38 MiB | evidence §7.1 | **Accepted**, 2026-12-06 |
+| 6 | G3 timing judged at 60 Hz. The 120 Hz (ProMotion target) results at `b571bf0` remain FAIL on the missed-vsync proxy and the soak maximum (N2), not re-judged. | evidence §1, §6 | **60 Hz is the mandatory G3 acceptance rate**; 120 Hz FAILs stay recorded, 2026-12-06 |
+| 7 | Captures at `b571bf0` accepted for G3: 60 Hz cinematic `mismatches=0`. The rendering code is unchanged since. | evidence §2 | **Accepted**, 2026-12-06 |
+| 8 | Consolidated manual playtest, items D1–D8 | §D | |
+| 9 | P3-1: projectile contrast inside full-flash explosions, acceptable or the bounded bloom correction | §D item D6 | |
+| 10 | Art approval: the R3 vertical slice, default preset (balanced proposed), outline never brightens, cinematic tuning | §D item D8 | |
 | 11 | G3 closure, recorded here; merge of PR #5 only on a separate, explicit authorisation | — | |
 
 Not covered by this checklist: gamepad (not a G3 item), and native fractional DPI (hidpi-sim is SIMULATED).
+
+## D. Consolidated manual playtest (after the gate, about 15 minutes)
+
+It replaces walking through §4 and §5 separately; it covers every item of both. Use your normal displays.
+
+```sh
+cd /Volumes/kjdisk/projects/eagle-defense
+/Applications/love.app/Contents/MacOS/love . --arena=g3_showcase
+```
+
+Keys: **F6** cycles arenas (G2 terrain → G1 arena → G3 showcase), **1** lighting, **2** bloom, **3** CRT, **4** all post effects, **5** preset (subtle → balanced → cinematic), **F10** flash (full → reduced → off), **F4** integer/fit scaling. Play normally; drive and fire through the showcase explosions.
+
+| # | Check (covers) | Pass / fail / note |
+|---|---|---|
+| D1 | Window on the built-in Retina display, then on an external 1080p or 1440p display: crisp pixels, no blur, not too dark (§4.1) | |
+| D2 | During combat: muzzle, impacts, explosions, shells and the HQ beacon light nearby terrain; bloom only around them; the HUD never glows or darkens (§4.2, §4.3) | |
+| D3 | Press **5** three times during an explosion: compare subtle / balanced / cinematic; note which should be the default (§4.4, §5) | |
+| D4 | During an explosion press **1**, **2**, **4** (on/off each): toggles act at once; with **4** off the game is complete and readable (§4.5) | |
+| D5 | **F10** to reduced, then off: no flash, light or bloom impulse comes back; then F10 back to full (§4.6) | |
+| D6 | **P3-1.** Flash full, bloom on: watch shells crossing full-flash explosions. Then F10 reduced and compare. The shell stays visible (sandbox: 5.28 : 1 at full flash, 7.36 : 1 reduced). Acceptable as documented, or ask for the bounded bloom correction (shader change, separate authorisation) (§4.8a) | |
+| D7 | Drive into and fire from the forest: no light, glow or trail gives a tank or shell away; shells readable at forest edges and over every terrain (F6 through the arenas); **3** CRT on looks intentional, then off; gameplay feel unchanged (§4.7–4.10) | |
+| D8 | Art rulings: R3 vertical slice approved or change list; default preset; outline colours never brighten; cinematic bloom 1.15 / 0.28 (§5) | |
 
 ## A (earlier). Targeted native validation (N1/N2 tooling + the soak). RAN at `ae1c0da` on 2026-12-05; results in the status above.
 
@@ -320,5 +358,5 @@ Start with `/Applications/love.app/Contents/MacOS/love .` (opens the G2 terrain 
 | Default lighting preset (proposed: balanced) | |
 | Outline colours never brighten under light (R3 implementation decision, `docs/shaders/CONTRACTS.md` §7) | |
 | Cinematic preset tuning (bloom 1.15 / 0.28 to meet C1) | |
-| Native performance within budget (every `PERF` line `OK`; a `timing=FAIL` or `INCOMPLETE` line is not acceptance). At `ae1c0da` only draw submission p95 fails: decision §B1 | |
+| Native performance within budget (every `PERF` line `OK`; a `timing=FAIL` or `INCOMPLETE` line is not acceptance). At `ae1c0da` only draw submission p95 fails: **owner exception granted 2026-12-06**, §B1 (judged at 60 Hz) | decided |
 | Projectile contrast inside full-flash explosions (P3-1): accept as documented, or ask for the bounded bloom correction | |
