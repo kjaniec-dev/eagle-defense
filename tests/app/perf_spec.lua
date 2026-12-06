@@ -369,17 +369,36 @@ describe("perf retained memory, real collectgarbage", function()
         assert.are.equal(case.samples, cap.drawcalls.n)
         assert.are.same({}, rep.problems)
         assert.is_true(math.abs(growth(rep)) < 1, "growth " .. growth(rep) .. " KiB")
-        -- JIT on (as in the game): the recording runs compiled; the
-        -- baselines exclude trace memory (jit_free above), so nothing may
-        -- remain of the capture's own data either.
-        local _, rep2 = soak(600, case.hz, nil, jit_free)
-        assert.are.same({}, rep2.problems)
-        assert.is_true(math.abs(growth(rep2)) < 1, "growth " .. growth(rep2) .. " KiB")
-        -- JIT on, exactly as the game measures (traces compiled after the
-        -- baseline count): a one-off few KiB, independent of length.
-        local _, rep3 = soak(600, case.hz)
-        assert.are.same({}, rep3.problems)
-        assert.is_true(math.abs(growth(rep3)) < 32, "growth " .. growth(rep3) .. " KiB")
+        -- JIT on (as in the game), twice: with trace memory freed before
+        -- both baselines (jit_free above), and exactly as the game measures
+        -- (traces compiled after the baseline count). Both recordings run
+        -- compiled and must stay structurally clean, including the
+        -- production heap budget (perf.HEAP_GROWTH_MAX_KIB) in `problems`.
+        --
+        -- Their heap growth is NOT asserted (F-03, owner decision B2 option
+        -- A, docs/acceptance/G3-macos.md): collectgarbage("count") also
+        -- counts LuaJIT compiler memory (traces and grow-only compiler
+        -- buffers), which differs between identical runs (sandbox: 22-67 KiB
+        -- with traces freed, 5-108 KiB with traces counted). Retention is
+        -- asserted exactly by the interpreter measurement above and by the
+        -- positive controls below; the JIT figures are diagnostics only.
+        local cap2, rep2 = soak(600, case.hz, nil, jit_free)
+        local cap3, rep3 = soak(600, case.hz)
+        for _, r in ipairs({ { cap2, rep2 }, { cap3, rep3 } }) do
+          assert.are.equal(case.samples, r[1].interval.n)
+          assert.are.equal(case.samples, r[1].drawcalls.n)
+          assert.are.same({}, r[2].problems)
+          assert.is_number(growth(r[2])) -- reported, not bounded
+        end
+        io.stderr:write(
+          ("perf_spec diagnostic (not asserted, F-03): %d samples, JIT heap growth"):format(
+            case.samples
+          )
+            .. (" %.1f KiB traces freed, %.1f KiB traces counted\n"):format(
+              growth(rep2),
+              growth(rep3)
+            )
+        )
       end
     )
 

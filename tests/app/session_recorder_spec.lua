@@ -113,8 +113,9 @@ describe("session recorder: retained memory (real collectgarbage)", function()
   --
   -- JIT on, as in the game: collectgarbage("count") also counts LuaJIT's
   -- compiler memory, which differs between identical runs. Compiled traces
-  -- (hundreds of KiB in a fresh process, 46.6 KiB in the native gate at
-  -- ae1c0da) are freed before each count; the compiler's grow-only buffers
+  -- (hundreds of KiB in a fresh sandbox process; the native 46.6 KiB of the
+  -- ae1c0da gate is consistent with them, but its trace memory was not
+  -- measured) are freed before each count; the compiler's grow-only buffers
   -- are not (steps of 8 or 16 KiB, at most 19 KiB in 300 sandbox runs). The
   -- original JIT assertions keep their original bounds on top of that.
   --
