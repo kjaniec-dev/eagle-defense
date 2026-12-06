@@ -1,6 +1,6 @@
 # G3 — Visual vertical slice: implementation plan (v1, APPROVED)
 
-Status: **APPROVED** (owner, 2026-11-28) after an independent review of `7cd1739` (PASS with bounded clarifications). The owner approved G3-D1 … G3-D12 with the clarifications C1–C8 recorded in **§18**, which are binding and take precedence over any earlier text in this plan where the two differ. Implementation runs on `g3/visual-slice`. R1 was approved on 2026-11-29 (§18.12); **R2 is authorised and stops at the R2 art review gate** (§18.10). The owner approved the independent R2 review and authorised **one complete R2 fix pass** on 2026-11-29 (§18.13). After an independent review of the fix pass, the owner granted **final R2 art approval** and **authorised R3** on 2026-11-29 (§18.14). R3 stops at the independent R3 review and the owner's visual approval; G4 is not started.
+Status: **APPROVED** (owner, 2026-11-28) after an independent review of `7cd1739` (PASS with bounded clarifications). The owner approved G3-D1 … G3-D12 with the clarifications C1–C8 recorded in **§18**, which are binding and take precedence over any earlier text in this plan where the two differ. Implementation runs on `g3/visual-slice`. R1 was approved on 2026-11-29 (§18.12); **R2 is authorised and stops at the R2 art review gate** (§18.10). The owner approved the independent R2 review and authorised **one complete R2 fix pass** on 2026-11-29 (§18.13). After an independent review of the fix pass, the owner granted **final R2 art approval** and **authorised R3** on 2026-11-29 (§18.14). R3 stops at the independent R3 review and the owner's visual approval; G4 is not started. **G3 acceptance complete (owner, 2026-12-06), pending merge** (§18.17): the final native gate passed at `52f3be8` and the owner's manual acceptance is APPROVED. Merge only on explicit owner authorisation.
 
 This draft already includes an internal pre-review by an independent, read-only Opus reviewer. Its 4 blockers and 14 should-fix items are resolved in the text: the golden diff guard, forest concealment under lighting and bloom, the turret skin, the HUD module location, measurable thresholds, a tick-only presentation clock, a non-vacuous purity test, pixel checks under LÖVE, art sources kept out of the shipped `assets/`, capture sizes on Retina and Xvfb, the render check on the terrain layer, post-FX inside the smoke-checked canvas, the palette-LUT method, an animated terrain layer, measurable performance metrics, the "before" renderer, and the rule scopes from ART_DIRECTION.
 
@@ -737,3 +737,23 @@ An independent review of `8e0e26c2dfcfe6aacba66a11c17b7e01f69133cb` passed. The 
 - **Accepted as recorded:** every other passing soak budget at `ae1c0da`, and the native captures at `b571bf0`.
 
 Remaining: one native gate run (`tools/g3_native_acceptance.sh <reviewed HEAD> gate`) and one consolidated manual playtest including P3-1 (`docs/acceptance/G3-macos.md` §D). No further soak, perf runs, captures or native memory tests. No G4, and no merge without explicit owner authorisation.
+
+### 18.17 G3 final native gate and owner manual acceptance (2026-12-06)
+
+**Final native gate: PASS.** The owner ran `tools/g3_native_acceptance.sh 52f3be807d41371ef700758488c11796be9c3043 gate` on the MacBook Pro (Apple M3 Pro, macOS 27.2, LÖVE 11.5, Metal-backed OpenGL 4.1, 4 displays online). Set `native-evidence/g3-r3-native-52f3be807d41-20261206-111840/`, recorded in `docs/evidence/G3-native-macos.md` §8 (82/82 checksums, archive and provenance verified):
+- runner exit 0; `make check exit=0`; busted 718 / 0 failures / 0 errors / 0 pending; lint 262 files, 0 warnings / 0 errors;
+- native smoke 13/13 from this execution; the three simulation hashes `581f15d4`, `ac2a42a0`, `615951bb` unchanged; native Retina `dpi=2.00`, `mismatches=0`; injected keys `keys_ignored=7 overlay=off`;
+- shader-check GL 28/28 and the four fallbacks OK; render-check OK; hidpi-sim 8/8 (SIMULATED); isolation OK;
+- LuaJIT 2.1.1795119671 (owner-reported `luajit -v`, not in the sealed set).
+
+**Owner manual acceptance: APPROVED** (`docs/acceptance/G3-macos.md` §C, §D). D1–D8 all PASS:
+- the R3 visual vertical slice is approved; no additional art changes;
+- balanced is the default preset;
+- outline colours stay dark (never brighten under light);
+- cinematic bloom tuning 1.15 / 0.28;
+- P3-1 (projectile visibility inside full-flash explosions) accepted as documented; no shader correction;
+- CRT optional and off by default.
+
+The F-02 exception conditions of §18.16 are unchanged: the historical timing FAIL verdicts and the global 4 ms budget are preserved, and the exception does not carry into G4.
+
+**G3 acceptance is complete, pending merge.** The closeout commit changes documentation only. PR #5 is merged only on a separate, explicit owner authorisation. G4 is not started.

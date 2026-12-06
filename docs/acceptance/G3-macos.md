@@ -2,7 +2,13 @@
 
 Fill this in on the owner's MacBook Pro (Apple M3 Pro). Sandbox evidence (Linux, Xvfb, Mesa llvmpipe software GL) does **not** count here: it proves structure (passes, pixels, canvases, draw calls) but never native rendering, GPU performance, frame pacing, ProMotion or controller behaviour. Plan: `docs/plans/G3_PLAN.md` §10, §12, §14 and §18.14; shader contracts `docs/shaders/CONTRACTS.md`; review material `docs/art/g3-r3/README.md`.
 
-**Status (2026-12-05).**
+**Status (2026-12-06): G3 ACCEPTED by the owner — complete, pending merge.**
+- The final native gate (§A) **passed** at the reviewed HEAD `52f3be807d41371ef700758488c11796be9c3043` on 2026-12-06: runner exit 0, set `native-evidence/g3-r3-native-52f3be807d41-20261206-111840/` (evidence §8).
+- The owner's consolidated manual playtest (§D) passed: **D1–D8 all PASS**, owner manual acceptance **APPROVED** 2026-12-06 (§C, §4, §5).
+- The F-02 exception conditions (§B1) are unchanged: historical timing FAIL verdicts and the global 4 ms budget stay; the exception does not carry into G4.
+- Merge of PR #5 only on a separate, explicit owner authorisation. G4 is not started.
+
+**Earlier status (2026-12-05).**
 - The full matrix (§1–3) ran at `b571bf0`: at 120 Hz on 2026-12-03, and targeted at 60 Hz on 2026-12-04.
 - The targeted validation ran at `ae1c0da` on 2026-12-05 (`gate soak`, 60 Hz, set `…-20261205-154057`). Runner exit 1:
   - the gate stopped at one unit test, a test defect, fixed in the test (F-01);
@@ -19,13 +25,15 @@ Details and evidence: `docs/evidence/G3-native-macos.md` §7.
 - G3 mandatory performance acceptance is evaluated at 60 Hz; the 120 Hz FAIL results stay recorded as FAIL;
 - every other passing soak budget at `ae1c0da` and the native captures at `b571bf0` are accepted.
 
-What remains:
+What remained (both done on 2026-12-06, see the status above):
 1. the gate-only native validation in §A, at the HEAD named in the review request;
 2. the consolidated manual playtest in §D (the remaining visual items, P3-1 and the art rulings), collected in the final checklist §C.
 
-G3 cannot close without the owner's explicit approval, recorded here.
+G3 cannot close without the owner's explicit approval, recorded here: **recorded 2026-12-06** (§C item 11).
 
 ## A. Remaining native validation: the gate only (about 15 minutes)
+
+**Result (2026-12-06): PASS** at `52f3be807d41371ef700758488c11796be9c3043`, set `g3-r3-native-52f3be807d41-20261206-111840`, runner exit 0, failed steps 0. Busted 718 / 0 failures / 0 errors / 0 pending; lint 262 files, 0 warnings / 0 errors; smoke 13/13 from this execution; sim hashes `581f15d4`, `ac2a42a0`, `615951bb` unchanged; native Retina `dpi=2.00`, `mismatches=0`; injected keys `keys_ignored=7 overlay=off`; shader-check GL 28/28 and 4 fallbacks OK; render-check OK; hidpi-sim 8/8 (SIMULATED); isolation OK; 4 displays online; `luajit -v`: LuaJIT 2.1.1795119671 (owner-reported). Checksums 82/82, archive and provenance verified: `docs/evidence/G3-native-macos.md` §8.
 
 Run it at the HEAD named in the review request (the F-03 decision, §B2 option A, is implemented there). This is the only remaining native command.
 
@@ -142,16 +150,16 @@ Recommendation: **A**. Retention detection is unchanged: the exact interpreter m
 | # | Item | Where | Owner result |
 |---|---|---|---|
 | 1 | F-03 decision | §B2 | **A**, 2026-12-06 (implemented in `2ad6f8f`) |
-| 2 | Native gate at the reviewed HEAD: runner exit 0, `make check exit=0`, 0 test failures, smoke 13/13 from this execution, injected keys `keys_ignored=7 overlay=off`, shader-check GL OK with 4 fallbacks, isolation OK; and the `luajit -v` output | §A | |
-| 3 | Evidence folder name and `.tar.gz` handed to Claude, to be recorded in `docs/evidence/` | §A | |
+| 2 | Native gate at the reviewed HEAD: runner exit 0, `make check exit=0`, 0 test failures, smoke 13/13 from this execution, injected keys `keys_ignored=7 overlay=off`, shader-check GL OK with 4 fallbacks, isolation OK; and the `luajit -v` output | §A | **PASS** at `52f3be8`, 2026-12-06: all items as listed; 718 / 0 / 0 / 0; LuaJIT 2.1.1795119671 |
+| 3 | Evidence folder name and `.tar.gz` handed to Claude, to be recorded in `docs/evidence/` | §A | `g3-r3-native-52f3be807d41-20261206-111840` + `.tar.gz` (sha256 `e25c5ee7…c3b8`); 82/82 verified, recorded in evidence §8 and `native-sums/` |
 | 4 | F-02 decision | §B1 | **A**, exception as written, 2026-12-06 |
 | 5 | The rest of the `ae1c0da` soak accepted as recorded: max interval 47.268 ms, missed-vsync proxy 0.006 %, update p95 0.293 ms, 0 dropped, heap 75.2 KiB, draw calls ≤ 76, canvas switches ≤ 11, texture 9.38 MiB | evidence §7.1 | **Accepted**, 2026-12-06 |
 | 6 | G3 timing judged at 60 Hz. The 120 Hz (ProMotion target) results at `b571bf0` remain FAIL on the missed-vsync proxy and the soak maximum (N2), not re-judged. | evidence §1, §6 | **60 Hz is the mandatory G3 acceptance rate**; 120 Hz FAILs stay recorded, 2026-12-06 |
 | 7 | Captures at `b571bf0` accepted for G3: 60 Hz cinematic `mismatches=0`. The rendering code is unchanged since. | evidence §2 | **Accepted**, 2026-12-06 |
-| 8 | Consolidated manual playtest, items D1–D8 | §D | |
-| 9 | P3-1: projectile contrast inside full-flash explosions, acceptable or the bounded bloom correction | §D item D6 | |
-| 10 | Art approval: the R3 vertical slice, default preset (balanced proposed), outline never brightens, cinematic tuning | §D item D8 | |
-| 11 | G3 closure, recorded here; merge of PR #5 only on a separate, explicit authorisation | — | |
+| 8 | Consolidated manual playtest, items D1–D8 | §D | **D1–D8 all PASS**, 2026-12-06 |
+| 9 | P3-1: projectile contrast inside full-flash explosions, acceptable or the bounded bloom correction | §D item D6 | **Accepted as documented**; no shader correction, 2026-12-06 |
+| 10 | Art approval: the R3 vertical slice, default preset (balanced proposed), outline never brightens, cinematic tuning | §D item D8 | **Approved**: R3 slice; balanced default; outline colours stay dark; cinematic 1.15 / 0.28; CRT optional, off by default; no further art changes, 2026-12-06 |
+| 11 | G3 closure, recorded here; merge of PR #5 only on a separate, explicit authorisation | — | **Owner manual acceptance APPROVED 2026-12-06. G3 acceptance complete, pending merge** (no merge authorisation yet) |
 
 Not covered by this checklist: gamepad (not a G3 item), and native fractional DPI (hidpi-sim is SIMULATED).
 
@@ -168,14 +176,14 @@ Keys: **F6** cycles arenas (G2 terrain → G1 arena → G3 showcase), **1** ligh
 
 | # | Check (covers) | Pass / fail / note |
 |---|---|---|
-| D1 | Window on the built-in Retina display, then on an external 1080p or 1440p display: crisp pixels, no blur, not too dark (§4.1) | |
-| D2 | During combat: muzzle, impacts, explosions, shells and the HQ beacon light nearby terrain; bloom only around them; the HUD never glows or darkens (§4.2, §4.3) | |
-| D3 | Press **5** three times during an explosion: compare subtle / balanced / cinematic; note which should be the default (§4.4, §5) | |
-| D4 | During an explosion press **1**, **2**, **4** (on/off each): toggles act at once; with **4** off the game is complete and readable (§4.5) | |
-| D5 | **F10** to reduced, then off: no flash, light or bloom impulse comes back; then F10 back to full (§4.6) | |
-| D6 | **P3-1.** Flash full, bloom on: watch shells crossing full-flash explosions. Then F10 reduced and compare. The shell stays visible (sandbox: 5.28 : 1 at full flash, 7.36 : 1 reduced). Acceptable as documented, or ask for the bounded bloom correction (shader change, separate authorisation) (§4.8a) | |
-| D7 | Drive into and fire from the forest: no light, glow or trail gives a tank or shell away; shells readable at forest edges and over every terrain (F6 through the arenas); **3** CRT on looks intentional, then off; gameplay feel unchanged (§4.7–4.10) | |
-| D8 | Art rulings: R3 vertical slice approved or change list; default preset; outline colours never brighten; cinematic bloom 1.15 / 0.28 (§5) | |
+| D1 | Window on the built-in Retina display, then on an external 1080p or 1440p display: crisp pixels, no blur, not too dark (§4.1) | PASS |
+| D2 | During combat: muzzle, impacts, explosions, shells and the HQ beacon light nearby terrain; bloom only around them; the HUD never glows or darkens (§4.2, §4.3) | PASS |
+| D3 | Press **5** three times during an explosion: compare subtle / balanced / cinematic; note which should be the default (§4.4, §5) | PASS; balanced as default |
+| D4 | During an explosion press **1**, **2**, **4** (on/off each): toggles act at once; with **4** off the game is complete and readable (§4.5) | PASS |
+| D5 | **F10** to reduced, then off: no flash, light or bloom impulse comes back; then F10 back to full (§4.6) | PASS |
+| D6 | **P3-1.** Flash full, bloom on: watch shells crossing full-flash explosions. Then F10 reduced and compare. The shell stays visible (sandbox: 5.28 : 1 at full flash, 7.36 : 1 reduced). Acceptable as documented, or ask for the bounded bloom correction (shader change, separate authorisation) (§4.8a) | PASS; accepted as documented, no correction |
+| D7 | Drive into and fire from the forest: no light, glow or trail gives a tank or shell away; shells readable at forest edges and over every terrain (F6 through the arenas); **3** CRT on looks intentional, then off; gameplay feel unchanged (§4.7–4.10) | PASS; CRT optional, off by default |
+| D8 | Art rulings: R3 vertical slice approved or change list; default preset; outline colours never brighten; cinematic bloom 1.15 / 0.28 (§5) | PASS; all approved, no art changes |
 
 ## A (earlier). Targeted native validation (N1/N2 tooling + the soak). RAN at `ae1c0da` on 2026-12-05; results in the status above.
 
@@ -213,17 +221,19 @@ The last line is `native-acceptance: every step exited 0` or `native-acceptance:
 
 ## Environment
 
+Filled from the final native gate (§A) of 2026-12-06. The earlier full-matrix runs at `b571bf0` and `ae1c0da` are recorded in `docs/evidence/G3-native-macos.md` §1, §2 and §7.
+
 | Field | Value |
 |---|---|
-| Date | |
-| Mac model / chip | MacBook Pro, Apple M3 Pro (expected) |
-| macOS version | |
-| Displays used and refresh rates (`env/displays.txt`; reported and measured rates in the perf reports) | |
-| Low Power Mode off, on power (`env/machine.txt`) | |
-| LÖVE version (`love --version`, 11.5 expected) | |
-| Renderer (from the SMOKE / SHADER-CHECK / PERF lines) | |
-| Commit SHA: the reviewed HEAD (first lines of `SUMMARY.txt`; the runner refuses any other) | |
-| Evidence folder (`native-evidence/g3-r3-native-…`) | |
+| Date | 2026-12-06, 11:18:41 – 11:33:48 +0100 |
+| Mac model / chip | MacBook Pro `Mac15,7`, Apple M3 Pro |
+| macOS version | 27.2 (26B123) |
+| Displays used and refresh rates (`env/displays.txt`; reported and measured rates in the perf reports) | 4 online; smoke on display 1 of 4, the built-in 3456 × 2234 Retina (`dpi=2.00`). No perf run in the gate, so no refresh rate is judged. |
+| Low Power Mode off, on power (`env/machine.txt`) | Low Power Mode 0, AC power (not required for the gate) |
+| LÖVE version (`love --version`, 11.5 expected) | LÖVE 11.5 (Mysterious Mysteries), `/Applications/love.app` |
+| Renderer (from the SMOKE / SHADER-CHECK / PERF lines) | `OpenGL / 4.1 Metal - 91.7 / Apple / Apple M3 Pro` |
+| Commit SHA: the reviewed HEAD (first lines of `SUMMARY.txt`; the runner refuses any other) | `52f3be807d41371ef700758488c11796be9c3043`, worktree clean |
+| Evidence folder (`native-evidence/g3-r3-native-…`) | `native-evidence/g3-r3-native-52f3be807d41-20261206-111840/` (+ `.tar.gz`) |
 
 ## 0. Before you start
 
@@ -271,6 +281,8 @@ The last line is `native-acceptance: every step exited 0` or `native-acceptance:
 - `shader-check[gl]: SHADER-CHECK OK suite=all … renderer=OpenGL / 4.1 Metal …` and the four `fallback-*` runs OK. The GLES run is Linux-only.
 - **DPI: native vs simulated.** The SMOKE lines (`logical=… physical=… dpi=2.00`) come from the real Retina window and are the **native** DPI evidence: logical `960x540` is a physical 1920 × 1080 at 3×, and `1280x720` is 2560 × 1440 at 4×. `hidpi-sim: OK` is **SIMULATED** HiDPI (simulated resource DPI 1 / 1.25 / 1.5 / 2 on the real DPI-2 window). It is not native fractional-DPI testing.
 - Native shader-on canvases may differ from the sandbox only within the C5 tolerance (max per-channel Δ ≤ 8/255, ≤ 2 % of pixels). Shader-off canvases are palette-index identical (1/255 rounding allowed).
+
+*The two tables below belong to the full §1–3 matrix, which ran at `b571bf0` and `ae1c0da`; its results are recorded in `docs/evidence/G3-native-macos.md` §1, §2 and §7, and are not copied here. The final gate's results are in §A.*
 
 | Check | Result |
 |---|---|
@@ -338,25 +350,25 @@ Start with `/Applications/love.app/Contents/MacOS/love .` (opens the G2 terrain 
 
 | # | Check | Result |
 |---|---|---|
-| 1 | Showcase at 3× (1080p) and 4× (1440p) and on the built-in Retina display, shader-on: crisp pixel art, no blur, not too dark | |
-| 2 | Lighting visibly lights nearby terrain during combat (muzzle, impacts, explosions, projectiles, the HQ beacon) while everything stays readable | |
-| 3 | Bloom is restrained and only around projectiles, flashes, explosions and the beacon; the HUD never glows or darkens | |
-| 4 | Presets subtle / balanced / cinematic compared; balanced proposed as the default | |
-| 5 | Toggles 1–5 work during an active explosion; post off (4) is a complete, readable game | |
-| 6 | Flash reduced / off also removes light and bloom impulses (no flash comes back through the lighting) | |
-| 7 | Forest: no light, glow or trail gives away a tank or shell inside the forest | |
-| 8 | Projectiles stay readable through explosions, at forest edges and over every terrain | |
-| 8a | **Known limitation (R3 review P3-1).** A shell right inside a full-flash explosion with bloom on reaches 5.28 : 1 core/outline contrast (sandbox; 7.36 : 1 with flash reduced, 7.53 : 1 with flash off). This case is outside the C1 gate, which measures the shell against the terrain under it, and the shell is never obscured (occlusion streak 0). Look at it in the showcase: run `/Applications/love.app/Contents/MacOS/love . --arena=g3_showcase` (F6), watch shells crossing the explosions, then press F10 for flash reduced. Acceptable / not acceptable. If not acceptable, see the bounded bloom correction in `docs/evidence/G3-R3.md`. | |
-| 9 | CRT on (3) looks intentional and optional; off by default | |
-| 10 | Gameplay feel unchanged (no extra playtest needed unless something feels different) | |
+| 1 | Showcase at 3× (1080p) and 4× (1440p) and on the built-in Retina display, shader-on: crisp pixel art, no blur, not too dark | PASS (D1) |
+| 2 | Lighting visibly lights nearby terrain during combat (muzzle, impacts, explosions, projectiles, the HQ beacon) while everything stays readable | PASS (D2) |
+| 3 | Bloom is restrained and only around projectiles, flashes, explosions and the beacon; the HUD never glows or darkens | PASS (D2) |
+| 4 | Presets subtle / balanced / cinematic compared; balanced proposed as the default | PASS; balanced approved as default (D3) |
+| 5 | Toggles 1–5 work during an active explosion; post off (4) is a complete, readable game | PASS (D4) |
+| 6 | Flash reduced / off also removes light and bloom impulses (no flash comes back through the lighting) | PASS (D5) |
+| 7 | Forest: no light, glow or trail gives away a tank or shell inside the forest | PASS (D7) |
+| 8 | Projectiles stay readable through explosions, at forest edges and over every terrain | PASS (D7) |
+| 8a | **Known limitation (R3 review P3-1).** A shell right inside a full-flash explosion with bloom on reaches 5.28 : 1 core/outline contrast (sandbox; 7.36 : 1 with flash reduced, 7.53 : 1 with flash off). This case is outside the C1 gate, which measures the shell against the terrain under it, and the shell is never obscured (occlusion streak 0). Look at it in the showcase: run `/Applications/love.app/Contents/MacOS/love . --arena=g3_showcase` (F6), watch shells crossing the explosions, then press F10 for flash reduced. Acceptable / not acceptable. If not acceptable, see the bounded bloom correction in `docs/evidence/G3-R3.md`. | **Acceptable**: accepted as documented, no shader correction (D6, 2026-12-06) |
+| 9 | CRT on (3) looks intentional and optional; off by default | PASS; optional, off by default (D7) |
+| 10 | Gameplay feel unchanged (no extra playtest needed unless something feels different) | PASS (D7) |
 
 ## 5. Owner art approval (G3_PLAN §11.3)
 
 | Decision | Owner ruling |
 |---|---|
-| R3 visual vertical slice | approve / change list |
-| Default lighting preset (proposed: balanced) | |
-| Outline colours never brighten under light (R3 implementation decision, `docs/shaders/CONTRACTS.md` §7) | |
-| Cinematic preset tuning (bloom 1.15 / 0.28 to meet C1) | |
+| R3 visual vertical slice | **approved** 2026-12-06; no change list |
+| Default lighting preset (proposed: balanced) | **balanced** approved 2026-12-06 |
+| Outline colours never brighten under light (R3 implementation decision, `docs/shaders/CONTRACTS.md` §7) | **approved**: outline colours stay dark, 2026-12-06 |
+| Cinematic preset tuning (bloom 1.15 / 0.28 to meet C1) | **approved** 2026-12-06 |
 | Native performance within budget (every `PERF` line `OK`; a `timing=FAIL` or `INCOMPLETE` line is not acceptance). At `ae1c0da` only draw submission p95 fails: **owner exception granted 2026-12-06**, §B1 (judged at 60 Hz) | decided |
-| Projectile contrast inside full-flash explosions (P3-1): accept as documented, or ask for the bounded bloom correction | |
+| Projectile contrast inside full-flash explosions (P3-1): accept as documented, or ask for the bounded bloom correction | **accepted as documented**, no shader correction, 2026-12-06 |

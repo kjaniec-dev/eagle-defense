@@ -1,6 +1,6 @@
 # G3 R3 — native macOS evidence and the N1/N2 acceptance-tooling corrections
 
-**Evidence classes are kept apart.** The native sets below were produced by the owner on the MacBook Pro (Apple M3 Pro, macOS 27.2, LÖVE 11.5, renderer `OpenGL / 4.1 Metal - 91.7 / Apple / Apple M3 Pro`) at the reviewed HEAD `b571bf082825c3040b58e5043b5a744aa89079cc`. They are preserved unchanged in `native-evidence/` (ignored by Git, never removed by `make clean`). Everything this document says about the tooling corrections themselves is SANDBOX evidence (Linux, Xvfb, Mesa llvmpipe) until the targeted native validation in `docs/acceptance/G3-macos.md` §A has been run. §7 records the native run of that validation at `ae1c0daf36ce38b5c1fc7f6245f5b4623c774563` (2026-12-05) and the findings F-01 to F-03.
+**Evidence classes are kept apart.** The native sets below were produced by the owner on the MacBook Pro (Apple M3 Pro, macOS 27.2, LÖVE 11.5, renderer `OpenGL / 4.1 Metal - 91.7 / Apple / Apple M3 Pro`) at the reviewed HEAD `b571bf082825c3040b58e5043b5a744aa89079cc`. They are preserved unchanged in `native-evidence/` (ignored by Git, never removed by `make clean`). Everything this document says about the tooling corrections themselves is SANDBOX evidence (Linux, Xvfb, Mesa llvmpipe) until the targeted native validation in `docs/acceptance/G3-macos.md` §A has been run. §7 records the native run of that validation at `ae1c0daf36ce38b5c1fc7f6245f5b4623c774563` (2026-12-05) and the findings F-01 to F-03. §8 records the final native gate at `52f3be807d41371ef700758488c11796be9c3043` (2026-12-06), which passed, and the owner's manual acceptance of G3.
 
 ## 1. Preserved native sets
 
@@ -13,6 +13,7 @@ Each set's full per-file manifest is committed in `docs/evidence/native-sums/<se
 | `g3-r3-native60-b571bf082825-20261204-185810` | 60 Hz retest attempt 2. The Cinematic t406 capture passed (`mismatches=0`; PNGs byte-identical to attempt 3). Both 1440p perf runs exited 0 within about 1 s, with **no output and no report**. The retest script classified them `SETUP INVALID` and stopped. The cause is not recorded (the logs hold only the command line). The folder has no `SHA256SUMS` or archive. | 12 | **post hoc**, as above | none |
 | `g3-r3-native60-b571bf082825-20261204-185843` | 60 Hz retest attempt 3, **the retest result** (§2). | 20 | own `SHA256SUMS`, 20/20 verified 2026-12-04 | `.tar.gz` sha256 `af2b89bc697a1fb0eb59f77c7c9be644bdcf104e1a451f13f29c92ebbc9fb188`; its contents equal the folder (only macOS AppleDouble `._*` entries added by `tar`) |
 | `g3-r3-native-ae1c0daf36ce-20261205-154057` | Targeted native validation (§A) at `ae1c0da`, steps `gate soak`, 60 Hz, 1 display online. Runner exit 1, 3 failed steps: the gate stopped at one unit test (F-01), so the smoke count found no smoke run, and the soak failed one timing budget (F-02). §7. | 10 (and the empty `gate/build/`) | own `SHA256SUMS`, 10/10 verified 2026-12-05; committed copy in `native-sums/` | `.tar.gz` sha256 `736d679c893fbd61dd8a53b3ab3d10f7d76d4fb871066d9ee509804f1e315c91`; its contents equal the folder (only macOS AppleDouble `._*` entries added by `tar`) |
+| `g3-r3-native-52f3be807d41-20261206-111840` | **Final native gate** (§A) at `52f3be8`, step `gate`, 4 displays online. **Runner exit 0, 0 failed steps.** §8. | 83 (82 listed in `SHA256SUMS`, plus `SHA256SUMS`) | own `SHA256SUMS`, 82/82 verified 2026-12-06; committed copy in `native-sums/` | `.tar.gz` sha256 `e25c5ee7af833074de1a7d6e82127a230fd9edb2e44854afd959c4cc8ce1c3b8`; its contents equal the folder (only macOS AppleDouble `._*` entries added by `tar`; 82/82 verify inside the extracted copy) |
 
 **Provenance.**
 - All three 60 Hz attempts were made by the targeted retest script `build/g3_60hz_retest.sh`, which is gitignored and was handed to the owner for investigation N3. The sandbox copy has sha256 `1f03318474011d7859d2d5d47878dcf1af050baa7f77cece43ff934642a3c0ea`. The summaries match its output format line for line. The copy the owner ran is not in the evidence, so its hash is not proven.
@@ -284,12 +285,68 @@ The rest of the frame at the p95: update 0.293 ms plus draw 4.492 ms = 4.8 ms of
 
 ### 7.5 What is not claimed
 
-- The F-01 fix (approved by the owner on 2026-12-06) and the F-03 change are sandbox evidence until the native gate in `docs/acceptance/G3-macos.md` §A has passed.
+- The F-01 fix (approved by the owner on 2026-12-06) and the F-03 change are sandbox evidence until the native gate in `docs/acceptance/G3-macos.md` §A has passed. *(The gate passed natively at `52f3be8` on 2026-12-06, §8.)*
 - The native 46.6 KiB of F-01 is not attributed conclusively to JIT traces (§7.2).
 - The JIT residual of the world-only control (at most 19.3 KiB in 370 sandbox runs) is not measured natively.
-- The native smoke, the injected-F3 run, render-check, shader-check and hidpi-sim at `ae1c0da` or later are NOT RUN. The last native gate pass was `b571bf0`.
+- The native smoke, the injected-F3 run, render-check, shader-check and hidpi-sim at `ae1c0da` or later are NOT RUN. The last native gate pass was `b571bf0`. *(Superseded on 2026-12-06: the native gate passed at `52f3be8`, §8.)*
 - F-02 is a native **FAIL** at `ae1c0da`. No cause is asserted. The owner's narrow G3 exception (2026-12-06) accepts it for G3 closure only; it is not a pass.
 - F-03 is resolved test-only (§7.3). Its native pass rate is not measured separately; the gate runs it once.
+
+## 8. Final native gate at `52f3be8` (`…-20261206-111840`) and owner acceptance
+
+The owner ran §A of `docs/acceptance/G3-macos.md` on 2026-12-06 at `52f3be807d41371ef700758488c11796be9c3043`, the reviewed HEAD:
+- command: `caffeinate -dims /bin/bash tools/g3_native_acceptance.sh 52f3be807d41371ef700758488c11796be9c3043 gate`;
+- machine: MacBook Pro `Mac15,7`, Apple M3 Pro, macOS 27.2 (26B123), LÖVE 11.5 at `/Applications/love.app`, renderer `OpenGL / 4.1 Metal - 91.7 / Apple / Apple M3 Pro`;
+- displays: 4 online (`env/displays.txt`: the built-in 3456 × 2234 Retina, a 5120 × 2880 display, a 1440 × 2560 portrait display and a 2560 × 1440 display); AC power, Low Power Mode 0 (not required for the gate);
+- started 11:18:41, finished 11:33:48 +0100; **runner exit 0, failed steps 0**.
+
+### 8.1 Verification of the set (2026-12-06)
+
+- `SUMMARY.txt` and `env/git.txt` name the reviewed HEAD `52f3be807d41371ef700758488c11796be9c3043` with a clean worktree, the same SHA as the expected one.
+- The runner-written `SHA256SUMS` verifies **82/82**. Every file of the folder except `SHA256SUMS` itself is listed; none is missing.
+- The archive `g3-r3-native-52f3be807d41-20261206-111840.tar.gz` (sha256 `e25c5ee7af833074de1a7d6e82127a230fd9edb2e44854afd959c4cc8ce1c3b8`) was extracted to a scratch folder. Its contents equal the folder byte for byte except for 89 macOS AppleDouble `._*` entries added by `tar`, and `SHA256SUMS` verifies 82/82 inside the extracted copy.
+- No file in the folder predates `env/run-start.stamp` (2026-12-06 11:18:40 +0100), consistent with the runner's `isolation: OK`.
+- The manifest is committed in `docs/evidence/native-sums/g3-r3-native-52f3be807d41-20261206-111840.SHA256SUMS`, identical to the set's own.
+
+### 8.2 Native results
+
+| Item | Result (from `SUMMARY.txt`, `gate/make-check.log`, `gate/smoke-lines.txt`) |
+|---|---|
+| Gate | `step gate (make check): exit=0`; `make check exit=0` |
+| Format, lint | StyLua check OK; luacheck **0 warnings / 0 errors in 262 files** |
+| Busted | **718 successes / 0 failures / 0 errors / 0 pending** (632.6 s). F-01: `tests/app/session_recorder_spec.lua` passes inside the full suite. F-03 diagnostics (not asserted): JIT heap growth 0.0 KiB traces freed, 22.9 KiB traces counted, at both 36,000 and 72,000 samples. |
+| Static checks | boundaries OK (18 pure files), render purity OK (25), assets OK (12, manifest consistent), dpi OK (57), levels OK (2) |
+| art-check | OK: `units`, `terrain`, `fx`, `ui` match the frozen approved baselines; palette 48/48; worst IoU 0.784 (max 0.80) |
+| Smoke | `smoke: OK runs=13`; the runner counted 13 logs of this execution, 13 with one `SMOKE OK`, 0 `SMOKE FAIL` (`step gate smoke count (this execution only): exit=0`) |
+| Simulation hashes | unchanged: G1 `p1=1408,2688 p2=1664,2652 hash=581f15d4`; G2 `p1=512,2688 p2=2304,3072 hash=ac2a42a0`; G3 showcase `p1=1024,2652 p2=2176,2816 hash=615951bb` (G3-R3.md, G1.md) |
+| Native Retina pixels | every SMOKE line at `dpi=2.00` (physical 1600×1200, 2048×1280, 2560×1440), `mismatches=0`, `letterbox_bad=0`, `problems=none`, `display=1/4` |
+| Injected keys | `smoke-injected-keys`: `keys_ignored=7 overlay=off`, same hash as G1; every line of `gate/smoke-lines.txt` has `overlay=off` |
+| render-check | OK (5 goldens + F6 through 3 arenas; missed-event recovery proven; stale cache detected) |
+| shader-check | GL `checks=28 problems=0` on Metal-backed OpenGL 4.1; fallbacks `composite`, `bloom_blur`, `bloom_down`, `bloom_add` OK |
+| hidpi-sim | OK, 8/8 `CASE … PASS` (integer 1366×768, fit 900×600; scales 1, 1.25, 1.5, 2). **SIMULATED HiDPI, not native DPI evidence.** |
+| Isolation | `isolation: OK (every file written by this execution, after env/run-start.stamp)` |
+| LuaJIT | `LuaJIT 2.1.1795119671`, as reported by the owner from `luajit -v` (§A). The runner does not record it, so it is **not** in the evidence set. |
+
+The gate ran no soak, perf run or capture (§A). The game code is unchanged since `ae1c0da` (`git diff --name-only ae1c0da..52f3be8` touches only `tests/` and `docs/`), so the F-02 exception of §7.4 applies as written. The historical timing FAIL verdicts (F-02 at `ae1c0da`, the 120 Hz results at `b571bf0`) stay recorded as FAIL, and the global 4 ms budget is unchanged.
+
+### 8.3 Owner manual acceptance (2026-12-06)
+
+The owner ran the consolidated playtest `docs/acceptance/G3-macos.md` §D and recorded **D1–D8: all PASS**. Rulings:
+- the R3 visual vertical slice is approved; no further art changes requested;
+- balanced is approved as the default preset;
+- outline colours stay dark (never brighten under light): approved;
+- cinematic bloom tuning 1.15 / 0.28: approved;
+- P3-1 (projectile visibility inside full-flash explosions) accepted as documented; no shader correction;
+- CRT stays optional and off by default.
+
+The F-02 exception conditions (§7.4, G3_PLAN §18.16) are unchanged and do not carry into G4.
+
+### 8.4 What is not claimed
+
+- Native fractional DPI: hidpi-sim is SIMULATED.
+- Gamepad: not a G3 item, not tested.
+- No soak, perf or capture ran at `52f3be8`; the performance acceptance rests on `ae1c0da` (soak, with the F-02 exception) and `b571bf0` (captures), as decided on 2026-12-06.
+- The LuaJIT version is owner-reported, not part of the sealed set.
 
 ## Appendix: per-file hashes of the two unsealed attempts
 
