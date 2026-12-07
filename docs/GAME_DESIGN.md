@@ -1,6 +1,6 @@
 # Eagle Defense — Game Design v1.0
 
-Status: **APPROVED v1.0** (owner, 2026-11-26), amended by G2-D1 … G2-D7 (owner-approved 2026-11-28: §4.1 ice, §4.3 terrain, §8 events, §10 invariants, §12 terrain arena). Changes to rules or invariants require owner approval.
+Status: **APPROVED v1.0** (owner, 2026-11-26), amended by G2-D1 … G2-D7 (owner-approved 2026-11-28: §4.1 ice, §4.3 terrain, §8 events, §10 invariants, §12 terrain arena) and by G4-D1 … G4-D9 with clarifications C1–C7 (owner-approved 2026-12-07: §4.2, §4.3, §4.4, §4.6, §8, §10; `docs/plans/G4_PLAN.md` §15). Changes to rules or invariants require owner approval.
 
 ## 1. Pillars
 
@@ -55,6 +55,7 @@ Units: **tiles** = playfield tiles (the playfield is 13×13 tiles). **cells** = 
 | Bullet vs bullet | Opposing bullets cancel each other | CC | Player and enemy bullets cancel. Bullets from the same faction pass through each other (UNV). |
 | Point-blank shot | Unknown | UNV | A bullet whose spawn box (on the tank's front edge) already overlaps something resolves at once: opposing bullet → cancel, tank → hit, wall or bound → `bullet_hit_solid` without travel (G1). |
 | Friendly bullet (G1) | A hit stuns the partner (see §4.6) | CC | Until the stun arrives in G6, a player bullet that reaches the other player is consumed and reported as a friendly `tank_hit` with no other effect. If a hostile bullet hits the same player in the same sub-step, the hostile hit is the one that counts. |
+| Enemy bullet vs enemy (G4) | Unknown | UNV | Consumed as a friendly `tank_hit`, with no damage; it does not pass through (G4-D6, C3). |
 | Bullet vs water and forest | Passes over them | CC | Same |
 | Bullet vs edge of the field | Bullet is destroyed | CC | Same, with a "spark" event |
 
@@ -67,7 +68,7 @@ Units: **tiles** = playfield tiles (the playfield is 13×13 tiles). **cells** = 
 | Water | Block | Pass over | CC | Same. A snap that would overlap water is blocked and turns the tank in place. |
 | Forest | Pass; hides tanks | Pass | CC | Same. Forest is drawn above tanks **and bullets** and has no simulation effect (G2-D5). Not destructible: Q5 (some variants clear it at star 3). The G2 placeholder is fully opaque; the edge hint is G3 art. |
 | Ice | Pass, slippery | Pass | CC | Same (slide rule in §4.1) |
-| Headquarters | Blocks | Any hit destroys it, which means game over | CC | Same (G4; G2 parses and validates the `H` marker only) |
+| Headquarters | Blocks | Any hit destroys it, which means game over | CC | Same (G4-D6, C2): a 1-tile entity that blocks tanks, snaps, spawns and bullets, also after destruction. A bullet of either faction that reaches it destroys it. Terrain takes precedence in the same resolution step, so a brick the bullet overlaps protects the HQ. |
 | Test block `X` | Block | Consumed | — | G1 indestructible test block, kept as terrain code 1 (G2-D1). Never destroyed, not even by power bullets. Allowed in test arenas only, never in campaign levels. |
 
 ### 4.4 Enemies
@@ -78,11 +79,12 @@ Units: **tiles** = playfield tiles (the playfield is 13×13 tiles). **cells** = 
 | Enemies per stage | 20 | CC | 20, with the per-level roster defined in the level file |
 | Max on field | 4 in 1P. The 2P value is uncertain (6 is often cited). | UNV | 4 in 1P and 6 in 2P, as a data value. Q6. |
 | Spawn points | 3 along the top edge, in rotation | CC (order UNV) | 3 points, cycled center → right → left. The order is an assumption. |
-| Spawn timing | The interval shortens with stage and player count | UNV | `interval = max(min, base − k·stage)` with placeholder values, tuned in G4 |
-| Spawn animation | A flashing spawn marker appears for ≈1 s before the tank | CC | Same idea with original art. The marker blocks nothing. A spawn is delayed while the point is occupied. |
-| Armor feedback | The tank changes color per remaining hit | CC | Same, with an original palette ramp |
+| Spawn timing | The interval shortens with stage and player count | UNV | `interval = max(min, base − step·(stage − 1))`, ×75 % in 2P; 180/4/60 ticks (G4 initial values). At most one marker is pending; a cooldown never accumulates, so there is no catch-up burst (C4). |
+| Spawn animation | A flashing spawn marker appears for ≈1 s before the tank | CC | Same idea with original art. The marker (60 ticks) blocks nothing. A spawn is deferred tick by tick while the point is occupied; the roster entry and the rotation are kept (C4). |
+| Speeds and hits (G4) | Basic, Fast (faster), Power (fast bullets), Armor (4 hits) | DOC/CC types, values UNV | 3 / 6 / 4 / 3 u/tick; 1 / 1 / 1 / 4 hits; one active bullet each. Power shots are fast but never break steel (C3). An effective hostile hit removes 1 hit point; a tank is hit at most once per bullet sub-step. |
+| Armor feedback | The tank changes color per remaining hit | CC | Same, with an original palette ramp (Bastion stages s4 fresh … s1) |
 | Power-up carriers | The 4th, 11th and 18th spawned tanks flash. Hitting one drops a power-up. | DOC | Same |
-| AI | Simple: random direction changes, a bias toward the HQ, random firing | CC (details UNV) | Seeded random walk. On a timer or when blocked, the tank picks a direction weighted toward the HQ (or toward the player as the stage progresses). Fire probability is set per tick per archetype. No pathfinding. |
+| AI | Simple: random direction changes, a bias toward the HQ, random firing | CC (details UNV) | Seeded random walk (G4-D2, C1). On a timer or when blocked, the tank picks a direction weighted toward its target: the HQ, or with a set chance the nearest present player. A blocked direction is excluded from the re-pick. A fire roll every decision period with a per-archetype chance. No pathfinding. Exact draw order: TECHNICAL_DESIGN §5. |
 
 ### 4.5 Power-ups
 
@@ -106,13 +108,13 @@ Units: **tiles** = playfield tiles (the playfield is 13×13 tiles). **cells** = 
 |---|---|---|---|
 | Starting lives | 3 | CC | 3 (the life in play counts as one) |
 | Spawn shield | Short invulnerability on spawn | CC (duration UNV) | 3 s |
-| Respawn | Respawn at the player spawn point immediately after the explosion, if lives remain | CC | Same, at a fixed P1 or P2 point beside the HQ |
+| Respawn | Respawn at the player spawn point immediately after the explosion, if lives remain | CC | Same, at a fixed P1 or P2 point beside the HQ. G4 (D4): unlimited respawns after `player_respawn_delay` (60 ticks, UNV), deferred while the spawn is occupied; lives arrive in G5. |
 | Extra life | Awarded at a score threshold | UNV (20 000 often cited) | Every 20 000? Q8 |
 | Kill score | 100 / 200 / 300 / 400 for Basic / Fast / Power / Armor | CC | Same |
 | Stage tally | Per-type kill counts × points | CC | Same structure, original presentation |
 | Friendly fire (2P) | A hit stuns your partner briefly. It does not kill. | CC (duration UNV) | Stun of 3 s. The stunned tank can neither move nor fire, and is shown with a flashing overlay. |
-| Stage clear | All 20 enemies destroyed, followed by a short delay | CC | Clear after a 3 s delay. Upgrades and lives carry over. |
-| Game over | HQ destroyed, or all players out of lives | CC | Same. In 2P, the game continues while either player has lives. |
+| Stage clear | All 20 enemies destroyed, followed by a short delay | CC | Clear after a 3 s delay (180 ticks, D7). The HQ can still fall during the delay, and then defeat wins, also on the deadline tick. Upgrades and lives carry over (G5). |
+| Game over | HQ destroyed, or all players out of lives | CC | Same. In 2P, the game continues while either player has lives. G4 has defeat by HQ destruction only (D4). The simulation freezes once an outcome is set. |
 | After the last stage | Classic: loops with faster spawns | DOC | 50 stages, then a campaign-complete screen. Loop/"hard mode" is Q9. |
 
 ## 5. Campaign
@@ -143,6 +145,8 @@ All bindings will be rebindable in G8.
 
 The simulation emits **events**: shot, hit_brick, hit_steel, tank_destroyed, hq_destroyed, powerup_spawned, powerup_taken, spawn, stage_clear, game_over, player_stunned. Audio and VFX react only to these events and never change gameplay state.
 
+G4 event names (C5; fields in TECHNICAL_DESIGN §5): `enemy_spawn_marker`, `spawn_blocked`, `tank_spawn`, `tank_destroyed` (enemies), `bullet_hit_hq`, `hq_destroyed`, `stage_clear`, `game_over`; `tank_hit` gains `archetype` and `hp_left` on enemy targets. The `spawn` event of the list above is `tank_spawn`. Every event carries the coordinates, identity, archetype and attribution needed after the entity has been removed. A player hit stays a `tank_hit`.
+
 G2-D6 event names: `hit_brick` / `hit_steel` are `bullet_hit_solid` (with `terrain` = `steel` > `brick` > `block`, the highest-precedence type under the bullet in its impact line) and `terrain_destroyed { bullet, terrain = "brick" | "steel", cells }`. `terrain_destroyed` is emitted per impact and per terrain type that lost at least one cell, brick before steel, with the cells in ascending order; a cell destroyed by several simultaneous impacts is reported once, for the first impact in tank order (spawn phase) or bullet order (in flight) (G2 clarification C1).
 
 ## 9. Fidelity decisions
@@ -170,10 +174,11 @@ On 2026-11-26 the owner accepted the defaults below. Each one can be reopened by
 3. A tank never overlaps a tank-blocking cell (block, brick, steel, water), a bound or another tank after a tick has resolved, apart from the documented spawn-overlap exception.
 4. Each tank has at most N active bullets, where N comes from its upgrade level.
 5. At most one power-up exists on the field at a time.
-6. There are exactly 20 enemies per stage (from the level roster). Each is spawned once and removed once.
+6. There are exactly 20 enemies per stage (from the level roster). Each is spawned at most once and removed at most once; spawned and destroyed never exceed 20. Victory requires exactly 20 destroyed; defeat may come with an incomplete roster (G4 C4).
 7. HQ destruction ends the stage as a loss within the same tick.
 8. Destruction state is stored at cell resolution only. There is no floating-point geometry.
 9. Terrain changes only by destruction: a cell goes from brick or steel to empty and never back (G2). Asserted every tick in scenarios and replays. The G5 shovel will amend this invariant.
+10. The number of enemies on the field never exceeds the cap (4 in 1P, 6 in 2P), and no tank overlaps the HQ (G4).
 
 ## 11. G1 test arena (not a campaign level)
 

@@ -1,6 +1,6 @@
-# G4 — Enemies and HQ defense: implementation plan (v1, DRAFT for owner review)
+# G4 — Enemies and HQ defense: implementation plan (v1, APPROVED)
 
-Status: **DRAFT**, for owner review. Nothing in it is implemented. The owner rules on the decisions in §12; contract changes (GAME_DESIGN, TECHNICAL_DESIGN) are committed only after that approval and before any code.
+Status: **APPROVED** (owner, 2026-12-07): decisions D1–D9 approved, subject to the binding contract clarifications C1–C7 recorded in §15. Where §1–§14 and §15 differ, **§15 wins**. The contract changes (GAME_DESIGN, TECHNICAL_DESIGN) are committed with §15, before any code.
 
 Base: `main` at `94fe6307499522ac0ba7087941c2963fc4ddf1a5` (G3 squash-merged from PR #5, tree identical to the approved `7828c61`). Plan branch `g4/plan` (no PR, as for G1–G3). Implementation branch after approval: `g4/enemies-hq`, one Draft PR.
 
@@ -184,7 +184,7 @@ GAME_DESIGN §8 is amended with these names. The existing event names are unchan
 
 **Scenarios** (busted, `sim.step` driven by InputFrames, invariants asserted every tick):
 - per archetype: measured speed, bullet speed and hits to destroy (Armor takes 4 shots, with `hp_left` 3 → 0);
-- an enemy bullet passes through enemies without effect;
+- an enemy bullet that reaches another enemy is consumed without damage (C3; it does not pass through);
 - a player shot and an enemy shot each destroy the HQ: defeat in the same tick, then a frozen world;
 - shooting the HQ enclosure open, then the HQ;
 - victory after 20 kills plus 180 ticks; an HQ hit during the delay → defeat;
@@ -259,3 +259,128 @@ No captures and no separate perf runs. A FAIL goes to the owner with the data; t
   Native timing can only be judged natively. A native FAIL would need a bounded, owner-authorised fix pass.
 - **AI feel.** A random walk can look aimless or stall on mazes. Mitigations: the bias and timer values are tunable, and the liveness and fuzz tests catch stalls. Pathfinding stays out unless the owner asks for it.
 - **Golden churn.** The `tuning_id`-only regeneration is mechanical. A test asserts that the old checkpoints are byte-identical.
+
+## 15. Owner approval and binding contract clarifications (C1–C7)
+
+The owner approved D1–D9 on 2026-12-07 (Product First / Fast Track: no BMAD, no new CI infrastructure, no intermediate approval gates, no art rounds), subject to the clarifications below. They are binding and override §1–§14 where they differ. Every value marked UNV is an initial developer choice (C1 grants developer autonomy for the AI, spawner and respawn values); the owner tunes them in the native playtest.
+
+### 15.1 Tuning values (all integers, `config/tuning.lua`)
+
+Archetype lists are indexed in roster order: **basic, fast, power, armor**.
+
+| Key | Value | Provenance | Meaning |
+|---|---|---|---|
+| `enemy_speed` | {3, 6, 4, 3} | UNV (owner-approved initial, C3) | u/tick |
+| `enemy_hp` | {1, 1, 1, 4} | UNV (Armor 4 is CC; owner-approved, C3) | hits to destroy |
+| `enemy_fire_permille` | {300, 300, 400, 300} | UNV | fire chance per fire roll, ‰ |
+| `ai_decision_period` | 16 | UNV | ticks between fire rolls |
+| `ai_turn_min`, `ai_turn_max` | 48, 160 | UNV | voluntary direction timer range, ticks (min ≤ max is validated) |
+| `ai_bias_target`, `ai_bias_other` | 2, 1 | UNV | direction weights (`ai_bias_other` ≥ 1) |
+| `ai_player_focus` | 250 | UNV | ‰ chance that a decision targets the nearest player |
+| `spawn_marker_ticks` | 60 | UNV (D3) | marker duration |
+| `spawn_interval_base`, `spawn_interval_step`, `spawn_interval_min` | 180, 4, 60 | UNV | interval formula (§6) |
+| `spawn_interval_2p_pct` | 75 | UNV (Q11) | 2P interval scale, % |
+| `max_enemies_1p`, `max_enemies_2p` | 4, 6 | UNV (Q6, D3) | field cap |
+| `stage_clear_delay` | 180 | UNV (D7) | ticks from the 20th removal to victory |
+| `player_respawn_delay` | 60 | UNV | campaign respawn delay after a hit (arenas keep T + 1) |
+
+Speeds in tiles/s: 0.70 / 1.41 / 0.94 / 0.70. Interval at stage 1: 180 ticks (3 s) in 1P, 135 in 2P; stage 2: 176 / 132.
+
+### 15.2 C1 — Deterministic enemy AI
+
+Per enemy tank: `ai_dir` (the direction it drives), `ai_turn` (ticks until a voluntary re-pick), `ai_fire_in` (ticks until the next fire roll), `ai_blocked` (its last movement made no progress) and `ai_fire` (a fire request for this tick's spawn phase). At spawn: `ai_dir = "down"` (the spawn facing), `ai_turn = 0`, `ai_fire_in = ai_decision_period`, `ai_blocked = false`, `ai_fire = false`. No RNG is drawn at spawn.
+
+**AI phase** (tick order step 2), for each present enemy in tank-list order (= spawn order):
+1. `ai_turn ← ai_turn − 1`. A **decision** is due when `ai_turn ≤ 0` **or** `ai_blocked`. Both conditions trigger the same single decision; `ai_blocked` is then cleared.
+2. If a decision is due, exactly three draws, in this order:
+   1. **focus roll** `rng:range(1, 1000)`, always drawn. The target is the nearest present player if the roll ≤ `ai_player_focus` **and** at least one player is present; otherwise (roll above, or no player present: dead, respawning, or P2 absent in 1P) the target is the **HQ**.
+   2. **direction roll** `rng:range(1, total)` over the weights below, picked by cumulative weight in the fixed order up, right, down, left;
+   3. **timer roll** `ai_turn ← rng:range(ai_turn_min, ai_turn_max)`.
+3. `ai_fire_in ← ai_fire_in − 1`. If it reaches 0: **fire roll** `rng:range(1, 1000)`, always drawn (whether or not a bullet slot is free); `ai_fire ← roll ≤ enemy_fire_permille[archetype]`; `ai_fire_in ← ai_decision_period`. The spawn phase fires only if `ai_fire` is set and a slot is free (`bullets.try_fire`), then clears `ai_fire`.
+
+Draws are counted as `range` calls (`range` may consume more than one xorshift step by rejection sampling, which is part of the RNG, not of this order).
+
+**Weights.** Centres in u: tank `(x + 128, y + 128)`, HQ and players likewise. `dx = target_cx − tank_cx`, `dy = target_cy − tank_cy`. An axis is **aligned** when `|d| < 128` (half a tile, the snap grid, a contract constant `ai.ALIGN`). A direction gets `ai_bias_target` when it points along a non-aligned axis toward the target (right for `dx ≥ 128`, left for `dx ≤ −128`, down for `dy ≥ 128`, up for `dy ≤ −128`); every other direction gets `ai_bias_other`. With one axis aligned, only one direction is biased; with both aligned, none (uniform). **Exclusion:** when the decision was triggered by `ai_blocked`, the blocked direction (the current `ai_dir`) gets weight 0. Because `ai_bias_other ≥ 1`, at least three directions keep a positive weight, so a pick always exists and a blocked enemy never re-picks the direction that just failed.
+
+**Nearest player:** Manhattan distance between centres; a tie goes to the lower slot (P1). Only present players count.
+
+**Movement and blocking** (tick order step 3): every present enemy calls `move.tank_tick(w, t, ai_dir, enemy_speed[archetype])` (snap, clamp to contact, ice and slides exactly as for players). Then `ai_blocked ← (position unchanged) and (no slide was active at the start of the tick)`. So:
+- a blocked snap (the tank turns in place) or a 0 u move is **blocked**, and the next tick re-picks with that direction excluded;
+- a tick spent in an ice slide is **never** blocked (the slide moves the tank or ends at contact; the decision waits for normal driving);
+- a successful snap without forward movement changes the position, so it is not blocked; if the tank then cannot move, the following tick is.
+
+### 15.3 C2 — HQ collision contract
+
+- **Tanks:** the HQ box (256 × 256 u at the `H` block) blocks movement, snapping, spawning and respawning like a solid, **alive or destroyed** (`move.box_blocked`, `move.free_distance`). Invariant: no tank overlaps the HQ.
+- **Bullets.** The existing resolution order is unchanged: (b) opposing bullet cancellation, (c) tank hits, then (d), which now resolves per bullet with this precedence: **bounds → terrain (bullet-blocking cells, with destruction) → HQ**. A bullet that overlaps any bullet-blocking cell in step (d) is a terrain hit, even if it also overlaps the HQ box, so an intact or partial brick enclosure always protects the HQ. A bullet that overlaps the HQ box and no blocking cell is an HQ hit: it is consumed (`bullet_hit_hq`), destroys no terrain, and destroys the HQ if it is intact. The HQ blocks bullets after destruction too (they are consumed with `destroyed = false`).
+- **Muzzle (spawn phase):** `try_fire` resolves the new bullet in the same order: opposing bullets, tanks, bounds, terrain (into the spawn-phase batch), HQ. A point-blank shot into the HQ destroys it at once.
+- **Simultaneous impacts.** HQ hits are applied in resolution order: tank order in the spawn phase, bullet order in each (d). Every bullet that reaches the HQ step is consumed. The first one that meets the intact HQ destroys it and is the **attribution** (`hq_destroyed.by` = its owner tank id, plus `by_kind`, `by_slot` or `by_archetype`); every later one in the same or a later batch meets the destroyed HQ and is only consumed. `hq_destroyed` is therefore emitted exactly once.
+- **Outcome.** Defeat is set in the outcome phase of the same tick (invariant 7) and emits `game_over` once. The outcome phase tests defeat **before** victory, so defeat wins over a pending clear, including when the HQ falls on the exact clear-deadline tick.
+- Terrain destruction keeps its G2 batch semantics (C1 of G2) unchanged: the HQ is not a cell and never takes part in a terrain batch.
+
+### 15.4 C3 — Archetypes and damage
+
+- Speeds 3/6/4/3, HP 1/1/1/4 (§15.1). Every enemy has one active bullet.
+- **Projectile properties stay distinct:** the speed is the sim's `bullet_speed_fast` for Power (Hammer) and `bullet_speed_normal` otherwise; `power` (steel breaking) is **never** set on an enemy bullet; the presentation skin comes from the shooter's archetype (`b.archetype`, recorded on the bullet at fire time) through `config/presentation.lua`, never from speed or power.
+- **Enemy bullet vs another enemy:** consumed, `tank_hit` with `friendly = true`, no damage (it does not pass through). This replaces "passes through" in §10.
+- **Damage granularity.** An effective hostile hit removes exactly 1 HP. The G1 rules are unchanged: in each bullet sub-step (c) every bullet overlapping a tank is consumed and the tank is hit **at most once** (the first hostile bullet in bullet order is the effective hit, a friendly one only if none is hostile). So two player bullets entering an Armor in the same sub-step cost it 1 HP, not 2. In the spawn phase every muzzle impact resolves at once, so two point-blank shots of the same spawn phase (P1, then P2) cost 2 HP.
+- **Removal boundary.** At 0 HP the enemy is `dead`: from that moment it is not a bullet target, and at the end of that sub-step (or at once, for a muzzle hit) it stops being present, so it no longer blocks movement or bullets and does not fire later in the same spawn phase. It leaves the tank list in the removals phase of the same tick. Players keep the G1 behaviour (`hit_pending`).
+- **Bastion presentation:** HP 4 → `s4` (fresh), 3 → `s3`, 2 → `s2`, 1 → `s1`. The G3 showcase skin is corrected from `s1` to `s4` (presentation only; the showcase golden and smoke hash are unaffected).
+
+### 15.5 C4 — Spawner and world lifecycle
+
+- **Entity identity.** `w.next_tank_id` is monotonic. Ids 1 and 2 are reserved for the player slots; enemies take 3, 4, … in spawn order and an id is never reused. `w.tanks` stays a dense array in id order (removal keeps order, never leaves holes); no code equates an array index with an id (presentation looks tanks up by id).
+- **1P:** the P2 tank does not exist in the world: no movement, collision, firing, respawn or HUD state; P2 input is ignored and a 1P replay with P2 input is rejected.
+- **Roster.** 20 entries: the level's `sequence`, else a Fisher–Yates shuffle of the roster counts (base order basic…, fast…, power…, armor…) drawn from the world RNG at world creation (19 `range` calls, `i = 20 … 2`, `j = range(1, i)`).
+- **Points.** The three `E` blocks sorted left to right; the rotation is **center → right → left** (point indices 2, 3, 1).
+- **At most one marker is pending at a time.** Spawner phase (tick order step 8), skipped entirely once the stage is terminal (HQ destroyed or outcome set):
+  1. `cooldown ← max(0, cooldown − 1)`.
+  2. **Pending marker:** `left ← left − 1`; when `left ≤ 0`, the tank is placed if its spawn box is free of tanks, blocking terrain, bounds and the HQ (`tank_spawn`, a new id, `spawned + 1`, marker cleared). Otherwise it stays pending with `left = 0` and is retried every tick at the same point, with `spawn_blocked` emitted once per marker. The roster entry is never lost and the rotation does not change.
+  3. **Begin:** when no marker is pending (also right after a placement in step 2), `cooldown = 0`, `next ≤ 20` and `on_field < max_enemies` (4 in 1P, 6 in 2P): a marker for roster entry `next` starts at rotation point `rot` with `left = spawn_marker_ticks` (`enemy_spawn_marker`); **then** `next ← next + 1`, `rot ← rot mod 3 + 1` and `cooldown ← interval`. Roster position and rotation advance exactly when a marker begins.
+- **Interval:** `interval = max(spawn_interval_min, spawn_interval_base − spawn_interval_step × (stage − 1))`, then in 2P `floor(interval × spawn_interval_2p_pct / 100)` (at least 1). It counts from the previous begin; a cooldown that expired while a begin was blocked (cap, pending or deferred marker) stays at 0 and allows exactly one begin when the block clears. There is no catch-up: at most one marker begins per tick and at most one is pending, so a deferral never produces a burst.
+- **Start:** `cooldown = 0`, so the first marker begins on tick 1.
+- **Terminal:** no marker begins, advances or places after the HQ is destroyed or an outcome is set (the spawner and player-respawn phases are skipped).
+- **Roster invariants** (asserted every tick): `0 ≤ destroyed ≤ spawned ≤ 20`; `next − 1 = spawned + (marker pending ? 1 : 0)`; the enemies in `w.tanks` are exactly `spawned − destroyed`, never more than the cap; every enemy id is spawned once and removed at most once (event-level, in tests); `victory ⇒ destroyed = 20`; `defeat ⇒ HQ destroyed` (the roster may be incomplete).
+- **Players** respawn without limit (D4) after `player_respawn_delay` ticks, deferred tick by tick while the spawn box is occupied (G1-D2). Lives and spawn shields stay G5.
+
+### 15.6 C5 — Replay, events and compatibility
+
+- **Stage replay header:** `stage` (level id 1..50, the file `levels/NN.lua`), `players` (1 or 2) and `stage_id` (8 hex) instead of `arena`/`arena_id`. `stage_id` extends the battlefield identity to the authoritative campaign content and the player count: the cells, the player spawns, the HQ, the enemy spawn points in order, the roster counts, the optional `sequence`, the level id and `players`. The runner (and `update_goldens`, which never writes `stage_id`) rejects a missing or mismatched `stage_id`, a `players` value other than 1 or 2, and a 1P replay with any P2 input. Arena replays are unchanged.
+- **F8** recordings, `replay.snapshot` and `src/app/session_recorder.lua` carry `stage`, `players` and `stage_id`; stage files are saved as `replays/stageNN-<stamp>-t<tick>.lua`.
+- **Events** carry the immutable data presentation and future audio/scoring need after the entity is gone (all coordinates in u; boxes are top-left):
+
+| Event | Fields |
+|---|---|
+| `enemy_spawn_marker` | `point`, `x`, `y`, `archetype`, `roster` |
+| `spawn_blocked` | `point`, `x`, `y`, `roster` (once per deferred marker) |
+| `tank_spawn` | `tank`, `archetype`, `x`, `y`, `point`, `roster` |
+| `tank_hit` (existing) | unchanged; on an enemy target also `archetype`, `hp_left` |
+| `tank_destroyed` | `tank`, `archetype`, `x`, `y`, `by`, `by_kind`, `by_slot` (player shooter) or `by_archetype` (enemy shooter), `bullet`, `hit_x`, `hit_y`, `roster` |
+| `bullet_hit_hq` | `bullet`, `by`, `x`, `y` (bullet centre), `at_spawn`, `destroyed` (this bullet destroyed the HQ) |
+| `hq_destroyed` | `x`, `y` (HQ box), `by`, `by_kind`, `by_slot` or `by_archetype`, `bullet` |
+| `stage_clear` | `stage`, `players`, `reason = "roster_destroyed"` |
+| `game_over` | `stage`, `players`, `reason = "hq_destroyed"` |
+
+  Existing event names and fields are unchanged; a player hit stays a `tank_hit` (no `tank_destroyed`).
+- **Golden compatibility:** the nine existing goldens keep every checkpoint (frozen in `tests/sim/g3_frozen_checkpoints.lua` at `94fe630` and compared by a test); only their `tuning_id` is regenerated by `tools/update_goldens.lua`. The three smoke hashes `581f15d4`, `ac2a42a0` and `615951bb` are unchanged.
+- **Hash:** the campaign state is folded after every existing field, only for campaign worlds (arena worlds hash exactly as before): per enemy tank tag 121 + archetype, HP and the AI state (`ai_dir`, `ai_turn`, `ai_fire_in`, `ai_blocked`); per enemy bullet tag 112 + archetype; then tag 201 + stage, players, `next_tank_id`, the HQ (position, alive, attribution), the spawner (roster, `next`, `rot`, `cooldown`, `spawned`, `destroyed`, the pending marker), the outcome, its tick and the clear deadline.
+
+### 15.7 C6 — Representative performance workload
+
+- **Workload `stage02-2p`:** `love . --perf=N --stage=2 --players=2` (and `--soak=S`): the real stage 02 in 2P (6-enemy cap) with the committed tuning, real AI, spawner, armor, projectiles, terrain destruction, VFX and lighting. The players follow a deterministic patrol-and-fire script (`perf.stage_frame`). No presentation-only events are injected (the G3 arena stress injection stays for the arena workload only).
+- **Benchmark-only restart:** in perf mode only, when the stage reaches an outcome the next tick restarts it (same stage and player count, seed + restart count), reusing the presentation's GPU resources so texture memory stays constant. Interactive play and replays never restart automatically.
+- **Accounting:** the perf tick count is the monotonic loop tick, never the world tick. The report adds `workload`, `active_ticks`, `terminal_ticks`, `restarts`, enemy occupancy (mean, max, ticks at the cap) and combat counts (shots, enemy kills, armor hits, player hits, spawns, terrain cells destroyed, HQ hits). **Coverage is structural** and judged everywhere: the run fails as an invalid workload when terminal ticks exceed 1 % of the sample, the cap of 6 is never reached, or kills, armor hits, terrain destruction or spawns are absent. FPS never makes a dominated-by-idle run valid.
+- Every C7 budget applies, including draw submission p95 ≤ 4 ms and the draw-call (≤ 100) and canvas-switch (≤ 12) limits, measured on this workload. Existing shaders and passes only; no new canvas, pass or art pipeline; no speculative optimisation.
+- Coverage is proven in the sandbox (a pure-sim test of the workload and a sandbox perf run) before native acceptance.
+
+### 15.8 C7 — Fast validation
+
+- `make check` stays the mandatory gate. It runs a **gate fuzz tier**: stages 01 and 02 × 1P and 2P × 2 seeds × 3,000 ticks, all invariants asserted every tick.
+- The **extended tier** (32 seeds × stages 01 and 02 × 18,000 ticks, in both player counts) runs from the same module (`tools/g4_fuzz.lua --tier=extended`) for the sandbox evidence before the independent review; it is not part of the gate.
+- Both tiers assert every invariant on every tick. Existing regression tests, positive controls and mutation coverage are kept unchanged.
+- Liveness is proven by targeted scenarios under controlled conditions (an enemy boxed on three sides leaves by the free side within its next decision; the spawner keeps spawning to the cap while the field is cleared), never by requiring a random player to win.
+- Test durations are reported in the evidence.
+
+### 15.9 Native acceptance (one session)
+
+One session at the reviewed HEAD: the mandatory gate, one representative 60 Hz soak on the `stage02-2p` workload and one consolidated manual playtest of stages 01 and 02 in 1P and 2P. No repeated captures and no separate benchmark matrix. A failed mandatory budget is reported and stops for a bounded owner decision, without reruns or silent exceptions. If native tuning is adjusted, the exact owner-approved values are recorded and only legitimately affected goldens are regenerated.
