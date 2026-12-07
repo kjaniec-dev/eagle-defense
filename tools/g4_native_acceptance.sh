@@ -5,8 +5,8 @@
 #
 #   /bin/bash tools/g4_native_acceptance.sh <REVIEWED_HEAD_SHA> [STEP ...]
 #
-# STEP: all (default) | gate | soak. `all` runs the gate (make check, about
-# 8 minutes) and the 60 Hz soak on the stage02-2p workload (10 minutes:
+# STEP: all (default) | gate | soak. `all` runs the gate (make check, 15-25
+# minutes) and the 60 Hz soak on the stage02-2p workload (10 minutes:
 # `--soak=600 --stage=2 --players=2 --vsync=on`). The manual playtest of
 # stages 01 and 02 in 1P and 2P is separate (G4-macos.md §4).
 #
@@ -198,7 +198,7 @@ step_gate() {
   local b="$OUT/gate/build" code
   [[ ! -e "$b" ]] || die "$b already exists"
   mkdir -p "$b"
-  echo "== gate: make check (about 8 minutes; keep the window focused)"
+  echo "== gate: make check (15-25 minutes; keep the window focused)"
   # this execution's own build directory: nothing stale can be read (N1)
   make check LOVE="$LOVE" BUILD="$b" 2>&1 | tee "$OUT/gate/make-check.log"
   code=${PIPESTATUS[0]}

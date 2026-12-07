@@ -4,7 +4,7 @@ Fill this in on the owner's MacBook Pro (Apple M3 Pro), in **one session** at th
 
 **Status:** not run yet. G4 is on `g4/enemies-hq` (Draft PR), awaiting the independent review and its single fix pass; this session runs at the HEAD named after that pass.
 
-## A. Automated part: gate and 60 Hz soak (about 20 minutes)
+## A. Automated part: gate and 60 Hz soak (about 30–40 minutes)
 
 Preconditions: AC power, Low Power Mode off, the display at **60 Hz** (System Settings → Displays → Refresh Rate), a clean checkout of the reviewed HEAD, LÖVE 11.5 in `/Applications`.
 
@@ -14,7 +14,7 @@ G4_ACCEPT_EXPECT_HZ=60 /bin/bash tools/g4_native_acceptance.sh <REVIEWED_HEAD_SH
 ```
 
 It runs:
-1. **gate**: `make check` in its own build directory: fmt-check, lint, the full busted suite (including the G4 fuzz gate tier), level validation and the smoke at every size: G1, G2, G3 and the new `stage01` target, post on and off, plus the injected-keys run. The G1–G3 smoke hashes must stay `581f15d4`, `ac2a42a0` and `615951bb`; the stage pin is `f6f0f0c0`.
+1. **gate**: `make check` in its own build directory (22.5 minutes in the sandbox under software GL; the G3 native gate took about 15): fmt-check, lint, the full busted suite (including the G4 fuzz gate tier), level validation and the smoke at every size: G1, G2, G3 and the new `stage01` target, post on and off, plus the injected-keys run. The G1–G3 smoke hashes must stay `581f15d4`, `ac2a42a0` and `615951bb`; the stage pin is `f6f0f0c0`.
 2. **soak**: `love . --soak=600 --stage=2 --players=2 --window=1280x720 --vsync=on`, the real stage 02 in 2P (6-enemy cap) driven by the stage bot, with benchmark-only restarts.
 
 Evidence goes to `native-evidence/g4-native-<sha12>-<stamp>/` (SUMMARY.txt, SHA256SUMS, .tar.gz). Send the archive or the SUMMARY.txt.
