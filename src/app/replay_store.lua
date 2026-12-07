@@ -13,11 +13,20 @@ local M = {}
 M.DIR = "replays"
 M.MAX_TRIES = 1000
 
--- First unused file name for a recording: replays/arena-<stamp>-t<tick>.lua,
--- then the same name with -2, -3, ... appended. Returns nil when every
--- candidate up to MAX_TRIES already exists.
-function M.free_name(fs, stamp, tick)
-  local base = ("%s/arena-%s-t%d"):format(M.DIR, stamp, tick)
+-- The file-name prefix of a recording: "arena", or "stageNN" for a stage
+-- recording (G4_PLAN §15.6).
+function M.prefix(rec)
+  if rec and rec.stage then
+    return ("stage%02d"):format(rec.stage)
+  end
+  return "arena"
+end
+
+-- First unused file name for a recording: replays/<prefix>-<stamp>-t<tick>.lua
+-- (prefix "arena" by default), then the same name with -2, -3, ... appended.
+-- Returns nil when every candidate up to MAX_TRIES already exists.
+function M.free_name(fs, stamp, tick, prefix)
+  local base = ("%s/%s-%s-t%d"):format(M.DIR, prefix or "arena", stamp, tick)
   for n = 1, M.MAX_TRIES do
     local name = n == 1 and base .. ".lua" or ("%s-%d.lua"):format(base, n)
     if not fs.getInfo(name) then
@@ -35,7 +44,7 @@ function M.save(fs, rec, stamp)
     return nil, "cannot create the " .. M.DIR .. " directory"
   end
   local last = rec.checkpoints[#rec.checkpoints]
-  local name = M.free_name(fs, stamp, last and last[1] or 0)
+  local name = M.free_name(fs, stamp, last and last[1] or 0, M.prefix(rec))
   if not name then
     return nil, "no free file name for this recording"
   end

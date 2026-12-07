@@ -4,6 +4,18 @@
 --   love . --perf=<frames> [--arena=g3_showcase] [--window=WxH]
 --          [--vsync=on|off] [--post=on|off] [--perf-out=PATH]
 --   love . --soak=<seconds> ...            (the 10-minute soak: --soak=600)
+--   love . --perf=<frames> --stage=2 --players=2   (the G4 stage workload)
+--
+-- Stage workload (G4_PLAN §15.7, C6): the real stage (AI, spawner, armor,
+-- projectiles, terrain destruction, VFX, lighting) with both players driven
+-- by the deterministic stage bot (src/app/stage_bot.lua); no
+-- presentation-only events are injected. In this benchmark only, a stage
+-- that reaches its outcome restarts on the next tick (seed + restart
+-- count, the presentation's GPU resources reused). Coverage is counted over
+-- the sampled ticks and judged structurally: terminal ticks above
+-- COVERAGE.terminal_max_permille of the sample, an enemy cap never reached,
+-- or no kills, armor hits, terrain destruction or spawns make the run an
+-- invalid workload (a structural failure), whatever its timings.
 --
 -- The app runs its normal real-time loop (fixed 60 Hz simulation, one
 -- render per frame) on a stress script: both players drive and fire
@@ -97,6 +109,9 @@ M.MISSED_FACTOR = 1.5
 M.HEAP_GROWTH_MAX_KIB = 256
 M.SOAK_MAX_INTERVAL_MS = 50
 M.BUDGET = { update_p95_ms = 2, draw_p95_ms = 4, draw_calls = 100, canvas_switches = 12 }
+-- Stage workload coverage gate (C6): terminal ticks at most 1 % of the
+-- sampled ticks.
+M.COVERAGE = { terminal_max_permille = 10 }
 -- The longest frame intervals kept with their breakdown (N2).
 M.TOP_N = 32
 -- The numeric fields of one long-interval slot (all ms, except frame, tick,
@@ -270,6 +285,137 @@ function M.stress_events(t, events, world)
     y = uy + 128,
   }
   return out, setmetatable({ tanks = tanks }, { __index = world })
+end
+
+-- The workload name of a stage benchmark, e.g. "stage02-2p".
+function M.workload_name(stage, players)
+  return ("stage%02d-%dp"):format(stage, players)
+end
+
+-- A new stage-workload coverage record (all fields preallocated: counting
+-- never grows a table).
+function M.coverage_new(name)
+  return {
+    workload = name,
+    ticks = 0,
+    active_ticks = 0,
+    terminal_ticks = 0,
+    restarts = 0,
+    occupancy_sum = 0,
+    occupancy_max = 0,
+    cap = 0,
+    cap_ticks = 0,
+    shots = 0,
+    kills = 0,
+    armor_hits = 0,
+    player_hits = 0,
+    spawns = 0,
+    cells = 0,
+    hq_hits = 0,
+    victories = 0,
+    defeats = 0,
+    world = nil, -- the last world seen (a new one means a restart)
+  }
+end
+
+-- Counts one simulated tick of the stage workload: its world (read only)
+-- and its drained events. `sampling` is false during the warm-up, whose
+-- ticks are not counted (restarts are always tracked).
+function M.coverage_tick(cov, world, events, sampling)
+  if cov.world and cov.world ~= world then
+    if sampling then
+      cov.restarts = cov.restarts + 1
+    end
+  end
+  cov.world = world
+  if not sampling then
+    return
+  end
+  cov.ticks = cov.ticks + 1
+  if world.outcome then
+    cov.terminal_ticks = cov.terminal_ticks + 1
+  else
+    cov.active_ticks = cov.active_ticks + 1
+  end
+  local n = 0
+  for _, t in ipairs(world.tanks) do
+    if t.kind == "enemy" then
+      n = n + 1
+    end
+  end
+  cov.occupancy_sum = cov.occupancy_sum + n
+  if n > cov.occupancy_max then
+    cov.occupancy_max = n
+  end
+  cov.cap = world.spawner.cap
+  if n >= cov.cap then
+    cov.cap_ticks = cov.cap_ticks + 1
+  end
+  for _, e in ipairs(events) do
+    local k = e.type
+    if k == "shot" then
+      cov.shots = cov.shots + 1
+    elseif k == "tank_destroyed" then
+      cov.kills = cov.kills + 1
+    elseif k == "tank_hit" and not e.friendly then
+      if e.archetype == "armor" then
+        cov.armor_hits = cov.armor_hits + 1
+      elseif not e.archetype then
+        cov.player_hits = cov.player_hits + 1
+      end
+    elseif k == "tank_spawn" then
+      cov.spawns = cov.spawns + 1
+    elseif k == "terrain_destroyed" then
+      cov.cells = cov.cells + #e.cells
+    elseif k == "bullet_hit_hq" then
+      cov.hq_hits = cov.hq_hits + 1
+    elseif k == "stage_clear" then
+      cov.victories = cov.victories + 1
+    elseif k == "game_over" then
+      cov.defeats = cov.defeats + 1
+    end
+  end
+end
+
+-- Coverage problems of a stage workload (structural, C6).
+function M.coverage_problems(cov)
+  local out = {}
+  local function need(cond, msg)
+    if not cond then
+      out[#out + 1] = "invalid workload " .. cov.workload .. ": " .. msg
+    end
+  end
+  need(cov.ticks > 0, "no sampled ticks")
+  need(
+    cov.terminal_ticks * 1000 <= cov.ticks * M.COVERAGE.terminal_max_permille,
+    ("terminal ticks %d of %d > %d permille"):format(
+      cov.terminal_ticks,
+      cov.ticks,
+      M.COVERAGE.terminal_max_permille
+    )
+  )
+  need(
+    cov.cap > 0 and cov.occupancy_max >= cov.cap,
+    ("the enemy cap %d was never reached (max %d)"):format(cov.cap, cov.occupancy_max)
+  )
+  need(cov.kills > 0, "no enemy destroyed")
+  need(cov.armor_hits > 0, "no armor hit")
+  need(cov.cells > 0, "no terrain destroyed")
+  need(cov.spawns > 0, "no enemy spawned")
+  return out
+end
+
+-- The stage bot of the workload (src/app/stage_bot.lua; pure, no love).
+function M.stage_bot_new()
+  return require("src.app.stage_bot").new()
+end
+
+-- The workload's InputFrame for the next tick of stage world `world`.
+function M.stage_frame(bot, world)
+  local frame = require("src.app.stage_bot").frame(bot, world)
+  frame[1].pause_pressed = false
+  frame[2].pause_pressed = false
+  return frame
 end
 
 -- A capture: mode "perf" (frames after warm-up) or "soak" (seconds). Every
@@ -590,6 +736,12 @@ function M.report(cap, info)
     cap.overlay_frames == 0,
     ("debug overlay drawn in %d sampled frames"):format(cap.overlay_frames)
   )
+  local cov = info.coverage
+  if cov then
+    for _, p in ipairs(M.coverage_problems(cov)) do
+      problems[#problems + 1] = p
+    end
+  end
 
   -- Timing budgets (C7): native evidence only.
   local measured_hz = (info.vsync and iv.p50 > 0) and 1000 / iv.p50 or nil
@@ -666,6 +818,7 @@ function M.report(cap, info)
   end
   local fields = {
     { "mode", cap.mode },
+    { "workload", cov and cov.workload or "arena-stress" },
     { "frames", iv.n },
     {
       "warmup",
@@ -825,6 +978,39 @@ function M.report(cap, info)
         e.present,
         e.unaccounted,
         e.heap_kib
+      ),
+    }
+  end
+  if cov then
+    -- stage workload coverage (C6): sampled ticks only, the monotonic count
+    local mean = cov.ticks > 0 and cov.occupancy_sum / cov.ticks or 0
+    fields[#fields + 1] = { "active_ticks", cov.active_ticks }
+    fields[#fields + 1] = { "terminal_ticks", cov.terminal_ticks }
+    fields[#fields + 1] = { "restarts", cov.restarts }
+    fields[#fields + 1] = {
+      "occupancy",
+      ("mean %.2f max %d cap %d ticks_at_cap %d"):format(
+        mean,
+        cov.occupancy_max,
+        cov.cap,
+        cov.cap_ticks
+      ),
+    }
+    fields[#fields + 1] = {
+      "combat",
+      (
+        "shots=%d kills=%d armor_hits=%d player_hits=%d spawns=%d cells_destroyed=%d"
+        .. " hq_hits=%d victories=%d defeats=%d"
+      ):format(
+        cov.shots,
+        cov.kills,
+        cov.armor_hits,
+        cov.player_hits,
+        cov.spawns,
+        cov.cells,
+        cov.hq_hits,
+        cov.victories,
+        cov.defeats
       ),
     }
   end

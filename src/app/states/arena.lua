@@ -1,6 +1,15 @@
--- Arena state (G1 arena, G2 terrain arena, G3 showcase): runs the simulation on fixed
--- ticks with live input, records the InputFrames, feeds presentation
--- effects from sim events and hosts the F5 debug tuning editor.
+-- Arena state (G1 arena, G2 terrain arena, G3 showcase) and stage mode (G4
+-- campaign stages 01 and 02, `--stage=N --players=1|2`): runs the
+-- simulation on fixed ticks with live input, records the InputFrames, feeds
+-- presentation effects from sim events and hosts the F5 debug tuning
+-- editor.
+--
+-- Stage mode (G4_PLAN §8): F6 cycles the stages instead of the arenas; F7
+-- sets the players' level as in the arenas; R restarts once the stage has
+-- an outcome (the result overlay says so), F2 at any time. The world
+-- freezes on its outcome; only the benchmark (ctx.auto_restart, perf and
+-- soak modes, C6) restarts automatically, on the next tick, with seed
+-- SEED + restart count and the presentation's GPU resources reused.
 --
 -- Debug keys (G2 plan §12, clarification C2):
 --   F2  restart (keeps the arena, the F7 level and the F5 copy)
@@ -39,6 +48,7 @@ local M = {}
 M.ARENAS = args.ARENAS
 M.DEFAULT_ARENA = args.DEFAULT_ARENA
 M.TITLES = { g1_arena = "G1 ARENA", g2_terrain = "G2 TERRAIN", g3_showcase = "G3 SHOWCASE" }
+M.STAGES = args.STAGES
 M.SEED = 1
 -- Ticks the F8 save result stays on the HUD.
 M.SAVE_STATUS_TTL = 180
@@ -55,7 +65,8 @@ end
 
 -- ctx.read_level(name) -> text reads levels/arenas/<name>.lua (the app uses
 -- love.filesystem, tests tools/lib/levels); ctx.arena is the initial arena
--- (default g2_terrain).
+-- (default g2_terrain). ctx.stage (with ctx.players, default 1) opens a
+-- campaign stage instead, read through ctx.read_stage(id) -> text.
 -- The flash mode after `mode` in the F10 cycle (full -> reduced -> off).
 function M.next_flash(mode)
   local modes = fxm.FLASH_MODES
@@ -65,6 +76,16 @@ function M.next_flash(mode)
     end
   end
   return modes[1]
+end
+
+-- The stage after `id` in the F6 cycle (stage mode).
+function M.next_stage(id)
+  for i, s in ipairs(M.STAGES) do
+    if s == id then
+      return M.STAGES[i % #M.STAGES + 1]
+    end
+  end
+  return M.STAGES[1]
 end
 
 -- The lighting preset after `name` (key 5).
@@ -81,39 +102,69 @@ end
 function M.new(ctx)
   local state = {}
 
-  function state:start()
+  -- reuse: the previous presentation state hands over its GPU resources
+  -- (benchmark restarts only).
+  function state:start(reuse)
     local active = self.edit:active()
-    local built = level.load_arena(self.arena_name, ctx.read_level)
-    self.world = sim.new({
-      arena = built,
-      tuning = active.values,
-      seed = M.SEED,
-      player_level = self.player_level,
-    })
-    self.recording = recorder.new({
-      name = "arena",
-      arena = self.arena_name,
-      arena_id = arena_mod.id(built),
-      player_level = self.player_level,
-      seed = M.SEED,
-      tuning_id = active.id,
-      tuning_version = active.version,
-      debug_tuned = self.edit:modified(),
-    })
+    local seed = M.SEED + self.restarts
+    if self.stage then
+      local built = level.load_stage(self.stage, ctx.read_stage)
+      self.world = sim.new({
+        arena = built,
+        tuning = active.values,
+        seed = seed,
+        players = self.players,
+        player_level = self.player_level,
+      })
+      self.stage_name = built.name
+      self.recording = recorder.new({
+        name = "stage",
+        stage = self.stage,
+        players = self.players,
+        stage_id = level.stage_id(built, self.players),
+        player_level = self.player_level,
+        seed = seed,
+        tuning_id = active.id,
+        tuning_version = active.version,
+        debug_tuned = self.edit:modified(),
+      })
+    else
+      local built = level.load_arena(self.arena_name, ctx.read_level)
+      self.world = sim.new({
+        arena = built,
+        tuning = active.values,
+        seed = seed,
+        player_level = self.player_level,
+      })
+      self.recording = recorder.new({
+        name = "arena",
+        arena = self.arena_name,
+        arena_id = arena_mod.id(built),
+        player_level = self.player_level,
+        seed = seed,
+        tuning_id = active.id,
+        tuning_version = active.version,
+        debug_tuned = self.edit:modified(),
+      })
+    end
     self.counts = { shots = 0, cancels = 0, destroyed = 0 }
     -- Derived presentation state (effects, track phases, the terrain
     -- cache's dirty set); never on the world (C8). The presentation RNG is
     -- seeded per arena load, independent of the sim RNG.
     self.pres = presentation.new(self.world, {
-      seed = M.SEED,
+      seed = seed,
       flash = self.flash,
       fault_no_recovery = ctx.faults and ctx.faults["no-terrain-recovery"],
+      reuse = reuse,
     })
   end
 
   function state:enter()
     self.edit = tuning_edit.new(tuning.load())
-    self.arena_name = ctx.arena or M.DEFAULT_ARENA
+    self.stage = ctx.stage
+    self.players = ctx.players or 1
+    self.restarts = 0
+    self.arena_name = not ctx.stage and (ctx.arena or M.DEFAULT_ARENA) or nil
     self.flash = ctx.flash or "full"
     self.debug_strip = ctx.debug_hud ~= false
     self.hud_preview = ctx.hud_preview == true
@@ -132,6 +183,15 @@ function M.new(ctx)
     if frame[1].pause_pressed then
       ctx.quit()
       return
+    end
+    if self.world.outcome and ctx.auto_restart then
+      -- benchmark only (C6): the stage restarts on the tick after its outcome
+      self.restarts = self.restarts + 1
+      self:start(self.pres)
+    end
+    if ctx.frame_for then
+      -- a scripted player that reads the world (the stage benchmark bot)
+      frame = ctx.frame_for(self.world, frame)
     end
     sim.step(self.world, frame)
     recorder.record(self.recording, frame, self.world)
@@ -184,6 +244,11 @@ function M.new(ctx)
     local edit = self.edit
     local changed = false
     if key == "f2" then
+      self:start()
+    elseif key == "r" and self.stage and self.world.outcome then
+      self:start()
+    elseif key == "f6" and self.stage then
+      self.stage = M.next_stage(self.stage)
       self:start()
     elseif key == "f6" then
       self.arena_name = M.next_arena(self.arena_name)
@@ -255,7 +320,8 @@ function M.new(ctx)
       edit = self.edit,
       modified = self.edit:modified(),
       save_status = self.save_status,
-      title = M.TITLES[self.arena_name],
+      title = self.stage and ("STAGE %02d"):format(self.stage) or M.TITLES[self.arena_name],
+      stage_name = self.stage_name,
       probe = self.probe,
     }
   end
@@ -264,14 +330,21 @@ function M.new(ctx)
     require("src.render.arena_view").draw(self:view_model())
   end
 
-  -- Smoke report fields: player positions (u), the state hash and the arena.
+  -- Smoke report fields: player positions (u; "-" for a player that does
+  -- not exist, P2 in a 1P stage), the state hash and the arena (or
+  -- "stageNN-<players>p").
   function state:smoke_info()
-    local p1, p2 = self.world.tanks[1], self.world.tanks[2]
+    local pos = {}
+    for _, t in ipairs(self.world.tanks) do
+      if t.kind == "player" then
+        pos[t.slot] = ("%d,%d"):format(t.x, t.y)
+      end
+    end
     return {
-      p1 = ("%d,%d"):format(p1.x, p1.y),
-      p2 = ("%d,%d"):format(p2.x, p2.y),
+      p1 = pos[1] or "-",
+      p2 = pos[2] or "-",
       hash = sim.hash(self.world),
-      arena = self.arena_name,
+      arena = self.stage and ("stage%02d-%dp"):format(self.stage, self.players) or self.arena_name,
     }
   end
 

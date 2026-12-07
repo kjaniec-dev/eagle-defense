@@ -61,6 +61,11 @@ function M.draw(lg, s, x, y, face, color, opts)
   return x + M.width(s, face)
 end
 
+-- Centred variant: the text is centred on x_centre (G4 result overlay).
+function M.draw_center(lg, s, x_centre, y, face, color, opts)
+  return M.draw(lg, s, x_centre - math.floor(M.width(s, face) / 2), y, face, color, opts)
+end
+
 -- Right-aligned variant: the text ends at x_right.
 function M.draw_right(lg, s, x_right, y, face, color, opts)
   return M.draw(lg, s, x_right - M.width(s, face), y, face, color, opts)

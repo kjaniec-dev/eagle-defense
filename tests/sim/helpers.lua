@@ -200,7 +200,13 @@ end
 -- Adds a bullet directly (for collision scenarios). `owner` is a tank id;
 -- `power` (optional) makes it break steel.
 function H.add_bullet(w, owner, x, y, dir, speed, power)
-  local t = w.tanks[owner]
+  local t
+  for _, o in ipairs(w.tanks) do -- by id: ids are not array indexes (G4 C4)
+    if o.id == owner then
+      t = o
+    end
+  end
+  assert(t, "add_bullet: no tank " .. tostring(owner))
   local b = {
     id = w.next_bullet_id,
     owner = owner,
@@ -211,6 +217,7 @@ function H.add_bullet(w, owner, x, y, dir, speed, power)
     dir = dir,
     speed = speed,
     power = power or nil,
+    archetype = t.archetype,
     alive = true,
   }
   w.next_bullet_id = w.next_bullet_id + 1

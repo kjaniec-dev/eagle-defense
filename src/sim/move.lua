@@ -22,13 +22,18 @@ function M.snap_target(v)
 end
 
 -- True when a tank box at (x, y) would overlap a tank-blocking cell (block,
--- brick, steel, water), leave the field or overlap another present tank
--- (`self` is ignored).
+-- brick, steel, water), leave the field, overlap the HQ (campaign worlds,
+-- alive or destroyed; G4 C2) or overlap another present tank (`self` is
+-- ignored).
 function M.box_blocked(w, x, y, self)
   if x < 0 or y < 0 or x + T > F or y + T > F then
     return true
   end
   if terrain.box_hits(w.cells, x, y, T, T, BLOCKS_TANKS) then
+    return true
+  end
+  local hq = w.hq
+  if hq and geom.overlaps(x, y, T, T, hq.x, hq.y, T, T) then
     return true
   end
   for _, o in ipairs(w.tanks) do
@@ -79,8 +84,30 @@ local function cell_limit(w, t, d, limit)
   return limit
 end
 
+-- Gap from tank t to a 256 u obstacle box at (ox, oy) along direction d, or
+-- nil when the box is not ahead in t's lane.
+local function gap_to(t, d, ox, oy)
+  if d.dx ~= 0 then
+    if t.y < oy + T and oy < t.y + T then
+      if d.dx > 0 and ox >= t.x + T then
+        return ox - (t.x + T)
+      elseif d.dx < 0 and ox + T <= t.x then
+        return t.x - (ox + T)
+      end
+    end
+  elseif t.x < ox + T and ox < t.x + T then
+    if d.dy > 0 and oy >= t.y + T then
+      return oy - (t.y + T)
+    elseif d.dy < 0 and oy + T <= t.y then
+      return t.y - (oy + T)
+    end
+  end
+  return nil
+end
+
 -- Largest displacement <= max along direction d that keeps tank t clear of
--- bounds, tank-blocking cells and other present tanks (clamp to contact).
+-- bounds, tank-blocking cells, the HQ (campaign worlds) and other present
+-- tanks (clamp to contact).
 function M.free_distance(w, t, d, max)
   local limit = max
   local bound
@@ -99,25 +126,17 @@ function M.free_distance(w, t, d, max)
   limit = cell_limit(w, t, d, limit)
   for _, o in ipairs(w.tanks) do
     if o ~= t and o.present then
-      local gap
-      if d.dx ~= 0 then
-        if t.y < o.y + T and o.y < t.y + T then
-          if d.dx > 0 and o.x >= t.x + T then
-            gap = o.x - (t.x + T)
-          elseif d.dx < 0 and o.x + T <= t.x then
-            gap = t.x - (o.x + T)
-          end
-        end
-      elseif t.x < o.x + T and o.x < t.x + T then
-        if d.dy > 0 and o.y >= t.y + T then
-          gap = o.y - (t.y + T)
-        elseif d.dy < 0 and o.y + T <= t.y then
-          gap = t.y - (o.y + T)
-        end
-      end
+      local gap = gap_to(t, d, o.x, o.y)
       if gap and gap < limit then
         limit = gap
       end
+    end
+  end
+  local hq = w.hq
+  if hq then
+    local gap = gap_to(t, d, hq.x, hq.y)
+    if gap and gap < limit then
+      limit = gap
     end
   end
   if limit < 0 then

@@ -16,3 +16,8 @@ SMOKE_EXPECT_G2_120="p1=512,2688 p2=2304,3072 hash=ac2a42a0"
 # drives up its lane, P2 drives into the brick wall and shoots it
 # point-blank; the turret fires through the forest (G3 plan §8.4).
 SMOKE_EXPECT_G3_120="p1=1024,2652 p2=2176,2816 hash=615951bb"
+# G4 stage 01 in 2P (--stage=1 --players=2; src/app/args.lua
+# stage_smoke_frame): both players drive out of their spawns, P1 fires
+# twice; the spawner places the first enemy (a Basic) at tick 61 and its AI
+# drives it (G4_PLAN §15.8).
+SMOKE_EXPECT_STAGE01_120="p1=744,2816 p2=2328,2816 hash=86d6f98c"

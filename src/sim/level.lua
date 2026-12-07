@@ -14,7 +14,9 @@
 -- A marker's cells are empty ground.
 --
 -- Profiles:
---   campaign  id 1..50, env, name, roster (sum 20); exactly one 1, 2, H and
+--   campaign  id 1..50, env, name, roster (sum 20), optional sequence (G4-D5:
+--             20 characters over B F P A whose counts equal the roster);
+--             exactly one 1, 2, H and
 --             three E blocks in rows 0-1; no X; HQ at the bottom center
 --             inside an intact brick enclosure; every E spawn reaches the HQ
 --   arena     name, optional dummies (G1 target/turret entities); exactly
@@ -24,6 +26,8 @@ local serialize = require("src.core.serialize")
 local units = require("src.sim.units")
 local terrain = require("src.sim.terrain")
 local arena = require("src.sim.arena")
+local archetypes = require("src.sim.archetypes")
+local hash = require("src.core.hash")
 
 local M = {}
 
@@ -51,7 +55,7 @@ M.HQ_ENCLOSURE = {
 }
 
 local KEYS = {
-  campaign = { id = true, env = true, name = true, roster = true, map = true },
+  campaign = { id = true, env = true, name = true, roster = true, map = true, sequence = true },
   arena = { name = true, map = true, dummies = true },
 }
 
@@ -307,6 +311,49 @@ local function check_header(data, profile, problems)
   if sum ~= M.ROSTER_TOTAL then
     problems[#problems + 1] = ("roster: %d enemies expected, got %d"):format(M.ROSTER_TOTAL, sum)
   end
+  M.check_sequence(data.sequence, roster, problems)
+end
+
+-- The optional spawn order (G4-D5): nil, or a string of ROSTER_TOTAL
+-- characters over B F P A (basic, fast, power, armor) whose counts equal
+-- the roster's.
+function M.check_sequence(seq, roster, problems)
+  if seq == nil then
+    return
+  end
+  if type(seq) ~= "string" then
+    problems[#problems + 1] = "sequence: string expected"
+    return
+  end
+  if #seq ~= M.ROSTER_TOTAL then
+    problems[#problems + 1] = ("sequence: %d characters expected, got %d"):format(
+      M.ROSTER_TOTAL,
+      #seq
+    )
+    return
+  end
+  local counts = {}
+  for i = 1, #seq do
+    local name = archetypes.CHAR[seq:sub(i, i)]
+    if not name then
+      problems[#problems + 1] = ("sequence: character %d %q is not one of B F P A"):format(
+        i,
+        seq:sub(i, i)
+      )
+      return
+    end
+    counts[name] = (counts[name] or 0) + 1
+  end
+  for _, k in ipairs(M.ROSTER) do
+    local want = type(roster) == "table" and roster[k] or nil
+    if is_int(want) and (counts[k] or 0) ~= want then
+      problems[#problems + 1] = ("sequence: %d %s expected (roster), got %d"):format(
+        want,
+        k,
+        counts[k] or 0
+      )
+    end
+  end
 end
 
 local function check_markers(blocks, profile, problems)
@@ -494,8 +541,61 @@ function M.parse(text, profile)
     entities = entities,
     hq = hq and { x = hq[1] * HALF_U, y = hq[2] * HALF_U } or nil,
     enemy_spawns = spawns,
-    meta = { profile = profile, id = data.id, env = data.env, roster = data.roster },
+    meta = {
+      profile = profile,
+      id = data.id,
+      env = data.env,
+      roster = data.roster,
+      sequence = data.sequence,
+    },
   }
+end
+
+-- Stage identity (G4 C5): 8-hex hash of the authoritative campaign content
+-- of a parsed campaign battlefield and the player count: cells, player
+-- spawns, HQ, enemy spawn points in order, roster counts, the optional
+-- sequence and the level id. Stage replays record it; the runner refuses a
+-- replay whose id differs.
+function M.stage_id(built, players)
+  assert(built.meta and built.meta.profile == "campaign", "level: stage_id of a campaign level")
+  assert(players == 1 or players == 2, "level: players must be 1 or 2")
+  local h = hash.new()
+  h:str("stage"):int(built.meta.id):int(players)
+  h:str(arena.id(built))
+  h:int(built.hq.x):int(built.hq.y)
+  h:int(#built.enemy_spawns)
+  for _, e in ipairs(built.enemy_spawns) do
+    h:int(e.x):int(e.y)
+  end
+  for _, k in ipairs(M.ROSTER) do
+    h:int(built.meta.roster[k])
+  end
+  h:str(built.meta.sequence or "")
+  return h:hex()
+end
+
+-- The file name of campaign level `id` (levels/NN.lua).
+function M.stage_file(id)
+  assert(is_int(id) and id >= 1 and id <= 50, "level: stage id 1..50")
+  return ("levels/%02d.lua"):format(id)
+end
+
+-- Parses campaign level `id` read through `read(id) -> text` and checks
+-- that the file declares that id. Raises on failure.
+function M.load_stage(id, read)
+  assert(type(read) == "function", "level: stage " .. tostring(id) .. " needs a level reader")
+  local text, err = read(id)
+  if not text then
+    error(("level: cannot read stage %s: %s"):format(tostring(id), tostring(err)), 0)
+  end
+  local built, problems = M.parse(text, "campaign")
+  if not built then
+    error(("level: stage %s: %s"):format(tostring(id), table.concat(problems, "; ")), 0)
+  end
+  if built.meta.id ~= id then
+    error(("level: %s declares id %s"):format(M.stage_file(id), tostring(built.meta.id)), 0)
+  end
+  return built
 end
 
 -- Resolves an arena name to a built battlefield (G2 plan §11 selection

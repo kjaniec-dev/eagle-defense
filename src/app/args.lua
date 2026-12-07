@@ -6,6 +6,9 @@
 --   --scale-mode=MODE  initial presentation mode: integer (default) or fit
 --   --arena=NAME       initial arena: g2_terrain (default), g1_arena or
 --                      g3_showcase
+--   --stage=N          play campaign stage N (levels/NN.lua; G4: 1 or 2)
+--                      instead of an arena
+--   --players=1|2      players in a stage (default 1)
 --   --flash=MODE       full (default), reduced or off (accessibility, C5, T1)
 --   --debug-hud=on|off show the debug strip (default on)
 --   --hud-preview      labelled HUD preview mode with fixture widgets (G3-D4)
@@ -26,7 +29,9 @@
 --   --preset=NAME      lighting preset: subtle, balanced (default), cinematic
 --   --perf=N           performance capture over N frames after warm-up
 --                      (src/app/perf.lua; stress script; default arena
---                      g3_showcase); --soak=SECONDS for the soak test
+--                      g3_showcase; with --stage, the stage workload and
+--                      its bot players, G4 C6); --soak=SECONDS for the
+--                      soak test
 --   --vsync=on|off     vsync for perf runs (default: conf.lua, on)
 --   --perf-out=PATH    write the perf report there (default: save dir)
 --   --capture=A-B      evidence: also write the canvas of every tick A..B
@@ -53,6 +58,10 @@ local M = {}
 -- the default is unchanged (G3-D3).
 M.ARENAS = { "g2_terrain", "g1_arena", "g3_showcase" }
 M.DEFAULT_ARENA = M.ARENAS[1]
+
+-- Campaign stages the app can open (G4: the two provisional stages; F6
+-- cycles them in stage mode).
+M.STAGES = { 1, 2 }
 
 -- Debug-only fault injections (never on in play): each makes one
 -- render-check mutation observable (tools/render_check.sh).
@@ -210,6 +219,25 @@ function M.parse(argv)
         error("--arena expects one of " .. table.concat(M.ARENAS, ", ") .. ", got " .. value, 0)
       end
       opts.arena = value
+    elseif key == "stage" then
+      local n = tonumber(value)
+      local known = false
+      for _, id in ipairs(M.STAGES) do
+        known = known or id == n
+      end
+      if not known then
+        local list = {}
+        for i, id in ipairs(M.STAGES) do
+          list[i] = tostring(id)
+        end
+        error("--stage expects one of " .. table.concat(list, ", ") .. ", got " .. value, 0)
+      end
+      opts.stage = n
+    elseif key == "players" then
+      if value ~= "1" and value ~= "2" then
+        error("--players expects 1 or 2, got " .. value, 0)
+      end
+      opts.players = tonumber(value)
     elseif key == "inject-keys" then
       local list, at = value:match("^([%w,]+)@(%d+)$")
       if not list then
@@ -224,6 +252,18 @@ function M.parse(argv)
   end
   if opts.inject_keys and not M.automated(opts) then
     error("--inject-keys is a test option of the automated modes only", 0)
+  end
+  if opts.stage and opts.arena then
+    error("--stage and --arena (or --script) cannot be combined", 0)
+  end
+  if opts.players and not opts.stage then
+    error("--players applies to --stage only", 0)
+  end
+  if opts.stage then
+    opts.players = opts.players or 1
+    if opts.render_check or opts.shader_check or opts.hud_preview then
+      error("--stage cannot be combined with --render-check, --shader-check or --hud-preview", 0)
+    end
   end
   return opts
 end
@@ -293,6 +333,29 @@ local function g3_frame(tick)
       fire_pressed = G3_P2_PRESSES[tick] == true,
       pause_pressed = false,
     },
+  }
+end
+
+-- Stage smoke script (G4): P1 fires up twice from its spawn (the shots
+-- leave the HQ enclosure behind) and drives up then left; P2 (2P only)
+-- drives up then right. The enemy spawner and AI run for real.
+local STAGE_P1_PRESSES = { [1] = true, [50] = true }
+
+function M.stage_smoke_frame(tick)
+  local d1, d2
+  if tick > 5 and tick <= 50 then
+    d1, d2 = "up", "up"
+  elseif tick > 60 and tick <= 100 then
+    d1, d2 = "left", "right"
+  end
+  return {
+    {
+      dir = d1,
+      fire = held(STAGE_P1_PRESSES, tick),
+      fire_pressed = STAGE_P1_PRESSES[tick] == true,
+      pause_pressed = false,
+    },
+    { dir = d2, fire = false, fire_pressed = false, pause_pressed = false },
   }
 end
 

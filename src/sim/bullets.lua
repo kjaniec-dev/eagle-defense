@@ -5,6 +5,8 @@ local units = require("src.sim.units")
 local geom = require("src.sim.geom")
 local destruction = require("src.sim.destruction")
 local world_mod = require("src.sim.world")
+local hq_mod = require("src.sim.hq")
+local archetypes = require("src.sim.archetypes")
 
 local M = {}
 
@@ -27,11 +29,15 @@ local function active_count(w, tank_id)
 end
 M.active_count = active_count
 
--- Bullet speed for a tank's shot.
+-- Bullet speed for a tank's shot. Enemies (G4 C3): fast for the Power
+-- archetype, else normal; never a power (steel-breaking) shot.
 function M.shot_speed(w, t)
   local tu = w.tuning
   if t.kind == "turret" then
     return tu.turret_bullet_speed
+  end
+  if t.kind == "enemy" then
+    return archetypes.FAST_BULLETS[t.archetype] and tu.bullet_speed_fast or tu.bullet_speed_normal
   end
   if t.kind == "player" and t.level >= tu.fast_bullet_level then
     return tu.bullet_speed_fast
@@ -61,15 +67,24 @@ function M.spawn_position(t, size)
 end
 
 -- Applies a bullet hit on tank t. A bullet from the tank's own faction is
--- consumed with a friendly hit and no other effect (stun arrives in G6). An
+-- consumed with a friendly hit and no other effect (stun arrives in G6; an
+-- enemy bullet reaching an enemy is consumed without damage, G4 C3). An
 -- opposing hit counts; a hit player leaves the field (hit_pending, then the
--- removal phase schedules its respawn).
+-- removal phase schedules its respawn); an enemy loses one hit point and at
+-- 0 is dead: no longer a target, not present after this sub-step (at once
+-- for a muzzle hit), removed from the tank list in the removals phase.
 local function hit_tank(w, t, b)
   local friendly = b.faction == t.faction
+  local enemy = t.kind == "enemy"
   if not friendly then
     t.hits = t.hits + 1
     if t.kind == "player" then
       t.hit_pending = true
+    elseif enemy then
+      t.hp = t.hp - 1
+      if t.hp <= 0 then
+        t.dead = true
+      end
     end
   end
   local cx, cy = center(b)
@@ -81,7 +96,27 @@ local function hit_tank(w, t, b)
     friendly = friendly,
     x = cx,
     y = cy,
+    archetype = enemy and t.archetype or nil,
+    hp_left = enemy and t.hp or nil,
   })
+  if t.dead and not friendly then
+    local kind, slot, archetype = hq_mod.attribution(b)
+    emit(w, {
+      type = "tank_destroyed",
+      tank = t.id,
+      archetype = t.archetype,
+      x = t.x,
+      y = t.y,
+      by = b.owner,
+      by_kind = kind,
+      by_slot = slot,
+      by_archetype = archetype,
+      bullet = b.id,
+      hit_x = cx,
+      hit_y = cy,
+      roster = t.roster,
+    })
+  end
 end
 
 -- First present tank (entity order) overlapping bullet b, excluding its
@@ -91,6 +126,7 @@ local function tank_at(w, b)
     if
       t.present
       and not t.hit_pending
+      and not t.dead
       and t.id ~= b.owner
       and geom.overlaps(b.x, b.y, b.size, b.size, t.x, t.y, T, T)
     then
@@ -137,6 +173,7 @@ function M.try_fire(w, t, batch)
     dir = t.facing,
     speed = M.shot_speed(w, t),
     power = M.shot_power(w, t) or nil, -- nil (not false): only set when true
+    archetype = t.archetype, -- the shooter's archetype (enemies only, G4 C3)
     alive = true,
   }
   w.next_bullet_id = w.next_bullet_id + 1
@@ -157,7 +194,7 @@ function M.try_fire(w, t, batch)
   if target then
     b.alive = false
     hit_tank(w, target, b)
-    if target.hit_pending then
+    if target.hit_pending or target.dead then
       target.present = false
     end
     return b
@@ -168,7 +205,8 @@ function M.try_fire(w, t, batch)
   if own then
     destruction.apply(w, batch)
   end
-  if consumed then
+  -- the HQ after bounds and terrain (G4 C2): a point-blank shot into it
+  if consumed or hq_mod.resolve(w, b, true, emit) then
     return b
   end
   w.bullets[#w.bullets + 1] = b
@@ -198,7 +236,8 @@ function M.part(speed, k, n)
 end
 
 -- The bullet phase: n sub-steps of (a) advance, (b) bullet vs bullet,
--- (c) bullet vs tank, (d) bullet vs solids and bounds with destruction. In
+-- (c) bullet vs tank, (d) bullet vs bounds, solids (with destruction) and
+-- the HQ (campaign worlds). In
 -- (d) every impact is calculated against the cells at the start of (d), and
 -- the union of the removals is applied after the last bullet (G2 plan §6.5,
 -- clarification C1); the next sub-step sees the updated cells.
@@ -268,17 +307,19 @@ function M.phase(w)
         hit_tank(w, t, b)
       end
     end
-    -- A hit player stops being a collision target after this sub-step.
+    -- A hit player and a dead enemy stop being collision targets after this
+    -- sub-step.
     for _, t in ipairs(w.tanks) do
-      if t.hit_pending then
+      if t.hit_pending or t.dead then
         t.present = false
       end
     end
-    -- (d) solids and bounds, simultaneous destruction
+    -- (d) bounds, then solids with simultaneous destruction, then the HQ
+    -- (G4 C2: terrain first, so an enclosure brick protects the HQ)
     local batch = destruction.new_batch()
     for _, b in ipairs(list) do
-      if b.alive then
-        destruction.resolve(w, b, batch, false, emit)
+      if b.alive and not destruction.resolve(w, b, batch, false, emit) then
+        hq_mod.resolve(w, b, false, emit)
       end
     end
     destruction.apply(w, batch)

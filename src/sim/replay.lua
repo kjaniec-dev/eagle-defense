@@ -15,6 +15,12 @@
 --   }
 -- A frame code has 3 characters per player (P1 then P2): direction
 -- (U, D, L, R or "."), fire held (F or "."), fire pressed (P or ".").
+--
+-- Stage replays (G4_PLAN §15.6, C5) carry, instead of arena/arena_id:
+--     stage = 1..50,           -- campaign level levels/NN.lua
+--     players = 1 | 2,
+--     stage_id = "8 hex",      -- required: src/sim/level.stage_id
+-- A 1P stage replay must not contain any P2 input.
 
 local sim = require("src.sim.sim")
 local arena_mod = require("src.sim.arena")
@@ -24,6 +30,27 @@ local world_mod = require("src.sim.world")
 local M = {}
 
 M.FORMAT = 1
+
+local function is_int(v)
+  return type(v) == "number" and v == math.floor(v)
+end
+
+local function is_hex8(v)
+  return type(v) == "string" and v:match("^%x%x%x%x%x%x%x%x$") ~= nil
+end
+
+-- True for a stage (campaign) replay.
+function M.is_stage(replay)
+  return replay.stage ~= nil
+end
+
+-- A short label of the battlefield of a replay, for messages.
+function M.battlefield(replay)
+  if M.is_stage(replay) then
+    return ("stage %02d %dP"):format(replay.stage, replay.players)
+  end
+  return "arena " .. tostring(replay.arena)
+end
 
 local DIR_TO_CODE = { up = "U", down = "D", left = "L", right = "R" }
 local CODE_TO_DIR = { U = "up", D = "down", L = "left", R = "right" }
@@ -91,10 +118,28 @@ function M.check(replay)
   if replay.format ~= M.FORMAT then
     return nil, "replay: unsupported format " .. tostring(replay.format)
   end
-  for _, k in ipairs({ "name", "arena", "tuning_id" }) do
+  local stage = replay.stage ~= nil
+  local required = stage and { "name", "tuning_id" } or { "name", "arena", "tuning_id" }
+  for _, k in ipairs(required) do
     if type(replay[k]) ~= "string" then
       return nil, "replay: " .. k .. " (string) required"
     end
+  end
+  if stage then
+    if replay.arena ~= nil or replay.arena_id ~= nil then
+      return nil, "replay: a stage replay has no arena or arena_id"
+    end
+    if not is_int(replay.stage) or replay.stage < 1 or replay.stage > 50 then
+      return nil, "replay: stage must be an integer 1..50"
+    end
+    if replay.players ~= 1 and replay.players ~= 2 then
+      return nil, "replay: players must be 1 or 2"
+    end
+    if not is_hex8(replay.stage_id) then
+      return nil, "replay: stage_id (8 hex digits) required for a stage replay"
+    end
+  elseif replay.players ~= nil or replay.stage_id ~= nil then
+    return nil, "replay: players and stage_id belong to stage replays"
   end
   for _, k in ipairs({ "seed", "tuning_version", "checkpoint_every" }) do
     if type(replay[k]) ~= "number" or replay[k] ~= math.floor(replay[k]) then
@@ -111,10 +156,8 @@ function M.check(replay)
   if lv ~= nil and (type(lv) ~= "number" or lv ~= math.floor(lv) or lv < 0 or lv > 3) then
     return nil, "replay: player_level must be an integer 0..3"
   end
-  if replay.arena_id ~= nil then
-    if type(replay.arena_id) ~= "string" or not replay.arena_id:match("^%x%x%x%x%x%x%x%x$") then
-      return nil, "replay: arena_id must be 8 hex digits"
-    end
+  if replay.arena_id ~= nil and not is_hex8(replay.arena_id) then
+    return nil, "replay: arena_id must be 8 hex digits"
   end
   if type(replay.frames) ~= "table" or type(replay.checkpoints) ~= "table" then
     return nil, "replay: frames and checkpoints required"
@@ -123,13 +166,42 @@ function M.check(replay)
   if not ok then
     return nil, tostring(err)
   end
+  if stage and replay.players == 1 then
+    for i, r in ipairs(replay.frames) do
+      if r[1]:sub(4, 6) ~= "..." then
+        return nil,
+          ("replay %s: P2 input in a 1P stage replay (run %d, %q)"):format(replay.name, i, r[1])
+      end
+    end
+  end
   return true
+end
+
+-- Builds the battlefield of a stage replay and checks its identity (C5).
+local function resolve_stage(replay, opts)
+  local ok, built = pcall(level.load_stage, replay.stage, opts and opts.resolve_stage)
+  if not ok then
+    return nil, ("replay %s: %s"):format(tostring(replay.name), tostring(built))
+  end
+  local id = level.stage_id(built, replay.players)
+  if replay.stage_id ~= id then
+    return nil,
+      (
+        "replay %s: stage_id mismatch for %s (recorded %s, loaded %s); the stage content or "
+        .. "player count changed since the recording, so re-author the inputs instead of "
+        .. "regenerating"
+      ):format(replay.name, M.battlefield(replay), tostring(replay.stage_id), id)
+  end
+  return built, id
 end
 
 -- Builds the battlefield of a replay and checks its identity (G2 plan §14,
 -- clarification C3). Returns the built arena and its id, or nil and an
 -- error message.
 function M.resolve(replay, opts)
+  if M.is_stage(replay) then
+    return resolve_stage(replay, opts)
+  end
   local ok, built = pcall(level.load_arena, replay.arena, opts and opts.resolve_arena)
   if not ok then
     return nil, ("replay %s: %s"):format(tostring(replay.name), tostring(built))
@@ -157,7 +229,8 @@ end
 -- Refuses a replay recorded with a different tuning id, and one whose arena
 -- identity does not match (M.resolve). Asserts the tick invariants,
 -- including terrain invariant 9, on every tick. opts.resolve_arena(name) ->
--- text reads level-format arenas. opts.on_tick(world, tick, events) is
+-- text reads level-format arenas; opts.resolve_stage(id) -> text reads
+-- campaign levels (stage replays). opts.on_tick(world, tick, events) is
 -- called after each step with that tick's events (presentation probes; it
 -- must not mutate the world).
 -- Returns { checkpoints = { { tick, hash }, ... }, final = hash, world = w }
@@ -190,6 +263,7 @@ function M.run(replay, active, opts)
     tuning = active.values,
     seed = replay.seed,
     player_level = replay.player_level,
+    players = replay.players,
   })
   local codes = M.expand(replay.frames)
   local checkpoints = {}
@@ -256,14 +330,20 @@ end
 
 -- A new recording for live play (src/app). Tagged debug_tuned when the
 -- tuning was modified with the F5 overlay. New recordings always carry the
--- arena identity and the players' level (clarifications C2, C3).
+-- arena identity and the players' level (clarifications C2, C3); stage
+-- recordings carry stage, players and stage_id instead (G4 C5).
 function M.new_recording(meta)
+  local where = meta.stage and ("stage %02d (%dP)"):format(meta.stage, meta.players)
+    or ("the " .. tostring(meta.arena) .. " arena")
   return {
     format = M.FORMAT,
     name = meta.name,
-    description = meta.description or ("recorded in the " .. tostring(meta.arena) .. " arena"),
+    description = meta.description or ("recorded in " .. where),
     arena = meta.arena,
     arena_id = meta.arena_id,
+    stage = meta.stage,
+    players = meta.players,
+    stage_id = meta.stage_id,
     player_level = meta.player_level,
     seed = meta.seed,
     tuning_id = meta.tuning_id,

@@ -52,7 +52,11 @@ function App.load(argv)
   App.exit_code = nil
 
   local ctx = {}
-  ctx.arena = App.opts.arena or (App.perf_mode and "g3_showcase") or args_mod.DEFAULT_ARENA
+  ctx.stage = App.opts.stage
+  ctx.players = App.opts.players
+  ctx.arena = not ctx.stage
+      and (App.opts.arena or (App.perf_mode and "g3_showcase") or args_mod.DEFAULT_ARENA)
+    or nil
   ctx.flash = App.opts.flash
   ctx.debug_hud = App.opts.debug_hud
   ctx.hud_preview = App.opts.hud_preview
@@ -70,8 +74,24 @@ function App.load(argv)
     -- reused every frame, so the recording itself allocates nothing
     App.perf_f = { stats = {} }
     App.perf_env = { gc = collectgarbage, refresh = App.perf_refresh, clock = love.timer.getTime }
-    ctx.present_extra = perf.stress_events
     ctx.debug_hud = false
+    if ctx.stage then
+      -- the stage workload (G4 C6): the real stage with its bot players,
+      -- benchmark-only restarts, coverage counted over the sample; no
+      -- presentation-only events are injected
+      App.cov = perf.coverage_new(perf.workload_name(ctx.stage, ctx.players))
+      App.bot = perf.stage_bot_new()
+      ctx.auto_restart = true
+      ctx.frame_for = function(world)
+        return perf.stage_frame(App.bot, world)
+      end
+      ctx.present_extra = function(_, events, world)
+        perf.coverage_tick(App.cov, world, events, App.cap.started)
+        return events, world
+      end
+    else
+      ctx.present_extra = perf.stress_events
+    end
   end
   if App.rc then
     ctx.player_level = App.rc.replay.player_level
@@ -81,6 +101,10 @@ function App.load(argv)
   -- (src/sim never reads files).
   ctx.read_level = function(name)
     return love.filesystem.read("levels/arenas/" .. name .. ".lua")
+  end
+  -- Campaign stages: levels/NN.lua (G4).
+  ctx.read_stage = function(id)
+    return love.filesystem.read(("levels/%02d.lua"):format(id))
   end
   ctx.quit = function()
     App.exit_code = 0
@@ -123,6 +147,8 @@ local function on_tick(tick)
     frame = args_mod.SCRIPTS[App.opts.script].frame(tick)
   elseif App.perf_mode then
     frame = require("src.app.perf").stress_frame(tick)
+  elseif App.opts.smoke and App.opts.stage then
+    frame = args_mod.stage_smoke_frame(tick)
   elseif App.opts.smoke then
     frame = args_mod.smoke_frame(tick, App.opts.arena or args_mod.DEFAULT_ARENA)
   else
@@ -233,6 +259,7 @@ local function perf_frame(t_events, t_update, t_draw, t_stats, t_present, t_pres
     native = love.system.getOS() == "OS X",
     display = ("%d of %d (%s) desktop=%dx%d"):format(App.display_info()),
     keys_ignored = App.keys_ignored,
+    coverage = App.cov,
   })
   local lines = {}
   for _, fld in ipairs(rep.fields) do

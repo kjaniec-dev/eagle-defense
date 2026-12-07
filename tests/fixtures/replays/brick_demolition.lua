@@ -595,6 +595,6 @@ return {
   },
   name = "brick_demolition",
   seed = 1,
-  tuning_id = "949c2b01",
+  tuning_id = "26a231f3",
   tuning_version = 1,
 }

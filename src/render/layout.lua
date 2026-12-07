@@ -81,6 +81,8 @@ function M.build(world, tile_px, ox, oy)
         y = oy + px(t.y, tile_px),
         size = px(TILE_U, tile_px),
         hits = t.hits,
+        archetype = t.archetype, -- G4 enemies only
+        hp = t.hp,
       }
     end
   end

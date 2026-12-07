@@ -44,9 +44,24 @@ function M.new()
 end
 
 -- Advances the animation state by one sim tick from the (read-only) world.
--- The first call after M.new only records the baselines.
+-- The first call after M.new only records the baselines. Entries of tanks
+-- that left the list (destroyed G4 enemies) are dropped, so the state
+-- stays bounded over a stage.
 function M.update(state, world)
   local entries = state.tanks
+  local listed = state.listed or {}
+  state.listed = listed
+  for id in pairs(listed) do
+    listed[id] = nil
+  end
+  for _, t in ipairs(world.tanks) do
+    listed[t.id] = true
+  end
+  for id in pairs(entries) do
+    if not listed[id] then
+      entries[id] = nil
+    end
+  end
   for _, t in ipairs(world.tanks) do
     local a = entries[t.id]
     if not t.present then

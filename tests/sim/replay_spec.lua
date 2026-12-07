@@ -16,14 +16,21 @@ local G1_NAMES = { "movement_tour", "shooting_gallery", "cancellation_duel", "st
 local G2_NAMES = { "terrain_tour", "brick_demolition", "steel_and_power", "terrain_stress" }
 -- The approved G3 showcase golden (G3 plan §8.4), the only golden G3 adds.
 local G3_NAMES = { "g3_showcase" }
-local NAMES = {}
+-- The G4 stage goldens (G4_PLAN §10, §15.6): one win, one loss.
+local G4_NAMES = { "stage01_win", "stage02_loss" }
+local OLD_NAMES, NAMES = {}, {}
 for _, list in ipairs({ G1_NAMES, G2_NAMES, G3_NAMES }) do
   for _, n in ipairs(list) do
+    OLD_NAMES[#OLD_NAMES + 1] = n
     NAMES[#NAMES + 1] = n
   end
 end
--- Level-format arenas are read from levels/arenas/ (G2 plan §14).
-local OPTS = { resolve_arena = levels.read_arena }
+for _, n in ipairs(G4_NAMES) do
+  NAMES[#NAMES + 1] = n
+end
+-- Level-format arenas are read from levels/arenas/ (G2 plan §14), campaign
+-- stages from levels/NN.lua (G4 C5).
+local OPTS = { resolve_arena = levels.read_arena, resolve_stage = levels.read_stage }
 
 local function load(name)
   return assert(serialize.decode(assert(fs.read(DIR .. name .. ".lua"))))
@@ -36,6 +43,7 @@ local function census(r)
   local counts = {}
   local res = assert(replay.run(r, ACTIVE, {
     resolve_arena = levels.read_arena,
+    resolve_stage = levels.read_stage,
     on_tick = function(_, _, events)
       for _, e in ipairs(events) do
         local k = e.type
@@ -50,7 +58,7 @@ local function census(r)
 end
 
 describe("golden replays", function()
-  it("has the G1, G2 and G3 fixtures, recorded with the active tuning", function()
+  it("has the G1-G4 fixtures, recorded with the active tuning", function()
     for _, name in ipairs(NAMES) do
       local r = load(name)
       assert.is_true(replay.check(r))
@@ -106,6 +114,33 @@ describe("golden replays", function()
     end
   end)
 
+  -- G4 (G4_PLAN §15.6, C5): the G4 tuning keys change only the tuning_id of
+  -- the nine G1-G3 goldens; their checkpoints, stored and recomputed, stay
+  -- byte-identical to main 94fe630.
+  it(
+    "keeps all nine G1-G3 checkpoints byte-identical to 94fe630 (only tuning_id changed)",
+    function()
+      local frozen = require("tests.sim.g3_frozen_checkpoints")
+      local count = 0
+      for _, name in ipairs(OLD_NAMES) do
+        count = count + 1
+        local r = load(name)
+        local got = {}
+        for i, cp in ipairs(r.checkpoints) do
+          got[i] = ("%d:%s"):format(cp[1], cp[2])
+        end
+        assert.are.same(frozen[name], got, name)
+        local res = assert(replay.run(r, ACTIVE, OPTS))
+        local again = {}
+        for i, cp in ipairs(res.checkpoints) do
+          again[i] = ("%d:%s"):format(cp[1], cp[2])
+        end
+        assert.are.same(frozen[name], again, name)
+      end
+      assert.are.equal(9, count)
+    end
+  )
+
   it("refuses a replay recorded with a different tuning id", function()
     local r = load("movement_tour")
     r.tuning_id = "deadbeef"
@@ -150,9 +185,11 @@ describe("golden replays", function()
       local s = require("src.core.serialize")
       local replay = require("src.sim.replay")
       local active = require("src.sim.tuning").load()
-      local opts = { resolve_arena = require("tools.lib.levels").read_arena }
+      local levels = require("tools.lib.levels")
+      local opts = { resolve_arena = levels.read_arena, resolve_stage = levels.read_stage }
       local names = { "movement_tour", "shooting_gallery", "cancellation_duel", "stress_run",
-        "terrain_tour", "brick_demolition", "steel_and_power", "terrain_stress", "g3_showcase" }
+        "terrain_tour", "brick_demolition", "steel_and_power", "terrain_stress", "g3_showcase",
+        "stage01_win", "stage02_loss" }
       for _, n in ipairs(names) do
         local r = s.decode(fs.read("tests/fixtures/replays/" .. n .. ".lua"))
         io.write(n, " ", assert(replay.run(r, active, opts)).final, "\n")
@@ -178,10 +215,11 @@ describe("golden replays", function()
       for _, name in ipairs(NAMES) do
         local ok, err = replay.verify(load(name), ACTIVE, {
           resolve_arena = levels.read_arena,
+          resolve_stage = levels.read_stage,
           on_tick = function(w)
             local before = sim.hash(w)
             local view = layout.build(w, tile_px, 0, 0)
-            assert(#view.tanks >= 3)
+            assert(#view.tanks >= (w.mode == "campaign" and 0 or 3))
             assert(sim.hash(w) == before, "presentation mutated the world")
           end,
         })

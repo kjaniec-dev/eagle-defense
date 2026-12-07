@@ -22,15 +22,37 @@ return {
   -- its dummies and their hit counting are untouched. Only target dummies
   -- may be skinned (src/render/presentation.lua refuses anything else), so
   -- the turret keeps the neutral emplacement and players are never skinned.
-  -- Bastion shows its fresh stage s1 only: armor hit stages would imply
-  -- armor gameplay, so they appear on review sheets, never in play.
+  -- Bastion shows its fresh stage: s4 in the units atlas (G4_PLAN §8,
+  -- §15.4 correction; G3 drew s1, the one-hit-left stage, by mistake). The
+  -- other stages are the armor hit stages of G4 enemies (ARMOR_STAGES).
   SKINS = {
     g3_showcase = {
       { sprite = "sentinel", variant = "enemy" },
       { sprite = "wasp", variant = "enemy" },
       { sprite = "hammer", variant = "enemy" },
-      { sprite = "bastion", variant = "s1" },
+      { sprite = "bastion", variant = "s4" },
     },
+  },
+
+  -- G4 enemies (G4_PLAN §8, §15.4): archetype -> R1 units sprite. Every
+  -- enemy draws the "enemy" variant, except Bastion, whose variant is its
+  -- hit-point stage.
+  ENEMY_SPRITES = {
+    basic = "sentinel",
+    fast = "wasp",
+    power = "hammer",
+    armor = "bastion",
+  },
+  -- Bastion hit points -> armor stage variant (s4 fresh .. s1 one hit left).
+  ARMOR_STAGES = { [4] = "s4", [3] = "s3", [2] = "s2", [1] = "s1" },
+  -- Enemy projectile skin by the shooter's archetype (C3: never derived
+  -- from the bullet's speed or steel power): Hammer fires the "power"
+  -- projectile, every other enemy the "enemy" one.
+  ENEMY_BULLETS = {
+    basic = "enemy",
+    fast = "enemy",
+    power = "power",
+    armor = "enemy",
   },
 
   -- Decor (G3 plan §8.3, decision G3-D2): arena name -> sprites drawn over

@@ -20,10 +20,15 @@
 -- hints) in one dimmer tier that still reads at >= 4.5 : 1 WCAG contrast
 -- on the panel and well backgrounds (tests/ui/hud_spec.lua). Every text
 -- draw names its role (opts.role: "label", "value" or "decor").
--- Widgets for systems that do not exist yet (score, hi-score, lives, enemy
--- reserve, stage) are drawn only in HUD preview mode (--hud-preview), with
--- fixture values, a PREVIEW tag on each and a HUD PREVIEW banner; in live
--- play they are hidden.
+-- Widgets for systems that do not exist yet (score, hi-score, lives) are
+-- drawn only in HUD preview mode (--hud-preview), with fixture values, a
+-- PREVIEW tag on each and a HUD PREVIEW banner; in live play they are
+-- hidden. In a stage (G4_PLAN §8) the enemy reserve and the stage are live:
+-- the left plate shows the stage (number, name, environment, time), the
+-- right plate the enemy reserve (one pip per roster entry not yet begun),
+-- the enemies on the field and the destroyed count; the hit counters count
+-- enemy hits. The result overlay (STAGE CLEAR / HQ DESTROYED, R restart)
+-- covers the battlefield once the stage has an outcome.
 -- The debug strip (key help, tick, level, tuning and replay messages) is a
 -- separate layer under the battlefield, hidden with F9 or --debug-hud=off;
 -- the F5 tuning editor is a debug overlay that may cover the right panel.
@@ -105,8 +110,34 @@ M.ENVIRONMENTS = {
 M.OPEN_GROUND = "OPEN GROUND"
 
 -- The accuracy row measures hits on dummies per shot, not campaign combat
--- accuracy, and says so (R2-06).
+-- accuracy, and says so (R2-06). In a stage the targets are enemies.
 M.ACCURACY_LABEL = "DUMMY HIT %"
+M.STAGE_ACCURACY_LABEL = "ENEMY HIT %"
+
+-- Result overlay texts (G4_PLAN §8).
+M.RESULT = {
+  victory = { title = "STAGE CLEAR", color = "gold5" },
+  defeat = { title = "HQ DESTROYED", color = "red" },
+}
+M.RESULT_HINT = "PRESS R TO RESTART"
+
+-- Live stage numbers from the world (G4): the reserve is every roster entry
+-- whose marker has not begun yet.
+function M.stage_numbers(w)
+  local sp = w.spawner
+  local on_field = 0
+  for _, t in ipairs(w.tanks) do
+    if t.kind == "enemy" then
+      on_field = on_field + 1
+    end
+  end
+  return {
+    reserve = #sp.roster - (sp.next - 1),
+    total = #sp.roster,
+    on_field = on_field,
+    destroyed = sp.destroyed,
+  }
+end
 
 function M.environment(census)
   for _, e in ipairs(M.ENVIRONMENTS) do
@@ -297,9 +328,10 @@ local function draw_player(lg, st, p, t, f)
   divider(lg, x0 + 6, y0 + 120, 144, f)
   -- counters
   local s = pr.stats[t.id] or { shots = 0, hits = 0, cells = 0 }
+  local stage = w.mode == "campaign"
   local rows = {
     { "shots", "shell", "player", "SHOTS", s.shots },
-    { "hits", "icon", "target", "DUMMY HITS", s.hits },
+    { "hits", "icon", "target", stage and "ENEMY HITS" or "DUMMY HITS", s.hits },
     { "taken", "icon", "dent", "HITS TAKEN", t.hits },
     { "cells", "icon", "brick", "CELLS DESTROYED", s.cells },
   }
@@ -313,7 +345,7 @@ local function draw_player(lg, st, p, t, f)
   -- the dummy hit rate: DUMMY HITS / SHOTS (R2-06)
   local acc = M.accuracy(s.shots, s.hits)
   local ab = box(M.LIVE, "accuracy")
-  label(lg, M.ACCURACY_LABEL, x0 + 19, y0 + ab[3] + 3)
+  label(lg, stage and M.STAGE_ACCURACY_LABEL or M.ACCURACY_LABEL, x0 + 19, y0 + ab[3] + 3)
   local bar_x, bar_w = x0 + 66, 54
   well(lg, bar_x, y0 + ab[3] + 2, bar_w + 2, 7)
   rect(lg, f.lo, bar_x + 1, y0 + ab[3] + 3, math.floor(bar_w * acc / 100), 5)
@@ -335,7 +367,40 @@ local function draw_plates(lg, st, p, slot, f)
   local b = box(M.LIVE, "plate")
   local bx, by = x0 + b[2], y0 + b[3]
   well(lg, bx, by, b[4], b[5])
-  if slot == 1 then
+  if w.mode == "campaign" and slot == 1 then
+    -- the live stage plate (G4)
+    ui(lg, "icon", "flag", bx + 6, by + 6)
+    label(lg, "STAGE", bx + 18, by + 8)
+    value_right(lg, pad(w.stage, 2), bx + b[4] - 6, by + 5, "num", "white")
+    value(lg, st.stage_name or "", bx + 6, by + 20, "big", "white")
+    label(lg, M.environment(st.pres.terrain_at_load), bx + 6, by + 32, f.label)
+    label(lg, "TIME", bx + 6, by + 46)
+    value_right(lg, minutes(w.tick), bx + b[4] - 6, by + 43, "num", "white")
+    label(lg, w.players == 2 and "2 PLAYERS" or "1 PLAYER", bx + 6, by + 58)
+  elseif w.mode == "campaign" then
+    -- the live enemy reserve (G4)
+    local n = M.stage_numbers(w)
+    label(lg, "ENEMY RESERVE", bx + 6, by + 6)
+    for i = 1, n.total do
+      local cx = bx + 6 + ((i - 1) % 10) * 7
+      local cy = by + 15 + math.floor((i - 1) / 10) * 8
+      rect(lg, i <= n.reserve and "steel4" or "asph3", cx, cy, 5, 6)
+      rect(lg, i <= n.reserve and "steel5" or "asph4", cx, cy, 5, 1)
+    end
+    text.draw_right(
+      lg,
+      n.reserve .. "/" .. n.total,
+      bx + b[4] - 6,
+      by + 19,
+      "big",
+      "white",
+      { role = "value" }
+    )
+    label(lg, "ON FIELD", bx + 6, by + 40)
+    value_right(lg, pad(n.on_field, 2), bx + b[4] - 6, by + 37, "num", "white")
+    label(lg, "DESTROYED", bx + 6, by + 56)
+    value_right(lg, pad(n.destroyed, 2), bx + b[4] - 6, by + 53, "num", "white")
+  elseif slot == 1 then
     label(lg, "ARENA", bx + 6, by + 6)
     value(lg, st.title or "ARENA", bx + 6, by + 14, "big", "white")
     label(lg, M.environment(st.pres.terrain_at_load), bx + 6, by + 26, f.label)
@@ -461,7 +526,27 @@ function M.draw(lg, st)
     rect(lg, "void", 233, 7, 174, 11)
     text.draw(lg, "HUD PREVIEW - FIXTURE DATA", 242, 9, "big", "orange", { role = "value" })
   end
+  if st.world.outcome then
+    M.draw_result(lg, st.world.outcome)
+  end
   lg.setColor(1, 1, 1, 1)
+end
+
+-- The result overlay box (canvas pixels), centred on the battlefield.
+M.RESULT_BOX = { 220, 156, 200, 48 }
+
+-- The result overlay of a stage outcome (G4_PLAN §8): drawn after post, over
+-- the battlefield centre, never over the side panels.
+function M.draw_result(lg, outcome)
+  local r = M.RESULT[outcome]
+  local x, y, w, h = M.RESULT_BOX[1], M.RESULT_BOX[2], M.RESULT_BOX[3], M.RESULT_BOX[4]
+  rect(lg, r.color, x, y, w, h)
+  rect(lg, "void", x + 1, y + 1, w - 2, h - 2)
+  rect(lg, "asph1", x + 3, y + 3, w - 6, h - 6)
+  text.draw_center(lg, r.title, x + math.floor(w / 2), y + 12, "big", r.color, { role = "value" })
+  text.draw_center(lg, M.RESULT_HINT, x + math.floor(w / 2), y + 30, "small", "white", {
+    role = "label",
+  })
 end
 
 -- Debug strip (separate from the production HUD): key help, tick, level,

@@ -16,7 +16,9 @@
 --            (config/presentation.lua SKINS; G3 showcase)
 --   decor    decor sprites in canvas pixels, { sprite, variant, x, y, w, h }
 --            (config/presentation.lua DECOR; the showcase's HQ emblem, from
---            which a lighting pass can place the HQ beacon)
+--            which a lighting pass can place the HQ beacon). A stage adds
+--            its HQ from the world (G4): "intact", switched to "destroyed"
+--            by the hq_destroyed event (the beacon goes out with it)
 
 local fx = require("src.render.fx")
 local anim = require("src.render.anim")
@@ -70,6 +72,25 @@ function M.decor_for(arena_name, decor)
   return out
 end
 
+-- The HQ decor of a stage world (G4_PLAN §8): its box in canvas pixels,
+-- intact or destroyed as the world says. nil for arena worlds.
+function M.hq_decor(world)
+  local hq = world.hq
+  if not hq then
+    return nil
+  end
+  local tile = cfg.TILE_PX
+  return {
+    sprite = "hq",
+    variant = hq.alive and "intact" or "destroyed",
+    x = cfg.FIELD_X + math.floor(hq.x * tile / 256),
+    y = cfg.FIELD_Y + math.floor(hq.y * tile / 256),
+    w = tile,
+    h = tile,
+    hq = true,
+  }
+end
+
 -- Terrain type name -> number of cells of that type (read only).
 function M.terrain_census(cells)
   local census = {}
@@ -81,13 +102,18 @@ function M.terrain_census(cells)
   return census
 end
 
--- opts: { seed, flash = "full" | "reduced", fault_no_recovery }
+-- opts: { seed, flash = "full" | "reduced", fault_no_recovery, reuse }.
+-- `reuse` (an earlier presentation state; benchmark restarts only, G4 C6)
+-- hands its terrain canvases over to the new state.
 function M.new(world, opts)
   opts = opts or {}
   local p = {
     fx = fx.new(opts.seed or 1, { flash = opts.flash }),
     anim = anim.new(),
-    terrain = terrain_view.new(world.cells, { fault_no_recovery = opts.fault_no_recovery }),
+    terrain = terrain_view.new(world.cells, {
+      fault_no_recovery = opts.fault_no_recovery,
+      reuse = opts.reuse and opts.reuse.terrain,
+    }),
     stats = {},
     terrain_at_load = M.terrain_census(world.cells),
     owner = {}, -- bullet id -> firing tank id, for the tick's attribution
@@ -95,6 +121,11 @@ function M.new(world, opts)
     skins = M.skins_for(world),
     decor = M.decor_for(world.arena_name),
   }
+  local hq = M.hq_decor(world)
+  if hq then
+    p.decor[#p.decor + 1] = hq
+    p.hq = hq
+  end
   for _, t in ipairs(world.tanks) do
     p.stats[t.id] = { shots = 0, hits = 0, cells = 0 }
   end
@@ -112,11 +143,15 @@ function M.update(p, events, world)
         stats[e.tank].shots = stats[e.tank].shots + 1
       end
     elseif e.type == "tank_hit" and not e.friendly then
-      local target = world.tanks[e.tank]
       local by = stats[e.by]
+      -- an enemy target may have left the list already (G4): its event
+      -- names its archetype
+      local target = e.archetype and e or fx.tank_by_id(world, e.tank)
       if by and target and target.kind ~= "player" then
         by.hits = by.hits + 1
       end
+    elseif e.type == "hq_destroyed" and p.hq then
+      p.hq.variant = "destroyed"
     elseif e.type == "terrain_destroyed" then
       local by = stats[owner[e.bullet] or 0]
       if by then
