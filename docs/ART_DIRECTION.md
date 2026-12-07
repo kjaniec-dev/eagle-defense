@@ -1,6 +1,6 @@
 # Eagle Defense — Art Direction v1.0
 
-Status: **APPROVED as working direction** (owner, 2026-11-26). **Concept A (24 px) approved** as the presentation resolution and concept direction (owner, G1 acceptance, 2026-11-27). This is not final production art; final art direction is confirmed after the G3 visual slice.
+Status: **APPROVED as working direction** (owner, 2026-11-26). Source and palette paths amended by G3-D1 (owner, 2026-11-28: `art/src/`, `art/palette.gpl`). **Concept A (24 px) approved** as the presentation resolution and concept direction (owner, G1 acceptance, 2026-11-27). This is not final production art; final art direction is confirmed after the G3 visual slice.
 
 ## 1. Target look
 
@@ -15,10 +15,11 @@ A polished 16/32-bit-era top-down arcade look. Think a premium late-SNES / GBA /
    - Power-up carriers flash with a red/white pulse.
    - Armor hit stages use a dedicated ramp.
    - Terrain never uses these hues at high saturation.
+   - *Approved exception (owner, 2026-11-29, G3_PLAN §18.13):* the concept A brick shade and mortar (`brick1`, `brick2`) and deep water (`water1`–`water3`) fall inside the power-up red and enemy-steel bands by hue angle. They are allowed in exactly the brick sprites (`brick`, `brick_edge`, `brick_chip`, `rubble`) and the water sprites (`water`, `shore`), as declared in `art/src/hue_exceptions.lua`. Every other reserved-hue use on terrain is still rejected, and the master palette is unchanged.
 3. Bullets and power-ups have the highest value contrast on screen.
-4. VFX never cover the HUD, and they never hide a bullet longer than 2 frames. The particle count per explosion is capped.
+4. VFX never cover the HUD, and they never hide a bullet longer than 2 frames (measured as two consecutive presentation ticks; forest concealment is not hiding by VFX). The particle count per explosion is capped, and the peak visible fireball is at most 40 px (owner, 2026-11-29).
 5. Forest is dense but has a subtle hint at its edges so that hidden tanks stay *fair*, similar to the classic.
-6. Every effect can be disabled: screen shake, bloom, CRT and flashes. There is a reduced-flash accessibility option.
+6. Every effect can be disabled: screen shake, bloom, CRT and flashes. Flash control has three modes (owner, 2026-11-29): **full**, **reduced** (no full-bright frames) and **off** (no transient flashes; essential gameplay feedback such as projectiles, impacts, debris, the fireball and smoke stays).
 
 ## 3. Technical art spec (concept A approved 2026-11-27; sprite details validated in G3)
 
@@ -44,7 +45,7 @@ Sprite specification (validated in G3):
 | Bullets | 4×6 px with a 2–3 px trail |
 | HQ | 24×24 px (1 tile), with an intact state and a destroyed state |
 | Power-ups | 20×20 px icons on a pulsing plate |
-| Palette | Master palette of ≤ 48 colors (`assets/palette.gpl`); every environment uses a subset plus a tint |
+| Palette | Master palette of ≤ 48 colors (`art/palette.gpl`, a source file outside the shipped `assets/`; G3-D1, owner 2026-11-28); every environment uses a subset plus a tint. The runtime receives it through the built atlas data under `assets/sprites/` |
 | Fonts | Original bitmap font, or an OFL-licensed pixel font (tracked in provenance) |
 | Rendering | Nearest filtering, no sub-pixel sprite positions, no rotation or scale on gameplay sprites |
 
@@ -78,7 +79,7 @@ Brick, steel, water, forest and ice have **the same shape language** in every en
 We share game *mechanics* with the reference games, but never their *look*:
 
 - No reproduction of the reference tank sprites, eagle emblem, brick/steel tile patterns, HUD layout (the grey right-hand panel with enemy icons), title logo or palette.
-- The HQ is an **original stylized eagle emblem**, for example a geometric eagle on a hexagonal plinth, designed from scratch.
+- The HQ is an **original stylized eagle emblem**: a geometric heraldic eagle on an **octagonal** plinth (owner decision after G3 R1; the spread wings do not fit a hexagon at 24 px), designed from scratch.
 - The HUD uses our own side-panel layout and iconography.
 - References are used only for *gameplay readability*. We never use reference sprites as tracing or palette sources.
 
@@ -90,7 +91,7 @@ Muzzle flash, projectile trail, brick debris chunks, steel sparks, tank explosio
 
 **Pipeline A (default): source-defined pixel art in the repo.**
 
-- Sprites are authored as text-indexed pixel maps plus a palette (`assets/src/*.lua`). A tool (`tools/build_sprites.lua`) renders them to PNG atlases. The source is diffable and reviewable, and has clear provenance.
+- Sprites are authored as data-only, text-indexed pixel maps plus a palette (`art/src/**/*.lua` and `art/palette.gpl`, kept outside the shipped `assets/`; G3-D1, owner 2026-11-28). A headless LÖVE tool (`love tools/build_sprites`) renders them to PNG atlases plus quad tables under `assets/sprites/`. The source is diffable and reviewable, and has clear provenance. Blender experiment files live under `art/blender/` and are never shipped.
 - This is how the AI agent produces original art. The quality ceiling is good for tiles, effects and UI. Hero sprites (tanks, HQ) are the risk.
 
 **Pipeline B (owner option): a human pixel artist**, commissioned for hero sprites if the G3 slice shows Pipeline A falls short. The artist delivers `.aseprite` sources plus a written commercial license assignment.

@@ -14,12 +14,13 @@ local levels = require("tools.lib.levels")
 local DIR = "tests/fixtures/replays/"
 local G1_NAMES = { "movement_tour", "shooting_gallery", "cancellation_duel", "stress_run" }
 local G2_NAMES = { "terrain_tour", "brick_demolition", "steel_and_power", "terrain_stress" }
+-- The approved G3 showcase golden (G3 plan §8.4), the only golden G3 adds.
+local G3_NAMES = { "g3_showcase" }
 local NAMES = {}
-for _, n in ipairs(G1_NAMES) do
-  NAMES[#NAMES + 1] = n
-end
-for _, n in ipairs(G2_NAMES) do
-  NAMES[#NAMES + 1] = n
+for _, list in ipairs({ G1_NAMES, G2_NAMES, G3_NAMES }) do
+  for _, n in ipairs(list) do
+    NAMES[#NAMES + 1] = n
+  end
 end
 -- Level-format arenas are read from levels/arenas/ (G2 plan §14).
 local OPTS = { resolve_arena = levels.read_arena }
@@ -49,7 +50,7 @@ local function census(r)
 end
 
 describe("golden replays", function()
-  it("has the G1 and G2 fixtures, recorded with the active tuning", function()
+  it("has the G1, G2 and G3 fixtures, recorded with the active tuning", function()
     for _, name in ipairs(NAMES) do
       local r = load(name)
       assert.is_true(replay.check(r))
@@ -151,7 +152,7 @@ describe("golden replays", function()
       local active = require("src.sim.tuning").load()
       local opts = { resolve_arena = require("tools.lib.levels").read_arena }
       local names = { "movement_tour", "shooting_gallery", "cancellation_duel", "stress_run",
-        "terrain_tour", "brick_demolition", "steel_and_power", "terrain_stress" }
+        "terrain_tour", "brick_demolition", "steel_and_power", "terrain_stress", "g3_showcase" }
       for _, n in ipairs(names) do
         local r = s.decode(fs.read("tests/fixtures/replays/" .. n .. ".lua"))
         io.write(n, " ", assert(replay.run(r, active, opts)).final, "\n")

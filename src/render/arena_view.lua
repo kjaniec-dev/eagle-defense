@@ -1,296 +1,623 @@
--- PLACEHOLDER — arena presentation (G1 arena, G2 terrain arena).
--- Code-drawn shapes only, not final art: final terrain art, water and ice
--- animation, the forest edge hint and destruction VFX are G3, at the
--- approved concept A (24 px tiles, 6 px cells; ART_DIRECTION §3, §3a).
--- Reads sim state through render/layout and never mutates it. Layers are
--- drawn in layout.LAYERS order: ground, tanks, bullets, forest (above
--- tanks and bullets, G2-D5), effects, HUD.
+-- Arena frame (G3_PLAN §7.1, §7.2; clarifications C2, C3, C5): the ordered
+-- pass graph of one frame, shader-off path (R2). GLSL lighting, bloom and
+-- CRT are R3 and plug into src/render/post.lua.
+--
+--   world canvas 640 x 360 (DPI 1)  every pixel an exact palette colour:
+--     ground    backdrop, field frame, terrain cache (src/render/terrain_view)
+--               and the animated layer (water, foam, ice glints)
+--     decals    rubble and scorch marks (own palette group, fading by dither)
+--     shadows   tank drop shadows as a fixed void checkerboard (shader-off, C2)
+--     tanks     R1 sprites, track frames, dummy hit flashes
+--     bullets   projectile sprites and trails
+--     fx_below  particles that are not clear of the forest (C3)
+--     forest    the canopy (above tanks and bullets, G2-D5)
+--     effects   particles clear of the forest; blocked-respawn markers
+--     bullets_over  projectiles again, over the effects, on non-forest
+--               cells only (T3: no effect hides a visible projectile)
+--   post        one plain blit of the world into screen.canvas (`replace`)
+--   hud         the production HUD (src/ui/hud.lua), drawn after post-FX so
+--               effects never cover it (ART_DIRECTION §2.4)
+--   debug       the debug strip and the F5 tuning editor (debug only)
+--
+-- It reads the world and the presentation state; it never writes the world
+-- (tests/app/presentation_purity_spec.lua, tools/check_render_purity.lua).
+-- The only state it advances is the terrain cache (a derived renderer cache,
+-- C8). Every sprite is drawn at integer pixels, with no rotation or scale,
+-- at colour (1, 1, 1, 1), so each texel lands unchanged.
 
 local pres = require("config.presentation")
 local layout = require("src.render.layout")
+local atlas = require("src.render.atlas")
+local anim = require("src.render.anim")
+local fx = require("src.render.fx")
+local palette = require("src.render.palette")
+local terrain_view = require("src.render.terrain_view")
+local post_mod = require("src.render.post")
+local hud = require("src.ui.hud")
+local conceal = require("src.render.conceal")
+local lights = require("src.render.lights")
+local lighting = require("config.lighting")
+local terrain_codes = require("src.sim.terrain")
+local skin_flash = require("src.render.skin_flash")
 
 local M = {}
 
-local font
+local world_canvas, post, last_terrain
+local forest_for, forest_mesh -- the forest mesh of one presentation state
+local skins_for -- the presentation state whose skin flashes were built
+local post_opts = {} -- post stack options (fault injection), set by the app
 
-local COLORS = {
-  bg = { 0.07, 0.08, 0.10 },
-  field = { 0.12, 0.13, 0.15 },
-  grid = { 0.15, 0.16, 0.19 },
-  block = { 0.42, 0.45, 0.52 },
-  block_hi = { 0.60, 0.63, 0.70 },
-  block_lo = { 0.25, 0.27, 0.32 },
-  -- G2 PLACEHOLDER terrain (distinct flat/patterned looks per type)
-  brick = { 0.62, 0.30, 0.20 },
-  brick_mortar = { 0.33, 0.17, 0.13 },
-  brick_hi = { 0.78, 0.44, 0.30 },
-  steel = { 0.55, 0.60, 0.66 },
-  steel_hi = { 0.86, 0.89, 0.93 },
-  steel_lo = { 0.30, 0.33, 0.38 },
-  water = { 0.12, 0.27, 0.55 },
-  water_hi = { 0.30, 0.50, 0.80 },
-  forest = { 0.13, 0.36, 0.16 },
-  forest_dark = { 0.07, 0.22, 0.09 },
-  forest_hi = { 0.24, 0.52, 0.24 },
-  ice = { 0.72, 0.84, 0.90 },
-  ice_hi = { 0.95, 0.98, 1.00 },
-  p1 = { 0.95, 0.75, 0.20 },
-  p2 = { 0.20, 0.80, 0.70 },
-  dummy = { 0.55, 0.58, 0.64 },
-  turret = { 0.40, 0.43, 0.50 },
-  outline = { 0.03, 0.03, 0.04 },
-  bullet = { 1, 1, 1 },
-  enemy_bullet = { 1, 0.45, 0.35 },
-  text = { 0.72, 0.74, 0.80 },
-  title = { 1, 0.35, 0.35 },
-  hot = { 1, 0.9, 0.4 },
-}
+local FX = atlas.FX
 
-local function color(c, a)
-  love.graphics.setColor(c[1], c[2], c[3], a or 1)
-end
-
-local function rect(x, y, w, h)
-  love.graphics.rectangle("fill", x, y, w, h)
-end
-
-local function draw_tank(t, flash)
-  local s = t.size
-  local body = COLORS.dummy
+-- Sprite, variant and direction per tank (R1 sprites): players are the
+-- Lancer in their slot's colours, the turret dummy the emplacement, the
+-- target dummy the target, or its skin (`skins`: tank id -> { sprite,
+-- variant }, presentation state; G3 showcase) facing the dummy's facing.
+local function tank_sprite(t, skins)
   if t.kind == "player" then
-    body = t.slot == 1 and COLORS.p1 or COLORS.p2
+    return "lancer", t.slot == 1 and "p1" or "p2", t.facing
   elseif t.kind == "turret" then
-    body = COLORS.turret
+    return "emplacement", "neutral", t.facing
   end
-  color(COLORS.outline)
-  rect(t.x, t.y, s, s)
-  color(flash and COLORS.bullet or body)
-  rect(t.x + 1, t.y + 1, s - 2, s - 2)
-  -- tracks along the movement axis
-  color(COLORS.outline, 0.45)
-  if t.facing == "up" or t.facing == "down" then
-    rect(t.x + 1, t.y + 1, 4, s - 2)
-    rect(t.x + s - 5, t.y + 1, 4, s - 2)
-  else
-    rect(t.x + 1, t.y + 1, s - 2, 4)
-    rect(t.x + 1, t.y + s - 5, s - 2, 4)
+  local skin = skins and skins[t.id]
+  if skin then
+    return skin.sprite, skin.variant, t.facing
   end
-  -- turret disc and barrel toward the facing
-  local c = math.floor(s / 2)
-  color(COLORS.outline)
-  rect(t.x + c - 4, t.y + c - 4, 8, 8)
-  local barrel = {
-    up = { c - 1, 0, 3, c },
-    down = { c - 1, c, 3, s - c },
-    left = { 0, c - 1, c, 3 },
-    right = { c, c - 1, s - c, 3 },
-  }
-  local b = barrel[t.facing]
-  rect(t.x + b[1], t.y + b[2], b[3], b[4])
-  if t.kind ~= "player" then
-    -- dummy marker: a cross so targets never read as tanks
-    color(COLORS.outline, 0.6)
-    rect(t.x + 3, t.y + 3, 3, 3)
-    rect(t.x + s - 6, t.y + s - 6, 3, 3)
-  end
+  return "target", "neutral", "up"
+end
+M.tank_sprite = tank_sprite
+
+local function fxquad(name, variant, frame)
+  return atlas.quad(name, variant, "up", frame, FX)
 end
 
--- Ground-layer cell looks (one 6 px cell at 24 px tiles, 8 px at 32 px).
-local GROUND = {
-  block = function(c)
-    color(COLORS.block_lo)
-    rect(c.x, c.y, c.w, c.h)
-    color(COLORS.block)
-    rect(c.x, c.y, c.w - 1, c.h - 1)
-    color(COLORS.block_hi)
-    rect(c.x, c.y, c.w - 1, 1)
-  end,
-  brick = function(c)
-    -- running bond: a mortar line below, a joint offset on odd rows
-    color(COLORS.brick)
-    rect(c.x, c.y, c.w, c.h)
-    color(COLORS.brick_hi)
-    rect(c.x, c.y, c.w - 1, 1)
-    color(COLORS.brick_mortar)
-    rect(c.x, c.y + c.h - 1, c.w, 1)
-    rect(c.x + (c.row % 2 == 0 and c.w - 1 or 0), c.y, 1, c.h - 1)
-  end,
-  steel = function(c)
-    color(COLORS.steel_lo)
-    rect(c.x, c.y, c.w, c.h)
-    color(COLORS.steel)
-    rect(c.x, c.y, c.w - 1, c.h - 1)
-    color(COLORS.steel_hi)
-    rect(c.x, c.y, c.w - 1, 1)
-    rect(c.x, c.y, 1, c.h - 1)
-  end,
-  water = function(c)
-    color(COLORS.water)
-    rect(c.x, c.y, c.w, c.h)
-    color(COLORS.water_hi)
-    if (c.col + c.row) % 2 == 0 then
-      rect(c.x + 1, c.y + 2, c.w - 3, 1)
-    end
-  end,
-  ice = function(c)
-    color(COLORS.ice)
-    rect(c.x, c.y, c.w, c.h)
-    color(COLORS.ice_hi)
-    rect(c.x + c.w - 2, c.y + 1, 1, 1)
-    rect(c.x + 1, c.y + c.h - 2, 1, 1)
-  end,
-}
-
-local function draw_forest_cell(c)
-  -- fully opaque in G2 (classic concealment); the edge hint is G3 art
-  color(COLORS.forest)
-  rect(c.x, c.y, c.w, c.h)
-  color(COLORS.forest_dark)
-  rect(c.x + 1, c.y + 1, 2, 2)
-  color(COLORS.forest_hi)
-  rect(c.x + c.w - 3, c.y + c.h - 3, 1, 1)
+-- The atlas images a painter draws with: the real atlases, or, while the
+-- post stack erases the shade mask under everything drawn above the
+-- shadows (d.silhouette, R3), silhouette copies with the same layout
+-- (R = 1 where a texel is opaque).
+local function units_img(d)
+  return d.silhouette and d.silhouette.units or atlas.image()
+end
+local function fx_img(d)
+  return d.silhouette and d.silhouette.fx or atlas.image(FX)
 end
 
 -- Layer painters, called in layout.LAYERS order with the draw context
--- { lg, st, w, view, fx0, fy0, fs }.
+-- { lg, st, w, p (presentation), view, fx0, fy0, fs }.
 M.PAINTERS = {}
 
 function M.PAINTERS.ground(d)
-  color(COLORS.field)
-  rect(d.fx0, d.fy0, d.fs, d.fs)
-  color(COLORS.grid)
-  for i = 0, pres.FIELD_TILES do
-    rect(d.fx0 + i * pres.TILE_PX, d.fy0, 1, d.fs)
-    rect(d.fx0, d.fy0 + i * pres.TILE_PX, d.fs, 1)
+  local lg = d.lg
+  palette.set(lg, "void")
+  lg.rectangle("fill", 0, 0, pres.CANVAS_W, pres.CANVAS_H)
+  -- field frame: a bevelled steel rim around the battlefield
+  local x0, y0, s = d.fx0, d.fy0, d.fs
+  palette.set(lg, "metal3")
+  lg.rectangle("fill", x0 - 3, y0 - 3, s + 6, s + 6)
+  palette.set(lg, "metal4")
+  lg.rectangle("fill", x0 - 3, y0 - 3, s + 5, 1)
+  lg.rectangle("fill", x0 - 3, y0 - 3, 1, s + 5)
+  palette.set(lg, "ink")
+  lg.rectangle("fill", x0 - 1, y0 - 1, s + 2, s + 2)
+  lg.setColor(1, 1, 1, 1)
+  local tv = d.p.terrain
+  terrain_view.sync(tv, lg, d.w.cells)
+  terrain_view.draw_static(tv, lg, x0, y0)
+  terrain_view.draw_animated(tv, lg, d.w.cells, d.w.tick, x0, y0)
+end
+
+function M.PAINTERS.decals(d)
+  local lg, img = d.lg, atlas.image(FX)
+  local timg = atlas.image(atlas.TERRAIN)
+  for _, dc in ipairs(d.p.fx.decals) do
+    if dc.on then
+      local stages = 3
+      local frame = fx.decal_frame(dc, stages)
+      lg.draw(
+        timg,
+        atlas.quad(dc.sprite, "classic", "up", frame, atlas.TERRAIN),
+        d.fx0 + dc.x,
+        d.fy0 + dc.y
+      )
+    end
   end
-  for _, c in ipairs(d.view.cells) do
-    GROUND[c.kind](c)
+  local _ = img
+end
+
+-- Canvas rectangle of the cells a field-pixel box overlaps, when the box is
+-- fully hidden in the forest (C3, T2), else nil. Drawing a hidden source's
+-- shadow, sprite overhang or trail clipped to it never puts a pixel on a
+-- cell that is not forest.
+local function hidden_clip(d, x, y, w, h)
+  if conceal.classify(d.w.cells, x, y, w, h) ~= "hidden" then
+    return nil
+  end
+  local C = conceal.CELL
+  local c0, r0 = math.floor(x / C), math.floor(y / C)
+  local c1, r1 = math.floor((x + w - 1) / C), math.floor((y + h - 1) / C)
+  return d.fx0 + c0 * C, d.fy0 + r0 * C, (c1 - c0 + 1) * C, (r1 - r0 + 1) * C
+end
+M.hidden_clip = hidden_clip
+
+function M.PAINTERS.shadows(d)
+  -- with the lit path the shadows go into the shade mask instead (C2)
+  if post_mod.lights_active(post, d.settings) then
+    return
+  end
+  local lg, img = d.lg, atlas.image(FX)
+  for _, t in ipairs(d.view.tanks) do
+    local name, _, dir = tank_sprite(t, d.p.skins)
+    local x, y = t.x + 2, t.y + 2
+    local cx, cy, cw, ch = hidden_clip(d, t.x - d.fx0, t.y - d.fy0, t.size, t.size)
+    if cx then
+      lg.setScissor(cx, cy, cw, ch)
+    end
+    lg.draw(img, fxquad("shadow_" .. name, dir, (x + y) % 2 + 1), x, y)
+    if cx then
+      lg.setScissor()
+    end
+  end
+end
+
+-- Decor sprites (presentation state, canvas pixels): the showcase's HQ
+-- emblem over its X test block. Drawn first in the tanks layer; no tank can
+-- overlap the block it covers.
+local function draw_decor(d, units)
+  for _, dc in ipairs(d.p.decor or {}) do
+    d.lg.draw(units, atlas.quad(dc.sprite, dc.variant, "up", 1), dc.x, dc.y)
   end
 end
 
 function M.PAINTERS.tanks(d)
-  local flashing = {}
-  for _, f in ipairs(d.st.fx) do
-    if f.type == "tank_hit" and f.ttl % 4 >= 2 then
-      flashing[f.tank] = true
+  local lg = d.lg
+  local units = units_img(d)
+  local fimg = fx_img(d)
+  draw_decor(d, units)
+  local skins = d.p.skins
+  for _, t in ipairs(d.view.tanks) do
+    local name, variant, dir = tank_sprite(t, skins)
+    local s = atlas.sprite(name)
+    local x = t.x + math.floor((t.size - s.w) / 2)
+    local y = t.y + math.floor((t.size - s.h) / 2)
+    local hf = t.kind ~= "player" and fx.hitflash_frame(d.p.fx, t.id)
+    if hf and skins and skins[t.id] and d.silhouette then
+      -- a skin's derived flash has the skin's own silhouette
+      local frame = anim.track_frame(d.p.anim, t.id, s.frames)
+      lg.draw(units, atlas.quad(name, variant, dir, frame), x, y)
+    elseif hf and skins and skins[t.id] then
+      -- the frozen fx atlas has no flash for skins: derived at run time
+      local img, q = skin_flash.quad(name, variant, dir, hf)
+      lg.draw(img, q, x, y)
+    elseif hf then
+      lg.draw(fimg, fxquad("hitflash_" .. name, dir, hf), x, y)
+    else
+      local frame = anim.track_frame(d.p.anim, t.id, s.frames)
+      lg.draw(units, atlas.quad(name, variant, dir, frame), x, y)
     end
   end
-  for _, t in ipairs(d.view.tanks) do
-    draw_tank(t, flashing[t.id])
+end
+
+-- Projectile variant: turret shots are "enemy"; player shots by speed and
+-- power (level 3 power shots break steel).
+local function bullet_variant(b, tu)
+  if b.faction ~= "player" then
+    return "enemy"
+  elseif b.power then
+    return "power"
+  elseif b.speed >= tu.bullet_speed_fast then
+    return "fast"
+  end
+  return "player"
+end
+M.bullet_variant = bullet_variant
+
+-- Projectile sprite and trail positions around the sim box (3 x 3 px at
+-- 24 px tiles): the 4 x 6 sprite is centred on the box (long axis along
+-- travel), the 2 x 3 trail sits right behind it.
+function M.bullet_geometry(b)
+  local bx, by = b.x, b.y
+  if b.dir == "up" then
+    return "bullet_v", 1, bx - 1, by - 2, "trail_v", 1, bx, by + 4
+  elseif b.dir == "down" then
+    return "bullet_v", 2, bx - 1, by - 1, "trail_v", 3, bx, by - 4
+  elseif b.dir == "left" then
+    return "bullet_h", 1, bx - 2, by - 1, "trail_h", 1, bx + 4, by
+  end
+  return "bullet_h", 2, bx - 1, by - 1, "trail_h", 3, bx - 4, by
+end
+
+-- Draws projectile i (sprite and trail). A projectile fully hidden in the
+-- forest is clipped to its own forest cells, so its trail and sprite
+-- overhang never show past the canopy (T2); the canopy's see-through edge
+-- band still shows what lies under it (the fair edge hint).
+local function draw_bullet(d, img, i, b, shimmer)
+  local lg = d.lg
+  -- shader check only (src/app/shader_check.lua): leave one projectile's
+  -- sprite out while keeping its light, to measure what the frame shows
+  if d.probe and d.probe.hide_bullet == b.id then
+    return
+  end
+  local v = bullet_variant(d.w.bullets[i], d.w.tuning)
+  local sname, sframe, sx, sy, tname, tframe, tx, ty = M.bullet_geometry(b)
+  local cx, cy, cw, ch = hidden_clip(d, b.x - d.fx0, b.y - d.fy0, b.size, b.size)
+  if cx then
+    lg.setScissor(cx, cy, cw, ch)
+  end
+  lg.draw(img, fxquad(tname, v, tframe + shimmer), tx, ty)
+  lg.draw(img, fxquad(sname, v, sframe), sx, sy)
+  if cx then
+    lg.setScissor()
   end
 end
 
 function M.PAINTERS.bullets(d)
-  for _, b in ipairs(d.view.bullets) do
-    color(COLORS.outline)
-    rect(b.x - 1, b.y - 1, b.size + 2, b.size + 2)
-    color(b.faction == "player" and COLORS.bullet or COLORS.enemy_bullet)
-    rect(b.x, b.y, b.size, b.size)
+  local img = fx_img(d)
+  local shimmer = d.w.tick % 2
+  for i, b in ipairs(d.view.bullets) do
+    draw_bullet(d, img, i, b, shimmer)
   end
+end
+
+-- Canvas rectangle covering a projectile's sprite and trail.
+function M.bullet_bounds(b)
+  local sname, _, sx, sy, tname, _, tx, ty = M.bullet_geometry(b)
+  local sw, sh = sname == "bullet_v" and 4 or 6, sname == "bullet_v" and 6 or 4
+  local tw, th = tname == "trail_v" and 2 or 3, tname == "trail_v" and 3 or 2
+  local x0, y0 = math.min(sx, tx), math.min(sy, ty)
+  local x1, y1 = math.max(sx + sw, tx + tw), math.max(sy + sh, ty + th)
+  return x0, y0, x1 - x0, y1 - y0
+end
+
+-- T3: every projectile that is not fully hidden is drawn again over the
+-- effects. Where its sprite and trail touch a forest cell, it is drawn per
+-- non-forest cell under a scissor, so it never covers a canopy pixel.
+function M.PAINTERS.bullets_over(d)
+  if d.probe and d.probe.no_bullets_over then
+    return -- shader check only: the non-vacuity run of the occlusion test
+  end
+  local lg, img = d.lg, fx_img(d)
+  local shimmer = d.w.tick % 2
+  local cells, C, N = d.w.cells, conceal.CELL, conceal.N
+  for i, b in ipairs(d.view.bullets) do
+    local bx, by = b.x - d.fx0, b.y - d.fy0
+    if conceal.classify(cells, bx, by, b.size, b.size) ~= "hidden" then
+      local x, y, w, h = M.bullet_bounds(b)
+      local fx_, fy_ = x - d.fx0, y - d.fy0
+      if conceal.classify(cells, fx_, fy_, w, h) == "visible" then
+        draw_bullet(d, img, i, b, shimmer)
+      else
+        local v = bullet_variant(d.w.bullets[i], d.w.tuning)
+        local sname, sframe, sx, sy, tname, tframe, tx, ty = M.bullet_geometry(b)
+        for r = math.floor(fy_ / C), math.floor((fy_ + h - 1) / C) do
+          for c = math.floor(fx_ / C), math.floor((fx_ + w - 1) / C) do
+            local inside = c >= 0 and r >= 0 and c < N and r < N
+            local probed = d.probe and d.probe.hide_bullet == b.id
+            if
+              not probed
+              and (not inside or conceal.classify(cells, c * C, r * C, C, C) == "visible")
+            then
+              lg.setScissor(d.fx0 + c * C, d.fy0 + r * C, C, C)
+              lg.draw(img, fxquad(tname, v, tframe + shimmer), tx, ty)
+              lg.draw(img, fxquad(sname, v, sframe), sx, sy)
+            end
+          end
+        end
+        lg.setScissor()
+      end
+    end
+  end
+end
+
+-- Particles of one layer in fx.draw_pass order (debris under the fireball,
+-- the explosion flash over it). Frames come from fx.draw_frame, so the
+-- current flash mode applies to effects already running (T1).
+local function draw_particles(d, layer)
+  local lg, img, st = d.lg, fx_img(d), d.p.fx
+  for pass = 1, fx.PASSES do
+    for _, p in ipairs(st.pool) do
+      if p.on and p.layer == layer and fx.draw_pass(p) == pass then
+        local f = fx.draw_frame(st, p)
+        if f then
+          local x, y = fx.position(p)
+          lg.draw(img, fxquad(p.sprite, p.variant, f), d.fx0 + x, d.fy0 + y)
+        end
+      end
+    end
+  end
+end
+
+-- Blocked-respawn markers of one layer (fx.lua classifies the spawn box).
+local function draw_markers(d, layer)
+  local lg, img = d.lg, fx_img(d)
+  local frame = fx.marker_frame(d.p.fx, d.w.tick)
+  for _, t in ipairs(d.w.tanks) do
+    if d.p.fx.blocked[t.id] == layer then
+      local x = d.fx0 + layout.px(t.spawn_x, pres.TILE_PX) - 2
+      local y = d.fy0 + layout.px(t.spawn_y, pres.TILE_PX) - 2
+      lg.draw(img, fxquad("spawn_mark", "classic", frame), x, y)
+    end
+  end
+end
+
+function M.PAINTERS.fx_below(d)
+  draw_particles(d, "below")
+  draw_markers(d, "below")
 end
 
 function M.PAINTERS.forest(d)
-  for _, c in ipairs(d.view.forest) do
-    draw_forest_cell(c)
-  end
+  terrain_view.draw_canopy(d.p.terrain, d.lg, d.fx0, d.fy0)
 end
 
 function M.PAINTERS.effects(d)
-  -- event sparks (presentation only)
-  for _, f in ipairs(d.st.fx) do
-    if f.x and f.type ~= "tank_hit" and f.type ~= "shot" then
-      local x = d.fx0 + layout.px(f.x, pres.TILE_PX)
-      local y = d.fy0 + layout.px(f.y, pres.TILE_PX)
-      local r = math.max(1, math.floor(3 * f.ttl / f.max))
-      color(f.type == "bullet_cancel" and COLORS.hot or COLORS.bullet, f.ttl / f.max)
-      rect(x - r, y, 2 * r + 1, 1)
-      rect(x, y - r, 1, 2 * r + 1)
+  draw_particles(d, "above")
+  draw_markers(d, "above")
+end
+
+-- Drop-shadow masks into the shade canvas (lit path): the same boxes as
+-- the shader-off shadows; a tank fully hidden in the forest casts none
+-- (the post stack also zeroes every forest cell of the shade mask).
+local function draw_shade(d)
+  local lg = d.lg
+  local fxdata = d.fxdata
+  local meta = atlas.get(FX).meta
+  for _, t in ipairs(d.view.tanks) do
+    if conceal.classify(d.w.cells, t.x - d.fx0, t.y - d.fy0, t.size, t.size) ~= "hidden" then
+      local name, _, dir = tank_sprite(t, d.p.skins)
+      local mask = post_mod.shadow_mask(post, lg, fxdata, meta, "shadow_" .. name, dir)
+      lg.draw(mask, t.x + 2, t.y + 2)
     end
   end
+end
+
+-- Light and emissive sources of this frame (src/render/lights.lua).
+local function collect_lights(d)
+  local bullets = d.light_bullets
+  local n = 0
+  for i, b in ipairs(d.view.bullets) do
+    n = i
+    local e = bullets[i]
+    if not e then
+      e = {}
+      bullets[i] = e
+    end
+    e.x, e.y, e.size = b.x, b.y, b.size
+    e.variant = M.bullet_variant(d.w.bullets[i], d.w.tuning)
+  end
+  for i = #bullets, n + 1, -1 do
+    bullets[i] = nil
+  end
+  local s = d.settings
+  return lights.collect(post.ls, {
+    cells = d.w.cells,
+    fx0 = d.fx0,
+    fy0 = d.fy0,
+    bullets = bullets,
+    fx = d.p.fx,
+    decor = d.p.decor,
+    tick = d.w.tick,
+    flash = d.p.fx.flash,
+    preset = lighting.presets[s.preset] or lighting.presets[lighting.default],
+    sources = lighting.sources,
+    bloom = s.bloom,
+  })
+end
+
+local light_bullets = {}
+
+-- The light-emitting effects (lights.LIT_SPRITES) as silhouettes into the
+-- light canvas, which the post stack has scaled by 0.5: each is drawn at
+-- four half-pixel offsets, so every light texel whose 2 x 2 block holds
+-- one of the effect's pixels is covered (the union; blend darken or
+-- lighten).
+-- Smoke, sparks and debris are not light sources and are lit normally.
+function M.draw_unlit(d, img)
+  local lg, st = d.lg, d.p.fx
+  for _, p in ipairs(st.pool) do
+    if p.on and lights.LIT_SPRITES[p.sprite] and p.layer ~= "none" then
+      local f = fx.draw_frame(st, p)
+      if f then
+        local x, y = fx.position(p)
+        local q = fxquad(p.sprite, p.variant, f)
+        -- light texel T samples sprite texel 2T + 1 - x - o: the offsets
+        -- o = +-0.5 put the samples at the centres of both covered texels
+        -- (o = 0 / 1 would sample on texel edges, numerically fragile)
+        x, y = d.fx0 + x, d.fy0 + y
+        lg.draw(img, q, x - 0.5, y - 0.5)
+        lg.draw(img, q, x + 0.5, y - 0.5)
+        lg.draw(img, q, x - 0.5, y + 0.5)
+        lg.draw(img, q, x + 0.5, y + 0.5)
+      end
+    end
+  end
+end
+
+-- World layers above "shadows" (layout.LAYERS) whose pixels the shade mask
+-- must never darken; the canopy is covered by the forest-cell zeroing.
+M.ERASE_LAYERS = { "tanks", "bullets", "fx_below", "effects", "bullets_over" }
+
+function M.PAINTERS.post(d)
+  local lg = d.lg
+  local s = d.settings
+  if d.p.skins and skins_for ~= d.p then
+    -- every skin flash of this arena up front, in every post mode, so the
+    -- texture memory of a running game never changes (C7)
+    skins_for = d.p
+    for _, t in ipairs(d.w.tanks) do
+      if d.p.skins[t.id] then
+        local _, variant = tank_sprite(t, d.p.skins)
+        skin_flash.get(d.p.skins[t.id].sprite, variant)
+      end
+    end
+  end
+  if not s.lights and not s.bloom then
+    lg.setCanvas(d.screen_canvas)
+    post_mod.present(post, lg, world_canvas)
+    return
+  end
+  if not d.fxdata then
+    d.fxdata = M.fx_imagedata()
+  end
+  if forest_for ~= d.p then
+    -- per arena load: the forest mesh, and every shade mask and skin flash
+    -- this arena can need, so texture memory stays constant in play (C7)
+    forest_for = d.p
+    forest_mesh =
+      post_mod.forest_mesh(lg, d.w.cells, terrain_codes.CODE.forest, conceal.N, conceal.CELL)
+    local meta = atlas.get(FX).meta
+    for _, t in ipairs(d.w.tanks) do
+      local name = tank_sprite(t, d.p.skins)
+      local rects = meta.sprites["shadow_" .. name].rects
+      for _, dir in ipairs({ "up", "right", "down", "left" }) do
+        if rects[dir] then
+          post_mod.shadow_mask(post, lg, d.fxdata, meta, "shadow_" .. name, dir)
+        end
+      end
+    end
+  end
+  d.light_bullets = light_bullets
+  local ls = collect_lights(d)
+  post_mod.render(post, lg, {
+    world = world_canvas,
+    screen_canvas = d.screen_canvas,
+    settings = s,
+    flash = d.p.fx.flash,
+    ls = ls,
+    forest = forest_mesh,
+    draw_shadows = function()
+      draw_shade(d)
+    end,
+    -- everything drawn above the shadows in the world (tanks, the HQ decor,
+    -- projectiles, particles, markers) is never shaded: the same painters
+    -- redraw it with silhouette images under blend subtract
+    erase = function()
+      d.silhouette = post_mod.silhouettes(post, lg)
+      for _, name in ipairs(M.ERASE_LAYERS) do
+        M.PAINTERS[name](d)
+      end
+      d.silhouette = nil
+    end,
+    -- effects that emit light keep their own colours: the light under them
+    -- is neutral (src/render/post.lua; silhouette images)
+    unlit = function(_, kind)
+      M.draw_unlit(d, post_mod.silhouettes(post, lg)[kind])
+    end,
+  })
+end
+
+local fx_imagedata
+-- The fx atlas pixels (shade masks are derived from its shadow sprites).
+function M.fx_imagedata()
+  if not fx_imagedata then
+    fx_imagedata = love.image.newImageData(atlas.get(FX).meta.image)
+  end
+  return fx_imagedata
 end
 
 function M.PAINTERS.hud(d)
-  local lg, st, w = d.lg, d.st, d.w
-  lg.setFont(font)
-  color(COLORS.title)
-  lg.print("PLACEHOLDER", 8, 6)
-  lg.print(st.title or "ARENA", 8, 16)
-  local p1, p2 = w.tanks[1], w.tanks[2]
-  color(COLORS.p1)
-  lg.print(("P1  L%d  hit %d"):format(p1.level, p1.hits), 8, 40)
-  color(COLORS.p2)
-  lg.print(("P2  L%d  hit %d"):format(p2.level, p2.hits), 8, 52)
-  color(COLORS.text)
-  local dummies = {}
-  for _, t in ipairs(w.tanks) do
-    if t.kind ~= "player" then
-      dummies[#dummies + 1] = tostring(t.hits)
-    end
-  end
-  lg.print("dummy hits " .. table.concat(dummies, "/"), 8, 70)
-  lg.print(("shots %d  cancels %d"):format(st.counts.shots, st.counts.cancels), 8, 82)
-  lg.print(("cells destroyed %d"):format(st.counts.destroyed or 0), 8, 94)
-  lg.print(("tick %d"):format(w.tick), 8, 106)
-  color(COLORS.hot)
-  lg.print(("LEVEL %d (F7)"):format(w.player_level), 8, 148)
-  color(COLORS.text)
-  lg.print("P1 WASD+Space", 8, 256)
-  lg.print("P2 Arrows+RCtrl", 8, 268)
-  lg.print("F2 restart F5 tune", 8, 280)
-  lg.print("F6 arena F7 level", 8, 292)
-  lg.print("F8 save replay", 8, 304)
-  lg.print("F3 stats Esc quit", 8, 316)
-  if st.modified then
-    color(COLORS.title)
-    lg.print("TUNING MODIFIED", 8, 124)
-  end
-  if st.save_status then
-    color(st.save_status.ok and COLORS.hot or COLORS.title)
-    lg.print(st.save_status.text, 8, 136)
-  end
-
-  local rx = d.fx0 + d.fs + 8
-  if st.edit.open then
-    color(COLORS.hot)
-    lg.print("TUNING (debug copy)", rx, 6)
-    color(COLORS.text)
-    lg.print("[ ] select  - = adjust", rx, 18)
-    lg.print("Backspace reset", rx, 30)
-    for i, row in ipairs(st.edit:rows()) do
-      if row.selected then
-        color(COLORS.hot)
-      elseif row.changed then
-        color(COLORS.title)
-      else
-        color(COLORS.text)
-      end
-      lg.print(("%s %s"):format(row.label, row.value), rx, 46 + (i - 1) * 12)
-    end
-  end
+  hud.draw(d.lg, d.st)
 end
 
-function M.draw(st)
+function M.PAINTERS.debug(d)
+  hud.draw_debug(d.lg, d.st)
+end
+
+-- The draw context of one frame (layer painters receive it). Creates the
+-- world canvas on first use. Tests call painters with it one layer at a
+-- time.
+function M.context(st)
   local lg = love.graphics
-  if not font then
-    -- Drawn into the internal canvas: rasterise at 1x, not at display DPI.
-    font = lg.newFont(10, "mono", 1)
-    font:setFilter("nearest", "nearest")
+  if not world_canvas then
+    world_canvas = lg.newCanvas(pres.CANVAS_W, pres.CANVAS_H, { dpiscale = 1 })
+    world_canvas:setFilter("nearest", "nearest")
+    post = post_mod.new(post_opts)
   end
   local w = st.world
-  local d = {
+  return {
+    settings = st.post or M.DEFAULT_SETTINGS,
+    probe = st.probe,
     lg = lg,
     st = st,
     w = w,
+    p = st.pres,
     view = layout.build(w, pres.TILE_PX, pres.FIELD_X, pres.FIELD_Y),
     fx0 = pres.FIELD_X,
     fy0 = pres.FIELD_Y,
     fs = pres.FIELD_PX,
+    screen_canvas = lg.getCanvas(),
   }
-  lg.clear(COLORS.bg[1], COLORS.bg[2], COLORS.bg[3], 1)
+end
+
+function M.draw(st)
+  local lg = love.graphics
+  local d = M.context(st)
+  last_terrain = st.pres.terrain
+  -- terrain cache first, then the world canvas (one switch fewer, C7)
+  terrain_view.sync(st.pres.terrain, lg, st.world.cells, true)
+  lg.setCanvas(world_canvas)
+  lg.setColor(1, 1, 1, 1)
   for _, name in ipairs(layout.LAYERS) do
+    lg.setColor(1, 1, 1, 1)
     M.PAINTERS[name](d)
   end
   lg.setColor(1, 1, 1, 1)
+end
+
+-- The world canvas and the passes the post stack executed last frame
+-- (render checks and tests).
+function M.world_canvas()
+  return world_canvas
+end
+
+-- Every internal pixel-art canvas of the last frame with its expected size
+-- in texels (the smoke audits DPI 1 and the texel size, TECHNICAL_DESIGN §2).
+function M.internal_canvases()
+  local list = {}
+  if world_canvas then
+    list[#list + 1] = { "world", world_canvas, pres.CANVAS_W, pres.CANVAS_H }
+  end
+  local tv = last_terrain
+  if tv and tv.canvas then
+    list[#list + 1] = { "terrain", tv.canvas, pres.FIELD_PX, pres.FIELD_PX }
+    list[#list + 1] = { "canopy", tv.canopy, pres.FIELD_PX, pres.FIELD_PX }
+  end
+  for _, c in ipairs(post_mod.canvases(post)) do
+    list[#list + 1] = c
+  end
+  return list
+end
+
+function M.post_report()
+  return post and post.executed or {}
+end
+
+-- Requested passes that could not run last frame (C5: a failure in a
+-- shader-on run), and the shader compile errors.
+function M.post_fallbacks()
+  return post and post.fallbacks or {}
+end
+
+function M.post_state()
+  return post
+end
+
+-- Post stack options for the next M.reset() / first frame: { faults =
+-- { <shader> = true } } (debug fault injection, --fault=bad-shader:<name>).
+function M.configure(opts)
+  post_opts = opts or {}
+end
+
+-- Default post settings when the state does not carry any (tests).
+M.DEFAULT_SETTINGS = { lights = false, bloom = false, crt = false, preset = lighting.default }
+
+-- Drops the cached canvases, atlases and palette (tests that swap the
+-- graphics backend).
+function M.reset()
+  world_canvas, post, last_terrain = nil, nil, nil
+  forest_for, forest_mesh, fx_imagedata, skins_for = nil, nil, nil, nil
+  atlas.reset()
+  skin_flash.reset()
+  palette.reset()
+  hud.reset()
 end
 
 return M

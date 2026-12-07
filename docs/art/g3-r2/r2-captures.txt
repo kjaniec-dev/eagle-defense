@@ -1,0 +1,107 @@
+# G3 R2 in-game captures (SANDBOX evidence (Linux, Xvfb, software GL llvmpipe); not native)
+commit: 1321d6105f5056c7fe91f388fa4e365df2d6b1ea
+tree: clean
+
+[g1_arena_t120]
+command: love . --smoke=120 --window=1920x1080 --debug-hud=off --arena=g1_arena
+canvas: ingame-g1_arena_t120-canvas-640x360-sandbox.png 640x360 sha256 a38a2a0d0be2f562a624ffa5e5b72d6f7bb38d8bb2a7291f506abdcc7f5de7e9
+window: ingame-g1_arena_t120-window-1920x1080-sandbox.png 1920x1080 sha256 aa3eb5dd65c7839bc94d9e573934bd59a1ca46c696c5fe6fa05788911cde944d
+upscale_check: REVIEW OK arena=g1_arena canvas=640x360 window=1920x1080 scale=3 offset=0,0 pixels_checked=2073600 mismatches=0 letterbox_checked=0 letterbox_bad=0
+smoke: SMOKE OK ticks=120 state=arena p1=1408,2688 p2=1664,2652 hash=581f15d4 arena=g1_arena logical=1920x1080 physical=1920x1080 dpi=1.00 screenshot=1920x1080 mode=integer canvas=640x360 canvas_dpi=1.00 scale=3 offset=0,0 pixels_checked=2073600 expected_checked=2073600 mismatches=0 letterbox_checked=0 expected_letterbox=0 letterbox_bad=0 internal=world:640x360@1.00,terrain:312x312@1.00,canopy:312x312@1.00 problems=none out=build/r2-captures/raw/g1_arena_t120.png renderer=OpenGL / 4.5 (Core Profile) Mesa 26.0.8-1ubuntu0.3 / Mesa / llvmpipe (LLVM 21.1.8, 128 bits) os=Linux
+label: SANDBOX evidence (Linux, Xvfb, software GL llvmpipe); not native
+
+[g2_terrain_t120]
+command: love . --smoke=120 --window=1920x1080 --debug-hud=off --arena=g2_terrain
+canvas: ingame-g2_terrain_t120-canvas-640x360-sandbox.png 640x360 sha256 128203e24ac564cf5972a90337075fffb53bc2804496a1a87a443df9da522972
+window: ingame-g2_terrain_t120-window-1920x1080-sandbox.png 1920x1080 sha256 6f2590642e340f166f8318a7282aba646d9cb1f687912113cafb9d4b6db0b182
+upscale_check: REVIEW OK arena=g2_terrain canvas=640x360 window=1920x1080 scale=3 offset=0,0 pixels_checked=2073600 mismatches=0 letterbox_checked=0 letterbox_bad=0
+smoke: SMOKE OK ticks=120 state=arena p1=512,2688 p2=2304,3072 hash=ac2a42a0 arena=g2_terrain logical=1920x1080 physical=1920x1080 dpi=1.00 screenshot=1920x1080 mode=integer canvas=640x360 canvas_dpi=1.00 scale=3 offset=0,0 pixels_checked=2073600 expected_checked=2073600 mismatches=0 letterbox_checked=0 expected_letterbox=0 letterbox_bad=0 internal=world:640x360@1.00,terrain:312x312@1.00,canopy:312x312@1.00 problems=none out=build/r2-captures/raw/g2_terrain_t120.png renderer=OpenGL / 4.5 (Core Profile) Mesa 26.0.8-1ubuntu0.3 / Mesa / llvmpipe (LLVM 21.1.8, 128 bits) os=Linux
+label: SANDBOX evidence (Linux, Xvfb, software GL llvmpipe); not native
+
+[g2_terrain_t120_hud_preview]
+command: love . --smoke=120 --window=1920x1080 --debug-hud=off --arena=g2_terrain --hud-preview
+canvas: ingame-g2_terrain_t120_hud_preview-canvas-640x360-sandbox.png 640x360 sha256 28b32723d5dbddf0785ee976f5e30c50b0769477fce8f854488ca1dc3bbe0b89
+window: ingame-g2_terrain_t120_hud_preview-window-1920x1080-sandbox.png 1920x1080 sha256 fc5f80792e7a62f87aeaac62485bae0d8179d1dc72db13a029a7aa8b7308b507
+upscale_check: REVIEW OK arena=g2_terrain canvas=640x360 window=1920x1080 scale=3 offset=0,0 pixels_checked=2073600 mismatches=0 letterbox_checked=0 letterbox_bad=0
+smoke: SMOKE OK ticks=120 state=arena p1=512,2688 p2=2304,3072 hash=ac2a42a0 arena=g2_terrain logical=1920x1080 physical=1920x1080 dpi=1.00 screenshot=1920x1080 mode=integer canvas=640x360 canvas_dpi=1.00 scale=3 offset=0,0 pixels_checked=2073600 expected_checked=2073600 mismatches=0 letterbox_checked=0 expected_letterbox=0 letterbox_bad=0 internal=world:640x360@1.00,terrain:312x312@1.00,canopy:312x312@1.00 problems=none out=build/r2-captures/raw/g2_terrain_t120_hud_preview.png renderer=OpenGL / 4.5 (Core Profile) Mesa 26.0.8-1ubuntu0.3 / Mesa / llvmpipe (LLVM 21.1.8, 128 bits) os=Linux
+label: SANDBOX evidence (Linux, Xvfb, software GL llvmpipe); not native
+
+[g2_terrain_demolition_t1500]
+command: love . --smoke=1500 --window=1920x1080 --debug-hud=off --render-check=tests/fixtures/replays/brick_demolition.lua
+canvas: ingame-g2_terrain_demolition_t1500-canvas-640x360-sandbox.png 640x360 sha256 0dfde9a0946c07a77b9e3cb92960dbbcff2cfbe734bbf59569817a152a1d7b30
+window: ingame-g2_terrain_demolition_t1500-window-1920x1080-sandbox.png 1920x1080 sha256 48c5b7967ee1b7588a49194884a05c9d7ec8fedbda8b473945f9a26b946ef359
+upscale_check: REVIEW OK arena=g2_terrain canvas=640x360 window=1920x1080 scale=3 offset=0,0 pixels_checked=2073600 mismatches=0 letterbox_checked=0 letterbox_bad=0
+smoke: SMOKE OK ticks=1500 state=arena p1=1792,1273 p2=2304,3072 hash=c6efc214 arena=g2_terrain logical=1920x1080 physical=1920x1080 dpi=1.00 screenshot=1920x1080 mode=integer canvas=640x360 canvas_dpi=1.00 scale=3 offset=0,0 pixels_checked=2073600 expected_checked=2073600 mismatches=0 letterbox_checked=0 expected_letterbox=0 letterbox_bad=0 internal=world:640x360@1.00,terrain:312x312@1.00,canopy:312x312@1.00 problems=none out=build/r2-captures/raw/g2_terrain_demolition_t1500.png renderer=OpenGL / 4.5 (Core Profile) Mesa 26.0.8-1ubuntu0.3 / Mesa / llvmpipe (LLVM 21.1.8, 128 bits) os=Linux
+label: SANDBOX evidence (Linux, Xvfb, software GL llvmpipe); not native
+
+[g2_terrain_demolition_t3000]
+command: love . --smoke=3000 --window=1920x1080 --debug-hud=off --render-check=tests/fixtures/replays/brick_demolition.lua
+canvas: ingame-g2_terrain_demolition_t3000-canvas-640x360-sandbox.png 640x360 sha256 f1e2eb36966979bade99b19032351a521388b738befeff66d8f08bd34686282e
+window: ingame-g2_terrain_demolition_t3000-window-1920x1080-sandbox.png 1920x1080 sha256 74dfc99df29b86afeb6554fad5fd7640485198e24cf3b991a0d7529d7869d585
+upscale_check: REVIEW OK arena=g2_terrain canvas=640x360 window=1920x1080 scale=3 offset=0,0 pixels_checked=2073600 mismatches=0 letterbox_checked=0 letterbox_bad=0
+smoke: SMOKE OK ticks=3000 state=arena p1=2432,2042 p2=2304,2846 hash=608d1454 arena=g2_terrain logical=1920x1080 physical=1920x1080 dpi=1.00 screenshot=1920x1080 mode=integer canvas=640x360 canvas_dpi=1.00 scale=3 offset=0,0 pixels_checked=2073600 expected_checked=2073600 mismatches=0 letterbox_checked=0 expected_letterbox=0 letterbox_bad=0 internal=world:640x360@1.00,terrain:312x312@1.00,canopy:312x312@1.00 problems=none out=build/r2-captures/raw/g2_terrain_demolition_t3000.png renderer=OpenGL / 4.5 (Core Profile) Mesa 26.0.8-1ubuntu0.3 / Mesa / llvmpipe (LLVM 21.1.8, 128 bits) os=Linux
+label: SANDBOX evidence (Linux, Xvfb, software GL llvmpipe); not native
+
+[g2_terrain_steel_t627]
+command: love . --smoke=627 --window=1920x1080 --debug-hud=off --render-check=tests/fixtures/replays/steel_and_power.lua
+canvas: ingame-g2_terrain_steel_t627-canvas-640x360-sandbox.png 640x360 sha256 17612ffdf129807a1097212cf6c9d81ec7335917fc9bb87a47fd34f9466f7232
+window: ingame-g2_terrain_steel_t627-window-1920x1080-sandbox.png 1920x1080 sha256 cda79062bbe664eaed3309f41f9e3fe6e2a622c429945886869de4d1a89f3b4c
+upscale_check: REVIEW OK arena=g2_terrain canvas=640x360 window=1920x1080 scale=3 offset=0,0 pixels_checked=2073600 mismatches=0 letterbox_checked=0 letterbox_bad=0
+smoke: SMOKE OK ticks=627 state=arena p1=2560,1280 p2=2304,3072 hash=9a480d60 arena=g2_terrain logical=1920x1080 physical=1920x1080 dpi=1.00 screenshot=1920x1080 mode=integer canvas=640x360 canvas_dpi=1.00 scale=3 offset=0,0 pixels_checked=2073600 expected_checked=2073600 mismatches=0 letterbox_checked=0 expected_letterbox=0 letterbox_bad=0 internal=world:640x360@1.00,terrain:312x312@1.00,canopy:312x312@1.00 problems=none out=build/r2-captures/raw/g2_terrain_steel_t627.png renderer=OpenGL / 4.5 (Core Profile) Mesa 26.0.8-1ubuntu0.3 / Mesa / llvmpipe (LLVM 21.1.8, 128 bits) os=Linux
+label: SANDBOX evidence (Linux, Xvfb, software GL llvmpipe); not native
+
+[g2_terrain_forest_t774]
+command: love . --smoke=774 --window=1920x1080 --debug-hud=off --render-check=tests/fixtures/replays/terrain_tour.lua
+canvas: ingame-g2_terrain_forest_t774-canvas-640x360-sandbox.png 640x360 sha256 37189356f85e3f259ca2c1302bb88df5905d1a5aff38208b341b459a7e54a7f2
+window: ingame-g2_terrain_forest_t774-window-1920x1080-sandbox.png 1920x1080 sha256 0c920f5fdcf43ed6e22d755f854443fdf364f2114a684e1d06aab9b56dd1aa2f
+upscale_check: REVIEW OK arena=g2_terrain canvas=640x360 window=1920x1080 scale=3 offset=0,0 pixels_checked=2073600 mismatches=0 letterbox_checked=0 letterbox_bad=0
+smoke: SMOKE OK ticks=774 state=arena p1=1536,2305 p2=2816,1792 hash=5073d401 arena=g2_terrain logical=1920x1080 physical=1920x1080 dpi=1.00 screenshot=1920x1080 mode=integer canvas=640x360 canvas_dpi=1.00 scale=3 offset=0,0 pixels_checked=2073600 expected_checked=2073600 mismatches=0 letterbox_checked=0 expected_letterbox=0 letterbox_bad=0 internal=world:640x360@1.00,terrain:312x312@1.00,canopy:312x312@1.00 problems=none out=build/r2-captures/raw/g2_terrain_forest_t774.png renderer=OpenGL / 4.5 (Core Profile) Mesa 26.0.8-1ubuntu0.3 / Mesa / llvmpipe (LLVM 21.1.8, 128 bits) os=Linux
+label: SANDBOX evidence (Linux, Xvfb, software GL llvmpipe); not native
+
+[g1_arena_cancel_t490]
+command: love . --smoke=490 --window=1920x1080 --debug-hud=off --render-check=tests/fixtures/replays/cancellation_duel.lua
+canvas: ingame-g1_arena_cancel_t490-canvas-640x360-sandbox.png 640x360 sha256 db60d0c0cf630ab4b6454215ca24878c2db5f7d3c487424caea171a52ee5fa06
+window: ingame-g1_arena_cancel_t490-window-1920x1080-sandbox.png 1920x1080 sha256 611a67bbc06b433379d4e8ab4a7260dfcd31c32dddb0847168aaa515d5436b92
+upscale_check: REVIEW OK arena=g1_arena canvas=640x360 window=1920x1080 scale=3 offset=0,0 pixels_checked=2073600 mismatches=0 letterbox_checked=0 letterbox_bad=0
+smoke: SMOKE OK ticks=490 state=arena p1=2560,1529 p2=2048,3030 hash=4fcd5ade arena=g1_arena logical=1920x1080 physical=1920x1080 dpi=1.00 screenshot=1920x1080 mode=integer canvas=640x360 canvas_dpi=1.00 scale=3 offset=0,0 pixels_checked=2073600 expected_checked=2073600 mismatches=0 letterbox_checked=0 expected_letterbox=0 letterbox_bad=0 internal=world:640x360@1.00,terrain:312x312@1.00,canopy:312x312@1.00 problems=none out=build/r2-captures/raw/g1_arena_cancel_t490.png renderer=OpenGL / 4.5 (Core Profile) Mesa 26.0.8-1ubuntu0.3 / Mesa / llvmpipe (LLVM 21.1.8, 128 bits) os=Linux
+label: SANDBOX evidence (Linux, Xvfb, software GL llvmpipe); not native
+
+[g1_arena_shots_t487]
+command: love . --smoke=487 --window=1920x1080 --debug-hud=off --script=explosion
+canvas: ingame-g1_arena_shots_t487-canvas-640x360-sandbox.png 640x360 sha256 264dc54ccc4fcc46f3e5d606372f775ea04c289a080ff1bec9600987c2b34aef
+window: ingame-g1_arena_shots_t487-window-1920x1080-sandbox.png 1920x1080 sha256 b347996968dff8c6f4093904a94fdfef3996bc59104acf25da5cb31907054742
+upscale_check: REVIEW OK arena=g1_arena canvas=640x360 window=1920x1080 scale=3 offset=0,0 pixels_checked=2073600 mismatches=0 letterbox_checked=0 letterbox_bad=0
+smoke: SMOKE OK ticks=487 state=arena p1=2656,1536 p2=2048,3072 hash=943b7c9a arena=g1_arena logical=1920x1080 physical=1920x1080 dpi=1.00 screenshot=1920x1080 mode=integer canvas=640x360 canvas_dpi=1.00 scale=3 offset=0,0 pixels_checked=2073600 expected_checked=2073600 mismatches=0 letterbox_checked=0 expected_letterbox=0 letterbox_bad=0 internal=world:640x360@1.00,terrain:312x312@1.00,canopy:312x312@1.00 problems=none out=build/r2-captures/raw/g1_arena_shots_t487.png renderer=OpenGL / 4.5 (Core Profile) Mesa 26.0.8-1ubuntu0.3 / Mesa / llvmpipe (LLVM 21.1.8, 128 bits) os=Linux
+label: SANDBOX evidence (Linux, Xvfb, software GL llvmpipe); not native
+
+[g1_arena_explosion_t495]
+command: love . --smoke=495 --window=1920x1080 --debug-hud=off --script=explosion
+canvas: ingame-g1_arena_explosion_t495-canvas-640x360-sandbox.png 640x360 sha256 c3e123655844fbdbed1a06dfaba5c4fb59c15e30a59fb4bfbceb7e24f383aa7c
+window: ingame-g1_arena_explosion_t495-window-1920x1080-sandbox.png 1920x1080 sha256 0e73b02b6b47bd69bdee9edee5fb311acbe3dfabd0d684bc31446247cac03fe2
+upscale_check: REVIEW OK arena=g1_arena canvas=640x360 window=1920x1080 scale=3 offset=0,0 pixels_checked=2073600 mismatches=0 letterbox_checked=0 letterbox_bad=0
+smoke: SMOKE OK ticks=495 state=arena p1=1024,3072 p2=2048,3072 hash=674358e5 arena=g1_arena logical=1920x1080 physical=1920x1080 dpi=1.00 screenshot=1920x1080 mode=integer canvas=640x360 canvas_dpi=1.00 scale=3 offset=0,0 pixels_checked=2073600 expected_checked=2073600 mismatches=0 letterbox_checked=0 expected_letterbox=0 letterbox_bad=0 internal=world:640x360@1.00,terrain:312x312@1.00,canopy:312x312@1.00 problems=none out=build/r2-captures/raw/g1_arena_explosion_t495.png renderer=OpenGL / 4.5 (Core Profile) Mesa 26.0.8-1ubuntu0.3 / Mesa / llvmpipe (LLVM 21.1.8, 128 bits) os=Linux
+label: SANDBOX evidence (Linux, Xvfb, software GL llvmpipe); not native
+
+[g1_arena_explosion_t500]
+command: love . --smoke=500 --window=1920x1080 --debug-hud=off --script=explosion
+canvas: ingame-g1_arena_explosion_t500-canvas-640x360-sandbox.png 640x360 sha256 36244a3e3e2d5fe2d48de5df5026c8f2a082e98c0f9d50440c799f3bf7b91bbd
+window: ingame-g1_arena_explosion_t500-window-1920x1080-sandbox.png 1920x1080 sha256 e63fea220ad53b4609c648d2032e1d4a300066dfb10d59546bff7298d3334832
+upscale_check: REVIEW OK arena=g1_arena canvas=640x360 window=1920x1080 scale=3 offset=0,0 pixels_checked=2073600 mismatches=0 letterbox_checked=0 letterbox_bad=0
+smoke: SMOKE OK ticks=500 state=arena p1=1024,3072 p2=2048,3072 hash=d7d99e04 arena=g1_arena logical=1920x1080 physical=1920x1080 dpi=1.00 screenshot=1920x1080 mode=integer canvas=640x360 canvas_dpi=1.00 scale=3 offset=0,0 pixels_checked=2073600 expected_checked=2073600 mismatches=0 letterbox_checked=0 expected_letterbox=0 letterbox_bad=0 internal=world:640x360@1.00,terrain:312x312@1.00,canopy:312x312@1.00 problems=none out=build/r2-captures/raw/g1_arena_explosion_t500.png renderer=OpenGL / 4.5 (Core Profile) Mesa 26.0.8-1ubuntu0.3 / Mesa / llvmpipe (LLVM 21.1.8, 128 bits) os=Linux
+label: SANDBOX evidence (Linux, Xvfb, software GL llvmpipe); not native
+
+[g1_arena_explosion_t508]
+command: love . --smoke=508 --window=1920x1080 --debug-hud=off --script=explosion
+canvas: ingame-g1_arena_explosion_t508-canvas-640x360-sandbox.png 640x360 sha256 0507768c1a6799b40a76eb2ad38a3d30a7271ffadf37b080b60070437370fec7
+window: ingame-g1_arena_explosion_t508-window-1920x1080-sandbox.png 1920x1080 sha256 7a6b7493889f88e03d78e9b5255e6feb3be8db4e17dcf2245ddddbc2e71e2d5d
+upscale_check: REVIEW OK arena=g1_arena canvas=640x360 window=1920x1080 scale=3 offset=0,0 pixels_checked=2073600 mismatches=0 letterbox_checked=0 letterbox_bad=0
+smoke: SMOKE OK ticks=508 state=arena p1=1024,3072 p2=2048,3072 hash=54fd3c98 arena=g1_arena logical=1920x1080 physical=1920x1080 dpi=1.00 screenshot=1920x1080 mode=integer canvas=640x360 canvas_dpi=1.00 scale=3 offset=0,0 pixels_checked=2073600 expected_checked=2073600 mismatches=0 letterbox_checked=0 expected_letterbox=0 letterbox_bad=0 internal=world:640x360@1.00,terrain:312x312@1.00,canopy:312x312@1.00 problems=none out=build/r2-captures/raw/g1_arena_explosion_t508.png renderer=OpenGL / 4.5 (Core Profile) Mesa 26.0.8-1ubuntu0.3 / Mesa / llvmpipe (LLVM 21.1.8, 128 bits) os=Linux
+label: SANDBOX evidence (Linux, Xvfb, software GL llvmpipe); not native
+
+[g1_arena_explosion_t500_reduced_flash]
+command: love . --smoke=500 --window=1920x1080 --debug-hud=off --script=explosion --flash=reduced
+canvas: ingame-g1_arena_explosion_t500_reduced_flash-canvas-640x360-sandbox.png 640x360 sha256 0f56a18b539ae2d78bf6e82af646d32d4c983955d89e910037640c00156ac9fb
+window: ingame-g1_arena_explosion_t500_reduced_flash-window-1920x1080-sandbox.png 1920x1080 sha256 d5df9a70cdb38abf01a05d1989d40aedcf5b08d386f45fb1db742cbfc12c70ad
+upscale_check: REVIEW OK arena=g1_arena canvas=640x360 window=1920x1080 scale=3 offset=0,0 pixels_checked=2073600 mismatches=0 letterbox_checked=0 letterbox_bad=0
+smoke: SMOKE OK ticks=500 state=arena p1=1024,3072 p2=2048,3072 hash=d7d99e04 arena=g1_arena logical=1920x1080 physical=1920x1080 dpi=1.00 screenshot=1920x1080 mode=integer canvas=640x360 canvas_dpi=1.00 scale=3 offset=0,0 pixels_checked=2073600 expected_checked=2073600 mismatches=0 letterbox_checked=0 expected_letterbox=0 letterbox_bad=0 internal=world:640x360@1.00,terrain:312x312@1.00,canopy:312x312@1.00 problems=none out=build/r2-captures/raw/g1_arena_explosion_t500_reduced_flash.png renderer=OpenGL / 4.5 (Core Profile) Mesa 26.0.8-1ubuntu0.3 / Mesa / llvmpipe (LLVM 21.1.8, 128 bits) os=Linux
+label: SANDBOX evidence (Linux, Xvfb, software GL llvmpipe); not native

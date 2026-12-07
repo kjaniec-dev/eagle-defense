@@ -162,12 +162,21 @@ replace_once() {
     open(my $out, ">", $f) or die "cannot write $f\n"; print $out $s; close $out;' "$1"
 }
 
+# The R3 post canvases (shade, light, emissive, bloom_a, bloom_b) share one
+# constructor in src/render/post.lua: one mutation covers all of them. The
+# HUD has no canvas of its own (it draws into screen.canvas after post-FX).
+# There is no image mutation: LÖVE 11 never loads an image at the display
+# DPI (its implicit density is 1, or N for a "*@Nx" file name), so removing
+# { dpiscale = 1 } from src/render/atlas.lua changes nothing this harness can
+# simulate. tools/check_dpi.lua requires the explicit setting statically.
 # name | file | old | new | required label | labels that must NOT appear
 MUTATIONS_TABLE=(
   'game-canvas|src/render/screen.lua|newCanvas(self.w, self.h, { dpiscale = 1 })|newCanvas(self.w, self.h)|game-canvas-dpi|prescale-canvas-dpi'
   'prescale-canvas|src/render/screen.lua|newCanvas(self.w * k, self.h * k, { dpiscale = 1 })|newCanvas(self.w * k, self.h * k)|prescale-canvas-dpi|game-canvas-dpi'
-  'font|src/render/arena_view.lua|newFont(10, "mono", 1)|newFont(10, "mono")|content-vs-reference|game-canvas-dpi prescale-canvas-dpi'
+  'world-canvas|src/render/arena_view.lua|newCanvas(pres.CANVAS_W, pres.CANVAS_H, { dpiscale = 1 })|newCanvas(pres.CANVAS_W, pres.CANVAS_H)|internal-canvas-dpi|game-canvas-dpi prescale-canvas-dpi'
+  'terrain-canvas|src/render/terrain_view.lua|view.canvas = lg.newCanvas(plan.FIELD, plan.FIELD, { dpiscale = 1 })|view.canvas = lg.newCanvas(plan.FIELD, plan.FIELD)|internal-canvas-dpi|game-canvas-dpi prescale-canvas-dpi'
   'fit-filter|src/render/screen.lua|c:setFilter("linear", "linear")|c:setFilter("nearest", "nearest")|fit-filtering|game-canvas-dpi prescale-canvas-dpi'
+  'post-canvases|src/render/post.lua|lg.newCanvas(w, h, { dpiscale = 1, format = opts and opts.format or "rgba8" })|lg.newCanvas(w, h, { format = opts and opts.format or "rgba8" })|internal-canvas-dpi|game-canvas-dpi prescale-canvas-dpi'
 )
 
 echo "hidpi-sim: mutation proof (SIMULATED HiDPI evidence; scales: $SCALES)"

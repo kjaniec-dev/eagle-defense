@@ -1,6 +1,6 @@
 # Eagle Defense — Technical Design v1.0
 
-Status: **APPROVED v1.0** (owner, 2026-11-26), amended by G1-D1 (owner-approved 2026-11-26: units, tick order, clamp-to-contact, §2 §5 §6) and by G2-D1 … G2-D7 (owner-approved 2026-11-28: terrain, destruction, ice, level format, replay headers, §5 §6 §7 §9 §10; `docs/plans/G2_PLAN.md` §19 holds the implementation clarifications C1–C6). Contract changes require owner approval.
+Status: **APPROVED v1.0** (owner, 2026-11-26), amended by G3-D1 … G3-D12 with clarifications C1–C8 (owner-approved 2026-11-28, §8, §10; `docs/plans/G3_PLAN.md` §18), by G1-D1 (owner-approved 2026-11-26: units, tick order, clamp-to-contact, §2 §5 §6) and by G2-D1 … G2-D7 (owner-approved 2026-11-28: terrain, destruction, ice, level format, replay headers, §5 §6 §7 §9 §10; `docs/plans/G2_PLAN.md` §19 holds the implementation clarifications C1–C6). Contract changes require owner approval.
 
 ## 1. Platform and pinned versions
 
@@ -116,20 +116,28 @@ This boundary is **enforced by a test** that statically scans `src/core` and `sr
 
 ## 8. Rendering and shader architecture
 
-Shader implementation work is assigned to the **Fable 5.2** model, per owner instruction.
+Shader implementation work is assigned to the **Fable 5.2** model, per owner instruction; Opus reviews and validates all of it.
+
+**G3 amendment (owner-approved 2026-11-28, G3-D5/D6 and clarification C2; full contract in `docs/plans/G3_PLAN.md` §18.2).** The light canvas is **320 × 180** (it was 160 × 90 in v1.0), and lit colours stay on the palette through a palette-ramp LUT.
 
 ```text
-world canvas 640x360 (nearest)
-  ├─ tile layer → tank / bullet / pickup layer → forest layer (above tanks) → particles
-  ├─ light canvas 160x90  : additive light sprites (muzzle, explosions, HQ) → multiplied onto world
-  ├─ bloom (opt.)        : threshold → 2 downsample blur passes at ¼/⅛ res → additive, capped
-  └─ HUD canvas 640x360  : drawn after post-FX so effects never obscure UI
-→ integer upscale to screen (nearest) → optional CRT shader at screen res (scanlines, mask, mild curvature)
+terrain canvas 312x312 (cached, dirty cells + cells-hash rebuild)
+world canvas 640x360   : ground → terrain → decals → shadows (post off) → tanks/dummies/HQ decor → bullets
+                         → forest canopy (above tanks and bullets) → particles; every pixel a palette colour
+shade 640x360 (r8)     : drop-shadow mask (post on)
+light 320x180          : additive light sprites (concealment-filtered, C3)
+emissive 160x90        : explicit bloom sources only → blur at 1/4 and 1/8 → added after the composite, capped
+composite              : the ONLY place light is applied: LUT[palette index, level] → screen.canvas (replace)
+HUD                    : drawn into screen.canvas after post-FX, so effects never obscure UI
+→ integer upscale to screen (nearest) → optional CRT shader at screen res (off by default)
 ```
 
-- GLSL that is compatible with LÖVE 11.5, uses the `effect()` entry point and works on GL 2.1 and GLES. Each effect can be toggled, and the whole post stack falls back to a plain blit if shader compilation fails.
-- Particles use a fixed-size, preallocated pool, so nothing is allocated per frame. Particles take their own seeded RNG and have no gameplay authority.
-- Sprites are packed into a few atlases with SpriteBatch for tiles. The draw-call budget is under 100 per frame.
+- All canvases and images: `dpiscale = 1`, nearest filtering, no mipmaps, clamp; `gammacorrect` off, no gamma conversion in shaders.
+- GLSL compatible with LÖVE 11.5, using the `effect()` entry point, and working on GL 2.1, GL 3.3+ core, GLES 2/3 and GL 4.1 over Metal. Each pass can be toggled. A pass whose shader fails to compile is disabled and logged, and the post stack falls back to a plain blit; a fallback never counts as a shader-on pass (C5).
+- Particles use a fixed-size, preallocated pool, so nothing is allocated per frame. Particles take their own seeded presentation RNG and have no gameplay authority. Animation time is the sim tick, never the wall clock.
+- Sprites are packed into a few atlases built from `art/src/` by `love tools/build_sprites`, with SpriteBatch for tiles. The draw-call budget is ≤ 100 per frame and canvas switches ≤ 12.
+- **Status after G3 R2 (shader-off path implemented):** `src/render/arena_view.lua` runs the pass graph above with post off: terrain cache and canopy canvases (`src/render/terrain_view.lua`, operations from the pure `src/render/terrain_plan.lua`), the animated layer, decals, checkerboard shadows, sprites, pooled particles (`src/render/fx.lua`, concealment in `src/render/conceal.lua`), one `replace` blit in `src/render/post.lua`, then the HUD (`src/ui/hud.lua`). Atlases: `units` (frozen R1), `terrain`, `fx`, `ui`; the runtime palette is `assets/sprites/palette.lua`. The real-app render check (`make render-check`) proves the terrain cells, palette purity and cache placement. The shade, light, emissive and composite passes are R3.
+- **Status after G3 R3 (shader-on path implemented; contracts in `docs/shaders/CONTRACTS.md`):** `src/render/post.lua` runs the lit path: emissive stamps → blur H/V at ¼ → ⅛ downsample, then the shade mask (tank shadow masks, forest cells zeroed), the light canvas (neutral outside the battlefield, ambient inside, pixel-art light stamps, partial sources under a forest stencil), the composite (the only place light is applied, `LUT[palette index, level]`) and the capped bloom add scissored to the battlefield, all into `screen.canvas`; the HUD follows. Lights and emissive sources come from `src/render/lights.lua` (pure, concealment-classified per frame, flash-mode aware). The GLSL (`src/render/shaders/*.glsl`) was implemented by Fable 5.2 and reviewed by Opus. Toggles: `--post`, `--lights`, `--bloom`, `--crt`, `--preset` and keys 1–5; `--fault=bad-shader:<pass>` for induced fallback tests. The light LUT `assets/sprites/light_lut.png` is built from `art/src/light_ramps.lua`; outline colours never brighten. Verification: `make shader-check` (desktop GL and GLES; identity, exact composite, HUD isolation, bloom cap, differential concealment, shader-on occlusion and C1, toggles, induced fallbacks), the smoke reports the executed passes and fails on any fallback, `love . --perf=N` / `--soak=S` for performance: bounded, preallocated statistics, with separate structural and native timing verdicts. The F8 live recording is kept packed by `src/app/session_recorder.lua` so that it fits the C7 retained-memory budget. At most 11 canvas switches and about 70 draw calls per frame (sandbox structural counts).
 
 ## 9. Data formats
 
@@ -171,7 +179,7 @@ Level loading (G2-D6):
 | Headless smoke | `tools/smoke.sh`: `love . --smoke=N --window=WxH` under Xvfb (Linux) or in a real window (macOS). It runs N ticks of scripted input and captures the canvas and the backbuffer. Before comparing pixels it requires: canvas = configured 640×360 texels at DPI 1; screenshot = physical framebuffer; viewport = canvas × scale, inside the window. It then verifies the integer upscale pixel by pixel in **physical** pixels, with exact content and letterbox pixel counts. It reports logical size, physical size, DPI and the explicit `problems=` list. `--scale-mode=fit` verifies the sharp-bilinear path instead: an exact nearest prescale, then bilinear bounds plus evidence of interpolation | sandbox (verified feasible: Mesa llvmpipe GL 4.5) + Linux CI when enabled |
 | HiDPI regression (SIMULATED) | `tools/hidpi_sim.sh` runs the real app with LÖVE's implicit resource-DPI defaults forced to 1, 1.25, 1.5 and 2, in integer and fit modes. It requires SMOKE OK, plus canvas and window byte-identical to the DPI-1 reference. `--mutations` proves that removing each explicit DPI setting is detected by its own check. The window DPI itself is not simulated | sandbox (`make check`); labelled SIMULATED, never native |
 | Shell helper portability | `tests/tools/portable_sh_spec.lua` runs `tools/lib/portable.sh` (the PNG header reader and C-locale `printf` shared by `smoke.sh` and `hidpi_sim.sh`) under the system `bash` and `od`. On macOS that is `/bin/bash` 3.2 and BSD `od`. Byte-exact GNU and Apple `od` fixtures are in `tests/fixtures/od/` | sandbox + every native `make test` |
-| Pixel-density audit | `tools/check_dpi.lua`: every `newCanvas`/`newFont` in `src/` states its density (§2) | local `make check` |
+| Pixel-density audit | `tools/check_dpi.lua`: every `newCanvas`/`newFont`/`newImage` in `src/` states its density (§2; images because LÖVE infers 2 from a `*@2x.png` name) | local `make check` |
 | Combat scenarios (G1) | busted: `sim.step` driven by InputFrames, asserting positions, events and the no-overlap invariant on every tick | local `make check` |
 | Golden replays (G1) | `tests/fixtures/replays/*.lua`: seed, arena, `tuning_id`, run-length-encoded InputFrames, checkpoint hashes; also replayed in a second LuaJIT process and with 24 px and 32 px presentation | local `make check` |
 | HiDPI label classifier | `tests/tools/hidpi_labels_spec.lua`: the pure-bash problem-code classifier of `hidpi_sim.sh` (`tools/lib/hidpi_labels.sh`), including the BSD grep regression | sandbox + every native `make test` |
@@ -179,6 +187,10 @@ Level loading (G2-D6):
 | Level loader and validator (G2) | busted with one invalid fixture per rule in `tests/fixtures/levels/`; `tools/validate_levels.lua` over `levels/` | local `make check` |
 | Terrain goldens and smoke (G2) | terrain golden replays (`arena_id` required), the G1 goldens with checkpoints frozen at `c82ff86`; smoke runs both arenas (`--arena=g1_arena` and `--arena=g2_terrain`) | local `make check` |
 | Native macOS | owner, or a macOS GitLab runner later | see §13 |
+
+| Asset pipeline (G3) | `love tools/build_sprites --check` (in `make art-check`, part of `make check`): rebuilds every atlas from `art/src/` in memory and compares **decoded RGBA** and the quad metadata with the committed files, then applies the pixel rules (palette, alpha, outline, faction hues, silhouette IoU, directional consistency). The pure compiler and metrics are also unit-tested under busted | local `make check` (needs `love`, like the smoke) |
+| Presentation purity (G3) | `tests/app/presentation_purity_spec.lua`: the eight golden replays run through the arena state's tick path with the presentation update (effects, track animation) and `arena_view.draw` through a recording `love.graphics` stub every tick; world, sim RNG and drained events serialise identically before and after every presentation update and draw, the world keeps the pure run's key set, checkpoints equal the pure run, and every sprite draw is integer-positioned with no rotation or scale (G3 plan §7.5, §18.8) | local `make check` |
+| Sprites and track animation (G3) | `tests/render/`: atlas loading (density 1, nearest, quads = metadata); `render/anim` driven by InputFrames (tracks cycle while driving, hold when blocked and during an ice slide, restart on respawn); the arena state draws each tank as its sprite, direction and track frame | local `make check` |
 
 Golden fixtures are regenerated only by an explicit `tools/update_goldens.lua`, and every regeneration is called out in the PR.
 

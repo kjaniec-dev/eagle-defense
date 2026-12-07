@@ -1,0 +1,6 @@
+lancer hand: direction max 0 px (total 0), light r min 0.222 (0 dirs/frames not lit top-left), IoU vs other designs max 0.790, frames keep silhouette true
+lancer blender: direction max 0 px (total 0), light r min 0.056 (0 dirs/frames not lit top-left), IoU vs other designs max 0.786, frames keep silhouette true
+lancer key: X = hand, Y = blender
+bastion hand: direction max 0 px (total 0), light r min 0.197 (0 dirs/frames not lit top-left), IoU vs other designs max 0.788, frames keep silhouette true
+bastion blender: direction max 0 px (total 0), light r min 0.265 (0 dirs/frames not lit top-left), IoU vs other designs max 0.784, frames keep silhouette true
+bastion key: X = blender, Y = hand

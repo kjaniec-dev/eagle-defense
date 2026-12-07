@@ -23,7 +23,19 @@ M.SOURCE_PATHS = {
   "stylua.toml",
 }
 
-M.STEPS = { "fmt-check", "lint", "test", "validate", "smoke", "hidpi-sim", "love" }
+M.STEPS = {
+  "fmt-check",
+  "lint",
+  "test",
+  "validate",
+  "art-check",
+  "smoke",
+  "render-check",
+  "shader-check",
+  "hidpi-sim",
+  "love",
+  "love-package",
+}
 
 M.REQUIRED_FILES = {
   "MANIFEST.txt",
@@ -41,6 +53,11 @@ M.REQUIRED_FILES = {
   "screenshots/smoke-g2_terrain.png",
   "screenshots/smoke-g2_terrain-window.png",
   "screenshots/smoke-g2_terrain.log",
+  -- G3 showcase smoke (R3) and the real-app shader check (GL)
+  "screenshots/smoke-g3_showcase.png",
+  "screenshots/smoke-g3_showcase-window.png",
+  "screenshots/smoke-g3_showcase.log",
+  "shader-check/gl.log",
   -- SIMULATED HiDPI harness (tools/hidpi_sim.sh): both modes at DPI 2.
   "hidpi-sim/integer-dpi2.log",
   "hidpi-sim/fit-dpi2.log",
