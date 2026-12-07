@@ -20,4 +20,4 @@ SMOKE_EXPECT_G3_120="p1=1024,2652 p2=2176,2816 hash=615951bb"
 # stage_smoke_frame): both players drive out of their spawns, P1 fires
 # twice; the spawner places the first enemy (a Basic) at tick 61 and its AI
 # drives it (G4_PLAN §15.8).
-SMOKE_EXPECT_STAGE01_120="p1=744,2816 p2=2328,2816 hash=86d6f98c"
+SMOKE_EXPECT_STAGE01_120="p1=744,2816 p2=2328,2816 hash=f6f0f0c0"

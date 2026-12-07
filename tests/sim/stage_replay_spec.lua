@@ -202,4 +202,94 @@ describe("stage golden replays (C5)", function()
       assert.are.same(r.checkpoints[i], snap.checkpoints[i])
     end
   end)
+
+  it("the state hash covers every piece of campaign state (C5)", function()
+    -- a stage mid-play: enemies on the field, a pending marker, an enemy
+    -- bullet in flight; then the HQ and outcome fields are set by hand
+    local S = require("tests.sim.stage_helpers")
+    local w = S.world({ players = 2, seed = 3 })
+    local e
+    for _ = 1, 600 do
+      S.run(w, 1, nil)
+      e = S.tank(w, 3)
+      if e and w.spawner.marker and #w.bullets > 0 then
+        break
+      end
+    end
+    assert.is_table(e)
+    assert.is_table(w.spawner.marker)
+    local bullet
+    for _, b in ipairs(w.bullets) do
+      if b.archetype then
+        bullet = b
+      end
+    end
+    assert.is_table(bullet, "an enemy bullet in flight")
+    local hq, sp, m = w.hq, w.spawner, w.spawner.marker
+    hq.by, hq.by_kind, hq.by_slot, hq.by_archetype = 3, "enemy", nil, "basic"
+    hq.bullet, hq.destroyed_tick = 9, 100
+    w.outcome, w.outcome_tick, w.clear_at = nil, nil, nil
+    local function set(t, k, v)
+      return function()
+        local old = t[k]
+        t[k] = v
+        return function()
+          t[k] = old
+        end
+      end
+    end
+    local CASES = {
+      { "stage", set(w, "stage", 7) },
+      { "players", set(w, "players", 1) },
+      { "next_tank_id", set(w, "next_tank_id", w.next_tank_id + 1) },
+      { "hq.x", set(hq, "x", hq.x + 1) },
+      { "hq.y", set(hq, "y", hq.y + 1) },
+      { "hq.alive", set(hq, "alive", false) },
+      { "hq.by", set(hq, "by", 4) },
+      { "hq.by_kind", set(hq, "by_kind", "player") },
+      { "hq.by_slot", set(hq, "by_slot", 2) },
+      { "hq.by_archetype", set(hq, "by_archetype", "armor") },
+      { "hq.bullet", set(hq, "bullet", 10) },
+      { "hq.destroyed_tick", set(hq, "destroyed_tick", 101) },
+      { "roster entry", set(sp.roster, 20, sp.roster[20] == "armor" and "basic" or "armor") },
+      { "spawner.next", set(sp, "next", sp.next + 1) },
+      { "spawner.rot", set(sp, "rot", sp.rot % 3 + 1) },
+      { "spawner.cooldown", set(sp, "cooldown", sp.cooldown + 1) },
+      { "spawner.spawned", set(sp, "spawned", sp.spawned + 1) },
+      { "spawner.destroyed", set(sp, "destroyed", sp.destroyed + 1) },
+      { "spawner.interval", set(sp, "interval", sp.interval + 1) },
+      { "spawner.cap", set(sp, "cap", sp.cap - 1) },
+      { "marker", set(sp, "marker", nil) },
+      { "marker.roster", set(m, "roster", m.roster + 1) },
+      { "marker.archetype", set(m, "archetype", m.archetype == "armor" and "basic" or "armor") },
+      { "marker.point", set(m, "point", m.point % 3 + 1) },
+      { "marker.x", set(m, "x", m.x + 1) },
+      { "marker.y", set(m, "y", m.y + 1) },
+      { "marker.left", set(m, "left", m.left + 1) },
+      { "marker.deferred", set(m, "deferred", not m.deferred) },
+      { "outcome", set(w, "outcome", "defeat") },
+      { "outcome_tick", set(w, "outcome_tick", 5) },
+      { "clear_at", set(w, "clear_at", 5) },
+      { "enemy.archetype", set(e, "archetype", e.archetype == "armor" and "basic" or "armor") },
+      { "enemy.roster", set(e, "roster", e.roster + 1) },
+      { "enemy.hp", set(e, "hp", e.hp + 1) },
+      { "enemy.ai_dir", set(e, "ai_dir", e.ai_dir == "up" and "down" or "up") },
+      { "enemy.ai_turn", set(e, "ai_turn", e.ai_turn + 1) },
+      { "enemy.ai_fire_in", set(e, "ai_fire_in", e.ai_fire_in + 1) },
+      { "enemy.ai_blocked", set(e, "ai_blocked", not e.ai_blocked) },
+      { "enemy.ai_fire", set(e, "ai_fire", not e.ai_fire) },
+      { "enemy.dead", set(e, "dead", not e.dead) },
+      {
+        "bullet.archetype",
+        set(bullet, "archetype", bullet.archetype == "power" and "basic" or "power"),
+      },
+    }
+    local h0 = sim.hash(w)
+    for _, c in ipairs(CASES) do
+      local undo = c[2]()
+      assert.are_not.equal(h0, sim.hash(w), c[1] .. " is not hashed")
+      undo()
+      assert.are.equal(h0, sim.hash(w), c[1] .. " undo")
+    end
+  end)
 end)

@@ -276,7 +276,7 @@ function M.hash(w, h)
   local sp, hq = w.spawner, w.hq
   h:int(201):int(w.stage):int(w.players):int(w.next_tank_id)
   h:int(hq.x):int(hq.y):bool(hq.alive):int(hq.by or -1):int(hq.destroyed_tick or -1)
-  h:int(KIND_CODE[hq.by_kind] or 0):int(hq.by_slot or 0)
+  h:int(KIND_CODE[hq.by_kind] or 0):int(hq.by_slot or 0):int(hq.bullet or -1)
   h:int(hq.by_archetype and archetypes.CODE[hq.by_archetype] or 0)
   h:int(#sp.roster)
   for _, a in ipairs(sp.roster) do

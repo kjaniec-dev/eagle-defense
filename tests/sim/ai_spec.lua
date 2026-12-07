@@ -174,6 +174,19 @@ describe("enemy AI (C1)", function()
     S.run(w2, 1, nil)
     assert.is_true(e.x > x0)
     assert.is_false(e.ai_blocked)
+    -- a slide stopped by a wall with no progress at all is not a block
+    -- either: the enemy keeps its direction and drives on next tick
+    -- (regression: G4 mutation ai-blocked-while-sliding)
+    local band = string.rep("I", 14) .. "SS" .. string.rep("I", 10)
+    local w3 = S.world({ spawner = false, rows = S.map({ [6] = band, [7] = band }) })
+    local s = S.enemy(w3, "basic", 1536, 640, { dir = "down", turn = 1000 })
+    s.slide_dir, s.slide_rem = "right", 64
+    S.run(w3, 1, nil)
+    assert.are.same({ 1536, 640 }, { s.x, s.y })
+    assert.is_false(s.ai_blocked)
+    S.run(w3, 1, nil)
+    assert.are.equal("down", s.ai_dir)
+    assert.are.same({ 1536, 643 }, { s.x, s.y })
   end)
 
   it(
