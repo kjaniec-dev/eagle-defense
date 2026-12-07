@@ -72,6 +72,9 @@ MUTATIONS=(
   'stage-id-ignores-players|src/sim/level.lua|  h:str("stage"):int(built.meta.id):int(players)|  h:str("stage"):int(built.meta.id)|busted tests/sim/stage_replay_spec.lua'
   'outcome-not-hashed|src/sim/stage.lua|  h:int(OUTCOME_CODE[w.outcome] or 0):int(w.outcome_tick or -1):int(w.clear_at or -1)|  h:int(0):int(w.outcome_tick or -1):int(w.clear_at or -1)|busted tests/sim/stage_replay_spec.lua'
   # presentation and C6 workload
+  'anim-keeps-removed-tanks|src/render/anim.lua|    if not (tanks[j] and tanks[j].id == id) then
+      entries[id] = nil|    if false then
+      entries[id] = nil|busted tests/render/anim_spec.lua'
   'result-overlay-missing|src/ui/hud.lua|  if st.world.outcome then
     M.draw_result(lg, st.world.outcome)|  if false then
     M.draw_result(lg, st.world.outcome)|busted tests/app/stage_mode_spec.lua'

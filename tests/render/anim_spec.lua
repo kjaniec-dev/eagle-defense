@@ -207,4 +207,30 @@ describe("render.anim (track animation)", function()
     st.tanks[1] = { x = 0, y = 0, travel = 100, sliding = false }
     assert.are.equal(1, anim.track_frame(st, 1, 1))
   end)
+
+  it("drops the entries of tanks that left the list and keeps the others (G4)", function()
+    local function tank(id, x)
+      return { id = id, x = x, y = 0, present = true, facing = "right" }
+    end
+    local st = anim.new()
+    local w = { tanks = { tank(1, 0), tank(3, 0), tank(4, 0), tank(6, 0) } }
+    anim.update(st, w)
+    w.tanks = { tank(1, 6), tank(3, 6), tank(4, 6), tank(6, 6) }
+    anim.update(st, w)
+    assert.are.equal(6, st.tanks[4].travel)
+    -- enemies 3 and 6 are destroyed and removed; 7 spawns
+    w.tanks = { tank(1, 12), tank(4, 12), tank(7, 0) }
+    anim.update(st, w)
+    assert.is_nil(st.tanks[3])
+    assert.is_nil(st.tanks[6])
+    assert.are.equal(12, st.tanks[1].travel)
+    assert.are.equal(12, st.tanks[4].travel)
+    assert.are.equal(0, st.tanks[7].travel)
+    assert.are.same({ 1, 4, 7 }, st.order)
+    -- an empty list drops everything; the state stays bounded
+    w.tanks = {}
+    anim.update(st, w)
+    assert.is_nil(next(st.tanks))
+    assert.are.same({}, st.order)
+  end)
 end)
