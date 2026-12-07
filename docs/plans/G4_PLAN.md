@@ -384,3 +384,29 @@ Draws are counted as `range` calls (`range` may consume more than one xorshift s
 ### 15.9 Native acceptance (one session)
 
 One session at the reviewed HEAD: the mandatory gate, one representative 60 Hz soak on the `stage02-2p` workload and one consolidated manual playtest of stages 01 and 02 in 1P and 2P. No repeated captures and no separate benchmark matrix. A failed mandatory budget is reported and stops for a bounded owner decision, without reruns or silent exceptions. If native tuning is adjusted, the exact owner-approved values are recorded and only legitimately affected goldens are regenerated.
+
+## 16. As built (implementation notes on `g4/enemies-hq`)
+
+These notes record implementation choices made inside the approved contract (§15). None changes a rule, an invariant or an approved value; the two presentation/app choices marked **(deviation)** are called out in the PR for the owner.
+
+**Simulation.** New modules `src/sim/ai.lua` (C1), `src/sim/hq.lua` (C2), `src/sim/archetypes.lua` (C3 constants) and `src/sim/stage.lua` (C4: roster, spawner, removals, outcome, campaign hash and invariants). The tick order is TECHNICAL_DESIGN §5's. The hash covers more than the §15.6 summary lists, so that every piece of campaign state is folded (proved field by field by `tests/sim/stage_replay_spec.lua`): per enemy also `roster`, `ai_fire` and `dead`; for the HQ also the destroying bullet id and `destroyed_tick`. `config/tuning.lua` has `tuning_id` `26a231f3` (was `949c2b01`); every value is §15.1's.
+
+**Stages.** `levels/01.lua` "Opening Gate" (classic, roster 12/6/2/0 with a fixed `sequence`) and `levels/02.lua` "Frost Line" (roster 8/5/4/3, seeded shuffle; steel, water, forest and ice). Both are original, drawn from scratch and PROVISIONAL (G6 replaces the campaign set).
+
+**Stage bot.** `src/app/stage_bot.lua` (pure Lua) is the deterministic player script for the C6 workload (`perf.stage_frame`), the fuzz driver and the stage golden inputs: each present player turns to and fires at an enemy in its line, otherwise drives toward the enemy nearest the HQ, with a 24-tick detour when blocked. It is a test driver, not game AI. Observed sandbox win rates over 8 seeds with the UNV values: stage 01 1P 0/8, 2P 6/8; stage 02 1P 1/8, 2P 3/8. This is a balance observation for the native playtest, not a defect: the bot is not a human player, and C7 never requires a random player to win.
+
+**Fuzz.** `tools/g4_fuzz.lua`: the driver alternates segments of 30–240 ticks of bot play (3 in 4) and random input from its own RNG; a stage that reaches its outcome is checked frozen for 30 ticks (the hash changes only by the tick) and then restarted with a new seed. Every tick asserts `sim.violations`, the terrain invariants and the event rules (spawned once, ids monotonic, destroyed only after spawn and once, one outcome event).
+
+**Replays.** A stage replay may carry `player_level` (F7 works in stage mode, §8), and the runner replays it. Golden `stage01_win` (2P, seed 1, victory) and `stage02_loss` (1P, seed 1, defeat at tick 4152: a Basic enemy shot destroys the HQ) are generated from bot inputs by `tools/gen_g4_replay_inputs.lua`, then their checkpoints by `tools/update_goldens.lua`.
+
+**App and presentation.**
+- `--stage=1|2 [--players=1|2]`; `--stage` cannot be combined with `--arena`, `--script`, `--render-check`, `--shader-check` or `--hud-preview`, and `--players` applies to `--stage` only.
+- **(deviation)** In stage mode **F6 cycles the stages** (01 ↔ 02, same player count). §8 said "F6 unchanged": it still cycles the arenas in arena mode. **R** restarts after an outcome; **F2** restarts at any time.
+- HUD in stage mode: the left plate shows `STAGE NN` and the stage name; the right plate shows the enemy reserve, the enemies on the field and the enemies destroyed, all from world state. Score and lives stay preview-only. Result overlay: a centred box with `STAGE CLEAR` (gold) or `HQ DESTROYED` (red) and `PRESS R TO RESTART`, drawn after the post blit with the existing `ui/text` glyphs.
+- Enemies: Sentinel/Wasp/Hammer/Bastion sprites (Bastion `s4`…`s1` by HP); hit flashes are derived from the sprite (`skin_flash`, as for the G3 skins). **(deviation, presentation only)** Projectile skins by archetype: Hammer fires the existing `power` variant, every other enemy the `enemy` variant (C3: never from speed or steel power).
+- Effects are keyed by event data (explosions at the event's box, so a removed enemy still explodes in place); the spawn marker is read from `world.spawner.marker`; the HQ decor switches to `destroyed` and its beacon goes out.
+- Smoke: a fourth target, `stage01` (`--stage=1 --players=2`), at every window size and post off, pinned in `tools/lib/smoke_expect.sh` (`p1=744,2816 p2=2328,2816 hash=f6f0f0c0`). The three G1–G3 pins are unchanged.
+
+**Performance workload.** `love . --perf=N|--soak=S --stage=2 --players=2`. Coverage is counted over the sampled ticks only. A run too short to see the stage develop (e.g. 1,200 frames ≈ 920 ticks: no kill yet) is correctly an invalid workload; the native soak (600 s) covers several stages. Sandbox: 9,000 pure-sim ticks reach the 6-enemy cap with ≥ 10 kills, armor hits, terrain destruction and one terminal tick per restart (`tests/app/stage_workload_spec.lua`); 36,000 ticks (a 10-minute soak) gave 12 restarts, 12 terminal ticks (0.03 %), mean occupancy 3.74, 17 % of ticks at the cap, 162 kills, 86 armor hits and 2,342 cells destroyed.
+
+**Validation tooling.** `tools/g4_mutations.sh` (28 single-edit mutations over C1–C7, the HUD and the workload gate; each must be detected) and `tools/g4_native_acceptance.sh` (gate and the `stage02-2p` soak; `docs/acceptance/G4-macos.md`).

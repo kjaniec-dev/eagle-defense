@@ -141,6 +141,8 @@ Units: **tiles** = playfield tiles (the playfield is 13×13 tiles). **cells** = 
 
 All bindings will be rebindable in G8.
 
+Stage mode (G4 development build, no menus yet): `love . --stage=1|2 [--players=2]` starts a stage (1P by default). **R** restarts after `STAGE CLEAR` or `HQ DESTROYED`; **F2** restarts at any time; **F6** cycles the stages (in arena mode it still cycles the arenas); **F7** sets the players' upgrade level; **F8** saves a stage recording.
+
 ## 8. Audio and feedback events (gameplay-facing)
 
 The simulation emits **events**: shot, hit_brick, hit_steel, tank_destroyed, hq_destroyed, powerup_spawned, powerup_taken, spawn, stage_clear, game_over, player_stunned. Audio and VFX react only to these events and never change gameplay state.
