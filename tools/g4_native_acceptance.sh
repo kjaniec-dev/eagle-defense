@@ -6,7 +6,8 @@
 #   /bin/bash tools/g4_native_acceptance.sh <REVIEWED_HEAD_SHA> [STEP ...]
 #
 # STEP: all (default) | gate | soak. `all` runs the gate (make check, 15-25
-# minutes) and the 60 Hz soak on the stage02-2p workload (10 minutes:
+# minutes) and the 60 Hz soak on the stage02-2p workload (a setup
+# preflight of about 20 s, then 10 minutes:
 # `--soak=600 --stage=2 --players=2 --vsync=on`). The manual playtest of
 # stages 01 and 02 in 1P and 2P is separate (G4-macos.md §4).
 #
@@ -16,8 +17,11 @@
 # with SUMMARY.txt, SHA256SUMS and a .tar.gz; the gate uses its own build
 # directory; every smoke log must be one SMOKE OK of this execution; every
 # file must be newer than the start stamp. The soak needs AC power and Low
-# Power Mode off (else SETUP INVALID); G4_ACCEPT_EXPECT_HZ=<hz> also requires
-# the soak to report and present at that rate (within 5 %).
+# Power Mode off (else SETUP INVALID), and it must report and present at
+# G4_ACCEPT_EXPECT_HZ (default 60 on macOS; within 5 %). A short setup
+# preflight with the soak's own arguments checks the refresh rate, the
+# physical pixels, post and vsync before the measured soak starts (native
+# findings N1), so a wrong display setup costs seconds, not ten minutes.
 #
 # The soak must run at the required physical resolution 2560x1440 with
 # post-processing on (lights and bloom) and the Balanced preset, vsync on
@@ -122,7 +126,13 @@ case "$SOAK_WINDOW" in
   [1-9][0-9][0-9]x[1-9][0-9][0-9] | [1-9][0-9][0-9][0-9]x[1-9][0-9][0-9] | [1-9][0-9][0-9][0-9]x[1-9][0-9][0-9][0-9]) ;;
   *) die "G4_ACCEPT_WINDOW must be WxH in points, got '$SOAK_WINDOW'" ;;
 esac
-EXPECT_HZ="${G4_ACCEPT_EXPECT_HZ:-}"
+# the soak's required refresh rate (C7: 60 Hz) on macOS unless overridden;
+# the Xvfb self-test has none unless G4_ACCEPT_EXPECT_HZ is set
+if [[ $SELFTEST == 1 ]]; then
+  EXPECT_HZ="${G4_ACCEPT_EXPECT_HZ:-}"
+else
+  EXPECT_HZ="${G4_ACCEPT_EXPECT_HZ:-60}"
+fi
 case "$EXPECT_HZ" in
   "" | [1-9] | [1-9][0-9] | [1-9][0-9][0-9]) ;;
   *) die "G4_ACCEPT_EXPECT_HZ must be a refresh rate in Hz, got '$EXPECT_HZ'" ;;
@@ -254,11 +264,48 @@ step_gate() {
   note "gate: $(grep -E '^hidpi-sim: (OK|FAILED)' "$OUT/gate/make-check.log") (SIMULATED HiDPI, not native DPI evidence)"
 }
 
+# setup_check NAME REPORT: the required acceptance setup as the perf report
+# REPORT measured it, never assumed (G4 review; native findings N1): the
+# refresh rate the display mode reports and the rate the frames were
+# presented at (G4_ACCEPT_EXPECT_HZ, within 5 %), the physical pixels, the
+# post effects with the Balanced preset, and vsync. Returns 1 (and notes
+# SETUP INVALID) when any of them differs.
+setup_check() {
+  local name="$1" rep_file="$2" bad=0 rep meas win post vs
+  if [[ -n "$EXPECT_HZ" ]]; then
+    # the reported rate always; the measured rate only with vsync on (an
+    # uncapped run measures no refresh rate)
+    rep="$(sed -n 's/^refresh_hz: \([0-9][0-9]*\) (reported.*/\1/p' "$rep_file")"
+    meas="$(sed -n 's/^refresh_measured_hz: \([0-9][0-9]*\)\..*/\1/p' "$rep_file")"
+    if [[ "$rep" != "$EXPECT_HZ" ]]; then
+      note "  $name: SETUP INVALID: reported ${rep:-none} Hz (expected $EXPECT_HZ)"
+      bad=1
+    elif grep -q '^vsync: on' "$rep_file"; then
+      if [[ -z "$meas" ]] || [[ $((meas * 100)) -lt $((EXPECT_HZ * 95)) || $((meas * 100)) -gt $((EXPECT_HZ * 105)) ]]; then
+        note "  $name: SETUP INVALID: measured ${meas:-none} Hz (expected $EXPECT_HZ within 5 %)"
+        bad=1
+      fi
+    fi
+  fi
+  win="$(sed -n 's/^window: \([0-9][0-9]*x[0-9][0-9]*\)@.*/\1/p' "$rep_file" | head -1)"
+  post="$(sed -n 's/^post: //p' "$rep_file" | head -1)"
+  vs="$(sed -n 's/^vsync: //p' "$rep_file" | head -1)"
+  note "  $name: setup: physical ${win:-none} (required $REQUIRED_PX); post ${post:-none}; vsync ${vs:-none}; $(grep -E '^(refresh_hz|refresh_measured_hz|display):' "$rep_file" | tr '\n' ';')"
+  case "$post" in
+    "$REQUIRED_POST"*) post=ok ;;
+  esac
+  if [[ "$win" != "$REQUIRED_PX" || "$post" != ok || "$vs" != on ]]; then
+    note "  $name: SETUP INVALID: not the required physical $REQUIRED_PX with post on, Balanced and vsync on; this run does NOT count as the 1440p acceptance"
+    bad=1
+  fi
+  return $bad
+}
+
 # perf NAME TIMEOUT ARGS...: one perf run; its PERF line goes to the summary
 perf_run() {
   local name="$1" secs="$2"
   shift 2
-  local d="$OUT/perf" code rep meas
+  local d="$OUT/perf" code
   if [[ -n "$SETUP_PROBLEM" ]]; then
     note "  $name: SETUP INVALID ($SETUP_PROBLEM): NOT RUN"
     record "perf $name" 3
@@ -274,47 +321,44 @@ perf_run() {
   if ! grep -q '^PERF ' "$d/$name.log" || [[ ! -s "$d/$name.txt" ]]; then
     note "  $name: no PERF line or no report from this run (exit $code): FAILED"
     [[ $code == 0 ]] && code=4
-  elif [[ -n "$EXPECT_HZ" ]]; then
-    # the reported rate always; the measured rate only with vsync on (an
-    # uncapped run measures no refresh rate)
-    rep="$(sed -n 's/^refresh_hz: \([0-9][0-9]*\) (reported.*/\1/p' "$d/$name.txt")"
-    meas="$(sed -n 's/^refresh_measured_hz: \([0-9][0-9]*\)\..*/\1/p' "$d/$name.txt")"
-    if [[ "$rep" != "$EXPECT_HZ" ]]; then
-      note "  $name: SETUP INVALID: reported ${rep:-none} Hz (expected $EXPECT_HZ)"
-      code=3
-    elif grep -q '^vsync: on' "$d/$name.txt"; then
-      if [[ -z "$meas" ]] || [[ $((meas * 100)) -lt $((EXPECT_HZ * 95)) || $((meas * 100)) -gt $((EXPECT_HZ * 105)) ]]; then
-        note "  $name: SETUP INVALID: measured ${meas:-none} Hz (expected $EXPECT_HZ within 5 %)"
-        code=3
-      fi
-    fi
   fi
   if [[ -s "$d/$name.txt" ]]; then
-    # the required acceptance setup (G4 review): physical pixels, post
-    # effects, preset and vsync as measured by this run, never assumed
-    local win post vs
-    win="$(sed -n 's/^window: \([0-9][0-9]*x[0-9][0-9]*\)@.*/\1/p' "$d/$name.txt" | head -1)"
-    post="$(sed -n 's/^post: //p' "$d/$name.txt" | head -1)"
-    vs="$(sed -n 's/^vsync: //p' "$d/$name.txt" | head -1)"
-    note "  $name: setup: physical ${win:-none} (required $REQUIRED_PX); post ${post:-none}; vsync ${vs:-none}"
-    case "$post" in
-      "$REQUIRED_POST"*) post=ok ;;
-    esac
-    if [[ "$win" != "$REQUIRED_PX" || "$post" != ok || "$vs" != on ]]; then
-      note "  $name: SETUP INVALID: not the required physical $REQUIRED_PX with post on, Balanced and vsync on; this run does NOT count as the 1440p acceptance"
-      code=3
-    fi
+    setup_check "$name" "$d/$name.txt" || code=3
   fi
   record "perf $name" "$code"
 }
 
 # --- soak: the stage02-2p workload, 10 minutes, vsync on, 1440p ---------
+# Setup preflight (native findings N1): the refresh rate, physical pixels,
+# post effects and vsync are known only to the LÖVE window itself (the
+# window opens on the main display, whatever the other displays run at), so
+# a short soak with the soak's own arguments measures them first, in about
+# PREFLIGHT_SECONDS + 15 s. A setup the long soak would report as SETUP
+# INVALID stops here and the measured soak is not run; the soak's own
+# report is still checked the same way afterwards.
 step_soak() {
-  local s="${G4_ACCEPT_SOAK_SECONDS:-600}"
+  local s="${G4_ACCEPT_SOAK_SECONDS:-600}" p="${G4_ACCEPT_PREFLIGHT_SECONDS:-5}" pf code
   mkdir -p "$OUT/perf"
+  set -- --stage=2 --players=2 --window="$SOAK_WINDOW" --vsync=on --post=on --preset=balanced
+  pf="preflight-stage02-2p-${p}s"
+  if [[ -z "$SETUP_PROBLEM" ]]; then
+    echo "== setup preflight ($p s soak with the soak's arguments)"
+    app $((p + 120)) "$OUT/perf/$pf.log" --soak="$p" "$@" --perf-out="$OUT/perf/$pf.txt"
+    code=$?
+    if [[ ! -s "$OUT/perf/$pf.txt" ]]; then
+      note "  $pf: no report (exit $code): the setup cannot be confirmed"
+      SETUP_PROBLEM="setup preflight produced no report"
+    elif ! setup_check "$pf" "$OUT/perf/$pf.txt"; then
+      SETUP_PROBLEM="setup preflight failed, fix the setup above and run again"
+    fi
+    if [[ -n "$SETUP_PROBLEM" ]]; then
+      record "setup preflight" 3
+    else
+      record "setup preflight" 0
+    fi
+  fi
   echo "== soak stage02-2p ($s s; do not touch the machine)"
-  perf_run "soak-stage02-2p-${s}s" $((s + 300)) --soak="$s" --stage=2 --players=2 \
-    --window="$SOAK_WINDOW" --vsync=on --post=on --preset=balanced
+  perf_run "soak-stage02-2p-${s}s" $((s + 300)) --soak="$s" "$@"
 }
 
 for s in $STEPS; do

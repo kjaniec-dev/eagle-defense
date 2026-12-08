@@ -6,7 +6,7 @@ Fill this in on the owner's MacBook Pro (Apple M3 Pro), in **one session** at th
 
 ## A. Automated part: gate and 60 Hz soak (about 30–40 minutes)
 
-Preconditions: AC power, Low Power Mode off, the display at **60 Hz** (System Settings → Displays → Refresh Rate), a clean checkout of the reviewed HEAD, LÖVE 11.5 in `/Applications`.
+Preconditions: AC power, Low Power Mode off, a clean checkout of the reviewed HEAD, LÖVE 11.5 in `/Applications`, and the display the game window opens on running at **60 Hz**. The window opens on the **main display** (the one with the menu bar). On a MacBook Pro the built-in ProMotion display runs at 120 Hz by default, so either set it to 60 Hz (System Settings → Displays → built-in display → Refresh Rate: 60 Hertz) or make a 60 Hz external display the main display (System Settings → Displays → Arrange…, drag the menu bar). The first G4 native run (`f44dd22`, 2026-12-08) opened on the built-in display at 120 Hz with four displays connected and was SETUP INVALID.
 
 ```sh
 git fetch origin && git checkout g4/enemies-hq && git pull --ff-only
@@ -15,7 +15,7 @@ G4_ACCEPT_EXPECT_HZ=60 /bin/bash tools/g4_native_acceptance.sh <REVIEWED_HEAD_SH
 
 It runs:
 1. **gate**: `make check` in its own build directory (22.5 minutes in the sandbox under software GL; the G3 native gate took about 15): fmt-check, lint, the full busted suite (including the G4 fuzz gate tier), level validation and the smoke at every size: G1, G2, G3 and the new `stage01` target, post on and off, plus the injected-keys run. The G1–G3 smoke hashes must stay `581f15d4`, `ac2a42a0` and `615951bb`; the stage pin is `f6f0f0c0`.
-2. **soak**: `love . --soak=600 --stage=2 --players=2 --window=1280x720 --vsync=on --post=on --preset=balanced`, the real stage 02 in 2P (6-enemy cap) driven by the stage bot, with benchmark-only restarts.
+2. **soak**: first a **setup preflight** (native findings N1, about 20 s): a 5 s soak with the soak's own arguments. Its report shows the refresh rate the window's display reports and the rate it actually presents at, the physical pixels, post and vsync; anything other than 60 Hz (`G4_ACCEPT_EXPECT_HZ`, default 60 on macOS), physical 2560 × 1440, post on with Balanced and vsync on stops the runner with **SETUP INVALID** before the measured soak (exit 1, `step setup preflight: exit=3`): fix the setup and run `... tools/g4_native_acceptance.sh <SHA> soak` again. Then the measured soak `love . --soak=600 --stage=2 --players=2 --window=1280x720 --vsync=on --post=on --preset=balanced`, the real stage 02 in 2P (6-enemy cap) driven by the stage bot, with benchmark-only restarts; its own report is checked the same way afterwards.
 
 **Required setup (G4 review):** the soak counts only at a **physical 2560 × 1440** window with post-processing on (lights and bloom) and the **Balanced** preset, vsync on. `1280x720` is in points: a Retina display at 2× makes it 2560 × 1440 physical. The runner reads the report's physical `window:` line and marks any other size (or post off, another preset, vsync off) **SETUP INVALID** (exit 3); such a run does not count. On a display at 1× scale set `G4_ACCEPT_WINDOW=2560x1440`.
 
