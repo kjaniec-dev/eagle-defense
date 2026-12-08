@@ -15,11 +15,13 @@ G4_ACCEPT_EXPECT_HZ=60 /bin/bash tools/g4_native_acceptance.sh <REVIEWED_HEAD_SH
 
 It runs:
 1. **gate**: `make check` in its own build directory (22.5 minutes in the sandbox under software GL; the G3 native gate took about 15): fmt-check, lint, the full busted suite (including the G4 fuzz gate tier), level validation and the smoke at every size: G1, G2, G3 and the new `stage01` target, post on and off, plus the injected-keys run. The G1–G3 smoke hashes must stay `581f15d4`, `ac2a42a0` and `615951bb`; the stage pin is `f6f0f0c0`.
-2. **soak**: `love . --soak=600 --stage=2 --players=2 --window=1280x720 --vsync=on`, the real stage 02 in 2P (6-enemy cap) driven by the stage bot, with benchmark-only restarts.
+2. **soak**: `love . --soak=600 --stage=2 --players=2 --window=1280x720 --vsync=on --post=on --preset=balanced`, the real stage 02 in 2P (6-enemy cap) driven by the stage bot, with benchmark-only restarts.
+
+**Required setup (G4 review):** the soak counts only at a **physical 2560 × 1440** window with post-processing on (lights and bloom) and the **Balanced** preset, vsync on. `1280x720` is in points: a Retina display at 2× makes it 2560 × 1440 physical. The runner reads the report's physical `window:` line and marks any other size (or post off, another preset, vsync off) **SETUP INVALID** (exit 3); such a run does not count. On a display at 1× scale set `G4_ACCEPT_WINDOW=2560x1440`.
 
 Evidence goes to `native-evidence/g4-native-<sha12>-<stamp>/` (SUMMARY.txt, SHA256SUMS, .tar.gz). Send the archive or the SUMMARY.txt.
 
-**Pass criteria (soak):** the PERF line says `structural=OK` (this includes the C6 coverage: terminal ticks ≤ 1 %, the cap of 6 reached, kills, armor hits, terrain destruction and spawns all present) and `timing=OK`: update p95 ≤ 2 ms, draw submission p95 ≤ 4 ms, draw calls ≤ 100, canvas switches ≤ 12, no dropped simulation time, and a present rate within 5 % of 60 Hz. The G3 F-02 exception does **not** apply to G4.
+**Pass criteria (soak):** the summary's `setup:` line says `physical 2560x1440 (required 2560x1440); post lights=on,bloom=on,preset=balanced,…; vsync on`, and the PERF line says `structural=OK` (this includes the C6 coverage: terminal ticks ≤ 1 %, the cap of 6 reached, kills, armor hits, terrain destruction and spawns all present) and `timing=OK`: update p95 ≤ 2 ms, draw submission p95 ≤ 4 ms, draw calls ≤ 100, canvas switches ≤ 12, no dropped simulation time, and a present rate within 5 % of 60 Hz. The G3 F-02 exception does **not** apply to G4.
 
 **On a budget failure:** do not rerun. The runner reports it (`PERF FAIL ... timing=FAIL`); report the SUMMARY and stop for a bounded owner decision (G4 authorization: no blind reruns, no silent exceptions).
 
@@ -45,11 +47,12 @@ love . --stage=2 --players=2     # B5
 | B5 | Stage 02, 2P: busy field | Six enemies, both players, many explosions: no hitch, no visual glitch, readable HUD. | |
 | B6 | Balance (owner judgement, not pass/fail) | Note whether stage 01 in 1P feels winnable, the enemy speed and fire rate, the spawn pace and the respawn delay. All are UNV initial values; the deterministic test bot wins stage 01 1P in 0 of 8 seeds (2P: 6 of 8), which may mean 1P is too hard for a human or only that the bot is weak. Give exact values if you want any changed. | |
 | B7 | Gamepad (if available) | P1/P2 move and fire on a controller exactly as on the keyboard. | |
+| B8 | 1P recording with P2 keys (G4 review P2-1) | In `love . --stage=1` hold the arrow keys and press Right Ctrl for a few seconds while playing P1, then press **F8**: the HUD shows `REPLAY SAVED`, no P2 tank appears and nothing reacts to P2 keys. Note the file name (`stage01-…`); it must replay (the sandbox proves this automatically). | |
 
 ## C. Owner sign-off
 
 - Automated part (A): PASS / FAIL, set `g4-native-…`:
-- Playtest (B1–B7):
+- Playtest (B1–B8):
 - Tuning changes requested (exact values, if any):
 - Owner acceptance: APPROVED / NOT APPROVED, date:
 
