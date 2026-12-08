@@ -83,6 +83,24 @@ MUTATIONS=(
   'coverage-gate-ignores-terminal|src/app/perf.lua|    cov.terminal_ticks * 1000 <= cov.ticks * M.COVERAGE.terminal_max_permille,|    true,|busted tests/app/stage_workload_spec.lua'
   # C7: fuzz positive control
   'fuzz-skips-invariants|tools/g4_fuzz.lua|      local bad = sim.violations(w)|      local bad = {}|busted tests/sim/fuzz_spec.lua'
+  # G4 review P2-1: 1P stage input normalisation
+  'p1-stage-records-p2-input|src/app/states/arena.lua|    if self.stage and self.players == 1 then|    if false then|busted tests/app/stage_mode_spec.lua'
+  'p1-normalisation-mutates-caller|src/app/states/arena.lua|  out = out or {}|  out = frame|busted tests/app/stage_mode_spec.lua'
+  # G4 review P2-2: shot concealment by the shooter box, owner cleanup
+  'shot-event-without-shooter-box|src/sim/bullets.lua|    tank_x = t.x,|    tank_x = nil,|busted tests/render/shot_concealment_spec.lua'
+  'shot-concealed-by-bullet-box|src/render/fx.lua|    if e.tank_x then|    if false then|busted tests/render/shot_concealment_spec.lua'
+  'owner-kept-after-hq-hit|src/render/presentation.lua| or e.type == "tank_hit" or e.type == "bullet_hit_hq" then| or e.type == "tank_hit" then|busted tests/render/shot_concealment_spec.lua'
+  # G4 review P2-3: campaign render check (real app)
+  'enemies-not-drawn|src/render/arena_view.lua|      local frame = anim.track_frame(d.p.anim, t.id, s.frames)
+      lg.draw(units, atlas.quad(name, variant, dir, frame), x, y)
+    end
+  end
+end|      local frame = anim.track_frame(d.p.anim, t.id, s.frames)
+      lg.draw(units, atlas.quad(name, variant, dir, frame), x, t.kind == "enemy" and -999 or y)
+    end
+  end
+end|tools/render_check.sh build/g4-mutations/rc campaign'
+  'render-check-opens-no-stage|src/app/app.lua|    if App.rc.replay.stage then|    if false then|tools/render_check.sh build/g4-mutations/rc campaign'
 )
 
 overall=0

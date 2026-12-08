@@ -19,6 +19,16 @@
 # Power Mode off (else SETUP INVALID); G4_ACCEPT_EXPECT_HZ=<hz> also requires
 # the soak to report and present at that rate (within 5 %).
 #
+# The soak must run at the required physical resolution 2560x1440 with
+# post-processing on (lights and bloom) and the Balanced preset, vsync on
+# (G4 review): the runner reads the perf report's physical `window:` and
+# `post:` lines and marks any other setup SETUP INVALID (exit 3), so a
+# lower-resolution run never counts as the 1440p acceptance. The window is
+# given in logical points: G4_ACCEPT_WINDOW (default 1280x720 on macOS,
+# which a Retina display at 2x scale makes 2560x1440 physical; on a 1x
+# display use G4_ACCEPT_WINDOW=2560x1440). The self-test uses 2560x1440 on
+# an Xvfb screen of that size.
+#
 # The soak's PERF line carries the structural verdict, which includes the
 # C6 workload coverage (terminal ticks <= 1 %, the 6-enemy cap reached,
 # kills, armor hits, terrain destruction, spawns): an invalid workload is a
@@ -100,6 +110,18 @@ date '+%Y-%m-%d %H:%M:%S %z' >"$STAMP_FILE"
 sleep 1
 SUMMARY="$OUT/SUMMARY.txt"
 FAILED=0
+# the soak's required setup (physical pixels; see the header)
+REQUIRED_PX=2560x1440
+REQUIRED_POST="lights=on,bloom=on,preset=balanced,"
+if [[ $SELFTEST == 1 ]]; then
+  SOAK_WINDOW="${G4_ACCEPT_WINDOW:-2560x1440}"
+else
+  SOAK_WINDOW="${G4_ACCEPT_WINDOW:-1280x720}"
+fi
+case "$SOAK_WINDOW" in
+  [1-9][0-9][0-9]x[1-9][0-9][0-9] | [1-9][0-9][0-9][0-9]x[1-9][0-9][0-9] | [1-9][0-9][0-9][0-9]x[1-9][0-9][0-9][0-9]) ;;
+  *) die "G4_ACCEPT_WINDOW must be WxH in points, got '$SOAK_WINDOW'" ;;
+esac
 EXPECT_HZ="${G4_ACCEPT_EXPECT_HZ:-}"
 case "$EXPECT_HZ" in
   "" | [1-9] | [1-9][0-9] | [1-9][0-9][0-9]) ;;
@@ -157,6 +179,7 @@ smoke_app() {
   echo "started: $(date '+%Y-%m-%d %H:%M:%S %z')"
   echo "love: $LOVE ($LOVE_VERSION)"
   echo "steps: $STEPS"
+  echo "soak setup required: physical $REQUIRED_PX, post $REQUIRED_POST vsync on; --window=$SOAK_WINDOW (points)"
 } >"$SUMMARY"
 cat "$SUMMARY"
 
@@ -266,6 +289,22 @@ perf_run() {
       fi
     fi
   fi
+  if [[ -s "$d/$name.txt" ]]; then
+    # the required acceptance setup (G4 review): physical pixels, post
+    # effects, preset and vsync as measured by this run, never assumed
+    local win post vs
+    win="$(sed -n 's/^window: \([0-9][0-9]*x[0-9][0-9]*\)@.*/\1/p' "$d/$name.txt" | head -1)"
+    post="$(sed -n 's/^post: //p' "$d/$name.txt" | head -1)"
+    vs="$(sed -n 's/^vsync: //p' "$d/$name.txt" | head -1)"
+    note "  $name: setup: physical ${win:-none} (required $REQUIRED_PX); post ${post:-none}; vsync ${vs:-none}"
+    case "$post" in
+      "$REQUIRED_POST"*) post=ok ;;
+    esac
+    if [[ "$win" != "$REQUIRED_PX" || "$post" != ok || "$vs" != on ]]; then
+      note "  $name: SETUP INVALID: not the required physical $REQUIRED_PX with post on, Balanced and vsync on; this run does NOT count as the 1440p acceptance"
+      code=3
+    fi
+  fi
   record "perf $name" "$code"
 }
 
@@ -275,7 +314,7 @@ step_soak() {
   mkdir -p "$OUT/perf"
   echo "== soak stage02-2p ($s s; do not touch the machine)"
   perf_run "soak-stage02-2p-${s}s" $((s + 300)) --soak="$s" --stage=2 --players=2 \
-    --window=1280x720 --vsync=on
+    --window="$SOAK_WINDOW" --vsync=on --post=on --preset=balanced
 }
 
 for s in $STEPS; do
