@@ -282,8 +282,8 @@ local function box_hidden(world, ux, uy)
   return hidden(world, px(ux), px(uy), s, s)
 end
 
--- The concealment of an event's source (T2): the shooter for a muzzle
--- flash, the bullet for impacts, cancels and hits, the target tank for an
+-- The concealment of an event's source (T2): the shooter's box when it
+-- fired for a muzzle flash, the bullet for impacts, cancels and hits, the target tank for an
 -- explosion (a destroyed enemy's box from its event), the spawn box for a
 -- respawn or an enemy spawn, the HQ box for its explosion. Terrain
 -- destruction never comes from a hidden source (forest is not
@@ -291,6 +291,14 @@ end
 local function source_hidden(e, world)
   local t = e.type
   if t == "shot" then
+    if e.tank_x then
+      -- the shooter's box when it fired, from the event: correct even when
+      -- the shooter was destroyed (or respawned) in the same tick (G4
+      -- review P2-2)
+      return box_hidden(world, e.tank_x, e.tank_y)
+    end
+    -- presentation-only shot events without the shooter box (review
+    -- sheets, perf stress proxies)
     local shooter = tank_by_id(world, e.tank)
     if shooter then
       return hidden(world, tank_box(shooter))

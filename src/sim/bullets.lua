@@ -178,7 +178,19 @@ function M.try_fire(w, t, batch)
   }
   w.next_bullet_id = w.next_bullet_id + 1
   local cx, cy = center(b)
-  emit(w, { type = "shot", tank = t.id, bullet = b.id, dir = b.dir, x = cx, y = cy })
+  -- tank_x/tank_y: the shooter's box (top-left, sim units) when it fired,
+  -- immutable, so presentation can conceal the source even when the
+  -- shooter leaves the tank list in the same tick (G4 review P2-2)
+  emit(w, {
+    type = "shot",
+    tank = t.id,
+    bullet = b.id,
+    dir = b.dir,
+    x = cx,
+    y = cy,
+    tank_x = t.x,
+    tank_y = t.y,
+  })
 
   for _, o in ipairs(w.bullets) do
     if

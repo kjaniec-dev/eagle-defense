@@ -161,8 +161,9 @@ function M.update(p, events, world)
     terrain_view.on_event(p.terrain, e)
   end
   -- a bullet's events all arrive on its last tick; forget finished bullets
+  -- (every terminal bullet event, the HQ hit included: G4 review P2-2)
   for _, e in ipairs(events) do
-    if e.type == "bullet_hit_solid" or e.type == "tank_hit" then
+    if e.type == "bullet_hit_solid" or e.type == "tank_hit" or e.type == "bullet_hit_hq" then
       owner[e.bullet] = nil
     elseif e.type == "bullet_cancel" then
       owner[e.a], owner[e.b] = nil, nil
