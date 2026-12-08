@@ -2,7 +2,7 @@
 
 Fill this in on the owner's MacBook Pro (Apple M3 Pro), in **one session** at the reviewed HEAD (G4_PLAN §15.9). Sandbox evidence (Linux, Xvfb, Mesa llvmpipe software GL) does **not** count here: it proves structure (rules, determinism, coverage, passes, draw calls) but never native rendering, GPU timing, frame pacing or controller behaviour. Plan: `docs/plans/G4_PLAN.md` §15 (contract) and §16 (as built); sandbox evidence: `docs/evidence/G4.md`.
 
-**Status:** not run yet. The independent review of `13d57f8` and its single fix pass are done (G4_PLAN §17); this session runs only after the final independent review of the corrected HEAD, at the HEAD named then.
+**Status:** first native run at `f44dd22` (2026-12-08): gate **accepted**; soak **FAIL / SETUP INVALID** (120 Hz display; draw calls max 102). Fixed in the native findings pass (G4_PLAN §18: N1 setup preflight, N2 stamp atlas). Next: the native regression checks and one 600 s soak at an actual 60 Hz, at the HEAD named by the owner's final decision.
 
 ## A. Automated part: gate and 60 Hz soak (about 30–40 minutes)
 
