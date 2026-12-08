@@ -342,7 +342,7 @@ function M.after_draw(rc, lg, st, world_canvas)
     M.check_frame(rc, lg, st, world_canvas, "tick " .. w.tick)
   end
   if last and rc.stage then
-    rc.enemies_spawned = w.spawner.spawned
+    rc.enemies_spawned = w.spawner and w.spawner.spawned or 0
     rc.destroyed_cells = st.counts.destroyed
   end
   return last
