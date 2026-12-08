@@ -18,6 +18,7 @@ local arena_view = require("src.render.arena_view")
 local fx = require("src.render.fx")
 local lights = require("src.render.lights")
 local stage_mod = require("src.sim.stage")
+local sim = require("src.sim.sim")
 local gfx_stub = require("tests.render.gfx_stub")
 
 local ACTIVE = tuning.load()
@@ -173,6 +174,142 @@ describe("stage mode", function()
     }
     local path = assert(replay_store.save(fake, rec, "20261207-120000"))
     assert.matches("/save/replays/stage02%-20261207%-120000%-t400%.lua$", path)
+  end)
+
+  describe("1P stage: P2 input is neutral for the sim and F8 (G4 review P2-1)", function()
+    -- P1 plays the stage smoke script; P2 holds a direction and fires.
+    local function noisy_frame(tick)
+      local base = args.stage_smoke_frame(tick)
+      return {
+        {
+          dir = base[1].dir,
+          fire = base[1].fire,
+          fire_pressed = base[1].fire_pressed,
+          pause_pressed = false,
+        },
+        {
+          dir = ({ "left", "up", "right", "down" })[tick % 4 + 1],
+          fire = true,
+          fire_pressed = tick % 7 == 1,
+          pause_pressed = false,
+        },
+      }
+    end
+    local function neutral_frame(tick)
+      local f = noisy_frame(tick)
+      f[2] = { dir = nil, fire = false, fire_pressed = false, pause_pressed = false }
+      return f
+    end
+    local function copy_frame(f)
+      local out = {}
+      for p = 1, 2 do
+        out[p] = {
+          dir = f[p].dir,
+          fire = f[p].fire,
+          fire_pressed = f[p].fire_pressed,
+          pause_pressed = f[p].pause_pressed,
+        }
+      end
+      return out
+    end
+    -- F8 through the real state path and the real store; the written bytes
+    -- are captured, then decoded like a file read back from disk.
+    local function save_bytes(st, ctx)
+      local written = {}
+      local fake = {
+        createDirectory = function()
+          return true
+        end,
+        getInfo = function()
+          return nil
+        end,
+        write = function(name, data)
+          written[#written + 1] = { name = name, data = data }
+          return true
+        end,
+        getSaveDirectory = function()
+          return "/save"
+        end,
+      }
+      ctx.save_replay = function(rec)
+        return replay_store.save(fake, rec, "20261208-120000")
+      end
+      st:keypressed("f8")
+      assert.are.equal(1, #written)
+      assert.are.equal("REPLAY SAVED", st.save_status.text)
+      return serialize.decode(written[1].data)
+    end
+    local TICKS = 600
+
+    it("saves a 1P recording that verifies and matches neutral P2 input", function()
+      local st, ctx = new_state(1, 1)
+      local ref, ref_ctx = new_state(1, 1)
+      for tick = 1, TICKS do
+        local f = noisy_frame(tick)
+        local before = copy_frame(f)
+        st:tick(f)
+        -- the caller's InputFrame is not modified
+        assert.are.same(before, f)
+        ref:tick(neutral_frame(tick))
+      end
+      local rec = save_bytes(st, ctx)
+      assert.are.same({ 1, 1 }, { rec.stage, rec.players })
+      -- the recording passes the unweakened validator and verifies
+      assert.is_true(replay.check(rec))
+      assert.is_true(replay.verify(rec, ACTIVE, OPTS))
+      for _, r in ipairs(rec.frames) do
+        assert.are.equal("...", r[1]:sub(4, 6))
+      end
+      -- P1 input was recorded (the script moves and fires)
+      local p1_input = false
+      for _, r in ipairs(rec.frames) do
+        p1_input = p1_input or r[1]:sub(1, 3) ~= "..."
+      end
+      assert.is_true(p1_input)
+      -- the same simulation as with neutral P2 input
+      local ref_rec = save_bytes(ref, ref_ctx)
+      assert.are.same(ref_rec.checkpoints, rec.checkpoints)
+      assert.are.same(ref_rec.frames, rec.frames)
+      assert.are.equal(sim.hash(ref.world), sim.hash(st.world))
+    end)
+
+    it("2P stages and the arenas still record and play P2 input", function()
+      local function p2_codes(rec)
+        local n = 0
+        for _, r in ipairs(rec.frames) do
+          if r[1]:sub(4, 6) ~= "..." then
+            n = n + r[2]
+          end
+        end
+        return n
+      end
+      local st, ctx = new_state(1, 2)
+      local ref = new_state(1, 2)
+      for tick = 1, TICKS do
+        st:tick(noisy_frame(tick))
+        ref:tick(neutral_frame(tick))
+      end
+      local rec = save_bytes(st, ctx)
+      assert.is_true(replay.verify(rec, ACTIVE, OPTS))
+      assert.are.equal(TICKS, p2_codes(rec)) -- P2 held a direction every tick
+      -- and P2 input changed the simulation
+      assert.are_not.equal(sim.hash(ref.world), sim.hash(st.world))
+      -- an arena (not a stage) keeps P2 input as before
+      local actx = {
+        arena = "g2_terrain",
+        read_level = levels.read_arena,
+        read_stage = levels.read_stage,
+        quit = function() end,
+      }
+      local ast = arena_state.new(actx)
+      ast:enter()
+      for tick = 1, 120 do
+        ast:tick(noisy_frame(tick))
+      end
+      local arec = save_bytes(ast, actx)
+      assert.is_true(replay.verify(arec, ACTIVE, OPTS))
+      assert.are.equal(120, p2_codes(arec))
+    end)
   end)
 
   it("the live HUD numbers follow the spawner: reserve, on field, destroyed", function()

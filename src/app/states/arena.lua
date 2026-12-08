@@ -88,6 +88,22 @@ function M.next_stage(id)
   return M.STAGES[1]
 end
 
+-- The InputFrame a 1P stage plays (G4 review P2-1): P1 as given, P2
+-- neutral. Written into `out` (a table the state owns and reuses, so the
+-- tick allocates nothing); the caller's frame is never modified. The sim
+-- and the recorder only read a frame during the tick.
+function M.one_player_frame(frame, out)
+  out = out or {}
+  out[1] = frame[1]
+  local p2 = out[2]
+  if not p2 then
+    p2 = {}
+    out[2] = p2
+  end
+  p2.dir, p2.fire, p2.fire_pressed, p2.pause_pressed = nil, false, false, false
+  return out
+end
+
 -- The lighting preset after `name` (key 5).
 function M.next_preset(name)
   local order = lighting.order
@@ -192,6 +208,13 @@ function M.new(ctx)
     if ctx.frame_for then
       -- a scripted player that reads the world (the stage benchmark bot)
       frame = ctx.frame_for(self.world, frame)
+    end
+    if self.stage and self.players == 1 then
+      -- G4 review P2-1: a 1P stage has no P2, so P2 input is neutral for
+      -- the simulation and the F8 recording alike (replay.check rejects P2
+      -- input in a 1P stage recording)
+      self.frame_1p = M.one_player_frame(frame, self.frame_1p)
+      frame = self.frame_1p
     end
     sim.step(self.world, frame)
     recorder.record(self.recording, frame, self.world)
