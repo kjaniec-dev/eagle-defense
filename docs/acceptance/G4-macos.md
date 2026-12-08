@@ -2,7 +2,7 @@
 
 Fill this in on the owner's MacBook Pro (Apple M3 Pro), in **one session** at the reviewed HEAD (G4_PLAN §15.9). Sandbox evidence (Linux, Xvfb, Mesa llvmpipe software GL) does **not** count here: it proves structure (rules, determinism, coverage, passes, draw calls) but never native rendering, GPU timing, frame pacing or controller behaviour. Plan: `docs/plans/G4_PLAN.md` §15 (contract) and §16 (as built); sandbox evidence: `docs/evidence/G4.md`.
 
-**Status:** not run yet. G4 is on `g4/enemies-hq` (Draft PR), awaiting the independent review and its single fix pass; this session runs at the HEAD named after that pass.
+**Status:** not run yet. The independent review of `13d57f8` and its single fix pass are done (G4_PLAN §17); this session runs only after the final independent review of the corrected HEAD, at the HEAD named then.
 
 ## A. Automated part: gate and 60 Hz soak (about 30–40 minutes)
 
