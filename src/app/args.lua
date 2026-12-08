@@ -15,7 +15,10 @@
 --   --script=NAME      review-capture input script instead of the smoke
 --                      script (evidence only, never gameplay): explosion
 --   --render-check=PATH  replay a golden in the real app and check the
---                      terrain cells, palette and placement (G3 C4)
+--                      terrain cells, palette and placement (G3 C4); a
+--                      stage golden opens its campaign stage (G4 review
+--                      P2-3)
+--   --render-check-ticks=N  replay only the golden's first N ticks
 --   --shader-check=SUITE  real-app shader checks (R3): all | quick |
 --                      readability | fallback
 --   --fault=NAME[,NAME]  debug-only faults for mutation proofs (G3 C4):
@@ -138,6 +141,12 @@ function M.parse(argv)
       opts.arena = M.SCRIPTS[value].arena
     elseif key == "render-check" then
       opts.render_check = value
+    elseif key == "render-check-ticks" then
+      local n = tonumber(value)
+      if not n or n < 1 or n ~= math.floor(n) then
+        error("--render-check-ticks expects a positive integer, got " .. tostring(value), 0)
+      end
+      opts.render_check_ticks = n
     elseif key == "shader-check" then
       local suites = { all = true, fallback = true, readability = true, quick = true }
       if not suites[value] then
@@ -249,6 +258,9 @@ function M.parse(argv)
       end
       opts.inject_keys = { tick = tonumber(at), keys = keys }
     end
+  end
+  if opts.render_check_ticks and not opts.render_check then
+    error("--render-check-ticks applies to --render-check only", 0)
   end
   if opts.inject_keys and not M.automated(opts) then
     error("--inject-keys is a test option of the automated modes only", 0)

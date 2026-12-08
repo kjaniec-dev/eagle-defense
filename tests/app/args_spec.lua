@@ -62,6 +62,19 @@ describe("app.args", function()
     end
   end)
 
+  it("parses --render-check-ticks with --render-check only (G4 review P2-3)", function()
+    local o = args.parse({ "--render-check=r.lua", "--render-check-ticks=360" })
+    assert.are.same({ "r.lua", 360 }, { o.render_check, o.render_check_ticks })
+    for _, bad in ipairs({ "0", "-1", "1.5", "x" }) do
+      assert.has_error(function()
+        args.parse({ "--render-check=r.lua", "--render-check-ticks=" .. bad })
+      end)
+    end
+    assert.has_error(function()
+      args.parse({ "--smoke=10", "--render-check-ticks=360" })
+    end, "--render-check-ticks applies to --render-check only")
+  end)
+
   it("parses --arena and refuses unknown arenas", function()
     assert.are.equal("g1_arena", args.parse({ "--arena=g1_arena" }).arena)
     assert.are.equal("g2_terrain", args.parse({ "--arena=g2_terrain" }).arena)

@@ -19,8 +19,14 @@ local App = {}
 function App.load(argv)
   App.opts = args_mod.parse(argv)
   if App.opts.render_check then
-    App.rc = render_check.new(App.opts.render_check)
-    App.opts.arena = App.rc.replay.arena
+    App.rc = render_check.new(App.opts.render_check, { ticks = App.opts.render_check_ticks })
+    if App.rc.replay.stage then
+      -- a stage golden opens its campaign stage (G4 review P2-3)
+      App.opts.stage = App.rc.replay.stage
+      App.opts.players = App.rc.replay.players
+    else
+      App.opts.arena = App.rc.replay.arena
+    end
   end
   App.perf_mode = App.opts.perf or App.opts.soak
   -- automated modes ignore keyboard shortcuts (N1; src/app/args.lua)
@@ -542,14 +548,19 @@ function App.render_check_step()
   for k, v in pairs(st.pres.terrain.stats) do
     stats[k] = v
   end
-  for _ = 1, #args_mod.ARENAS do
+  -- F6 cycles the arenas, or in stage mode the stages (G4 review P2-3),
+  -- through every one and back to the first
+  local cycle = st.stage and args_mod.STAGES or args_mod.ARENAS
+  for _ = 1, #cycle do
     st:keypressed("f6")
     st:tick(render_check.frame(rc, math.huge))
     App.screen:begin()
     App.machine:dispatch("draw")
     App.screen:finish()
-    render_check.check_frame(rc, lg, st, view.world_canvas(), "after F6 -> " .. st.arena_name)
+    local label = st.stage and ("stage %02d"):format(st.stage) or st.arena_name
+    render_check.check_frame(rc, lg, st, view.world_canvas(), "after F6 -> " .. label)
   end
+  render_check.check_cycle_end(rc, st)
   local line, ok = render_check.report(rc, stats)
   print(line)
   App.exit_code = ok and 0 or 1
