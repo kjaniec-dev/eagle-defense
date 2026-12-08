@@ -101,6 +101,15 @@ end|      local frame = anim.track_frame(d.p.anim, t.id, s.frames)
   end
 end|tools/render_check.sh build/g4-mutations/rc campaign'
   'render-check-opens-no-stage|src/app/app.lua|    if App.rc.replay.stage then|    if false then|tools/render_check.sh build/g4-mutations/rc campaign'
+  # G4 native findings N2: one stamp atlas (draw-call batching)
+  'light-stamps-own-images|src/render/post.lua|  local q = post.stamps[r * 8 + s]
+  if q then|  local q = post.stamps[r * 8 + s]
+  if false then|busted tests/render/post_spec.lua'
+  'emissive-stamps-own-images|src/render/post.lua|  local q = post.estamps[r]
+  if q then|  local q = post.estamps[r]
+  if false then|busted tests/render/post_spec.lua'
+  'stamp-atlas-no-border|src/render/post.lua|M.STAMP_PAD = 1|M.STAMP_PAD = 0|busted tests/render/post_spec.lua'
+  'stamp-atlas-wrong-texel|src/render/post.lua|  return st.px[y * st.w + x + 1] * M.STEP / 255, 0, 0, 0|  return st.px[y * st.w + x + 1] * M.STEP / 255, 0, 0, 1|busted tests/render/post_spec.lua'
 )
 
 overall=0
