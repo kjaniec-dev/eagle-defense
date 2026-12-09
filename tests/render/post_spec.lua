@@ -259,4 +259,156 @@ describe("post stack (R3) on the graphics stub", function()
     restore()
     assert(ok, err)
   end)
+
+  -- G4 native findings N2: the busiest stage 02 frames drew every light
+  -- and emissive stamp size from its own image, so each change of size
+  -- broke LÖVE's batch (102 draw calls, budget 100). Every stamp now
+  -- lives in one atlas texture.
+  local function all_stamps_frame()
+    local set, radii = lights.stamp_set(lighting)
+    local ls = lights.new()
+    ls.n, ls.ne = #set, #radii
+    for i, rs in ipairs(set) do
+      local l = ls.lights[i]
+      l.x, l.y, l.r, l.s, l.masked, l.kind = 100 + i, 60 + i % 7, rs[1], rs[2], false, "fireball"
+    end
+    for i, r in ipairs(radii) do
+      local e = ls.emissive[i]
+      e.x, e.y, e.r, e.cr, e.cg, e.cb, e.a = 40 + 3 * i, 30, r, 1, 0.6, 0.3, 1
+    end
+    return ls, set, radii
+  end
+
+  -- runs of consecutive draws on `target` that use the same texture
+  local function texture_runs(stub, target)
+    local runs, last, draws = 0, nil, 0
+    for _, c in ipairs(stub.calls) do
+      if c.name == "draw" and c.canvas == target and c.blend == "add" and not c.shader then
+        draws = draws + 1
+        if c.args[1] ~= last then
+          runs = runs + 1
+          last = c.args[1]
+        end
+      end
+    end
+    return runs, draws
+  end
+
+  it("draws every light and emissive stamp from one atlas texture (batching, N2)", function()
+    local stub, restore, lg, post, world, screen, forest = setup()
+    local ok, err = pcall(function()
+      local ls, set, radii = all_stamps_frame()
+      assert.is_true(#set > 1 and #radii > 1)
+      frame(post, lg, world, screen, forest, { ls = ls })
+      stub.clear()
+      local images = #stub.images
+      frame(post, lg, world, screen, forest, { ls = ls })
+      local runs, draws = texture_runs(stub, post.light)
+      assert.are.equal(#set, draws)
+      assert.are.equal(1, runs, "light stamps from " .. runs .. " textures")
+      runs, draws = texture_runs(stub, post.emissive)
+      assert.are.equal(#radii, draws)
+      assert.are.equal(1, runs, "emissive stamps from " .. runs .. " textures")
+      for _, c in ipairs(stub.calls) do
+        if
+          c.name == "draw"
+          and c.blend == "add"
+          and (c.canvas == post.light or c.canvas == post.emissive)
+          and not c.shader
+        then
+          assert.are.equal(post.stamp_image, c.args[1])
+          assert.are.equal("Quad", c.args[2].type)
+        end
+      end
+      -- built up front: no image is created in play
+      assert.are.equal(images, #stub.images)
+    end)
+    restore()
+    assert(ok, err)
+  end)
+
+  it("holds exactly each stamp's texels in the atlas, with a transparent border (N2)", function()
+    local _, restore, lg, post = setup()
+    local ok, err = pcall(function()
+      post_mod.stamp_atlas(post, lg)
+      local data = post.stamp_data
+      local W, H = data:getWidth(), data:getHeight()
+      local owned = {}
+      local function check(q, st, texel)
+        assert.are.same({ st.w, st.h, W, H }, { q.w, q.h, q.sw, q.sh })
+        for y = 0, st.h - 1 do
+          for x = 0, st.w - 1 do
+            local want = { texel(st, x, y) }
+            assert.are.same(want, { data:getPixel(q.x + x, q.y + y) })
+            owned[(q.y + y) * W + q.x + x] = true
+          end
+        end
+      end
+      local set, radii = lights.stamp_set(lighting)
+      for _, rs in ipairs(set) do
+        check(post.stamps[rs[1] * 8 + rs[2]], lights.light_stamp(rs[1], rs[2]), function(st, x, y)
+          return st.px[y * st.w + x + 1] * post_mod.STEP / 255, 0, 0, 0
+        end)
+      end
+      for _, r in ipairs(radii) do
+        check(post.estamps[r], lights.emissive_stamp(r), function(st, x, y)
+          local v = st.px[y * st.w + x + 1]
+          return v, v, v, v
+        end)
+      end
+      -- every texel no stamp owns is zero: the border around each stamp
+      -- adds nothing under blend add, and no two stamps touch
+      for y = 0, H - 1 do
+        for x = 0, W - 1 do
+          if not owned[y * W + x] then
+            assert.are.same({ 0, 0, 0, 0 }, { data:getPixel(x, y) })
+          end
+        end
+      end
+      local function q_of(i, list)
+        local rs = list[i]
+        return post.stamps[rs[1] * 8 + rs[2]]
+      end
+      for i = 1, #set do
+        local a = q_of(i, set)
+        for j = i + 1, #set do
+          local b = q_of(j, set)
+          local apart = a.x + a.w + 1 <= b.x
+            or b.x + b.w + 1 <= a.x
+            or a.y + a.h + 1 <= b.y
+            or b.y + b.h + 1 <= a.y
+          assert.is_true(apart, "stamps " .. i .. " and " .. j .. " touch")
+        end
+      end
+    end)
+    restore()
+    assert(ok, err)
+  end)
+
+  it("draws a stamp outside the set from its own image, built once", function()
+    local stub, restore, lg, post, world, screen, forest = setup()
+    local ok, err = pcall(function()
+      local ls = lights.new()
+      ls.n, ls.ne = 1, 0
+      local l = ls.lights[1]
+      l.x, l.y, l.r, l.s, l.masked, l.kind = 100, 60, 31, 7, false, "fireball"
+      frame(post, lg, world, screen, forest, { ls = ls })
+      assert.is_nil(post.stamps[31 * 8 + 7]) -- not in lights.stamp_set
+      local images = #stub.images
+      stub.clear()
+      frame(post, lg, world, screen, forest, { ls = ls })
+      assert.are.equal(images, #stub.images)
+      local found = 0
+      for _, c in ipairs(stub.calls) do
+        if c.name == "draw" and c.canvas == post.light and c.blend == "add" and not c.shader then
+          found = found + 1
+          assert.are_not.equal(post.stamp_image, c.args[1])
+          assert.are.equal(63, c.args[1].w)
+        end
+      end
+      assert.are.equal(1, found)
+    end)
+    restore()
+    assert(ok, err)
+  end)
 end)

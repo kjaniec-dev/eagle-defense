@@ -137,6 +137,8 @@ function M.new(seed, opts)
     decal_next = 1,
     hitflash = {}, -- tank id -> ticks left
     blocked = {}, -- tank id -> marker layer ("above", "below", "none") while blocked
+    -- the pending enemy spawn marker (stages): field pixels and layer
+    enemy_marker = { on = false, x = 0, y = 0, layer = "none" },
     rng = rng_mod.new(seed or 1),
     tick = 0,
     flash = opts.flash or "full",
@@ -254,14 +256,50 @@ local function hidden(world, x, y, w, h)
   return conceal.classify(world.cells, x, y, w, h) == "hidden"
 end
 
--- The concealment of an event's source (T2): the shooter for a muzzle
--- flash, the bullet for impacts, cancels and hits, the target tank for an
--- explosion, the spawn box for a respawn. Terrain destruction never comes
--- from a hidden source (forest is not destructible, the cells are visible).
+-- The tank with id `id`, or nil (G4 C4: ids are not array indexes, and a
+-- destroyed enemy has already left the list when its events are read). The
+-- entry at index `id` is taken when it carries that id (arena worlds, where
+-- ids equal indexes, and the read-only proxies of the perf stress and the
+-- occlusion test, which add a stand-in tank at a free index); otherwise
+-- the list is searched.
+local function tank_by_id(world, id)
+  local t = world.tanks[id]
+  if t and t.id == id then
+    return t
+  end
+  for _, o in ipairs(world.tanks) do
+    if o.id == id then
+      return o
+    end
+  end
+  return nil
+end
+M.tank_by_id = tank_by_id
+
+-- True when a tank-sized box at sim point (ux, uy) is fully hidden.
+local function box_hidden(world, ux, uy)
+  local s = px(256)
+  return hidden(world, px(ux), px(uy), s, s)
+end
+
+-- The concealment of an event's source (T2): the shooter's box when it
+-- fired for a muzzle flash, the bullet for impacts, cancels and hits, the target tank for an
+-- explosion (a destroyed enemy's box from its event), the spawn box for a
+-- respawn or an enemy spawn, the HQ box for its explosion. Terrain
+-- destruction never comes from a hidden source (forest is not
+-- destructible, the cells are visible).
 local function source_hidden(e, world)
   local t = e.type
   if t == "shot" then
-    local shooter = world.tanks[e.tank]
+    if e.tank_x then
+      -- the shooter's box when it fired, from the event: correct even when
+      -- the shooter was destroyed (or respawned) in the same tick (G4
+      -- review P2-2)
+      return box_hidden(world, e.tank_x, e.tank_y)
+    end
+    -- presentation-only shot events without the shooter box (review
+    -- sheets, perf stress proxies)
+    local shooter = tank_by_id(world, e.tank)
     if shooter then
       return hidden(world, tank_box(shooter))
     end
@@ -269,27 +307,30 @@ local function source_hidden(e, world)
   elseif t == "bullet_cancel" or t == "bullet_hit_solid" then
     return hidden(world, bullet_box(world, e.x, e.y))
   elseif t == "tank_hit" then
-    local target = world.tanks[e.tank]
+    local target = tank_by_id(world, e.tank)
     if target and target.kind == "player" and not e.friendly then
       return hidden(world, tank_box(target))
     end
     return hidden(world, bullet_box(world, e.x, e.y))
-  elseif t == "tank_respawn" then
-    local s = px(256)
-    return hidden(world, px(e.x), px(e.y), s, s)
+  elseif t == "tank_respawn" or t == "tank_spawn" or t == "tank_destroyed" then
+    return box_hidden(world, e.x, e.y)
+  elseif t == "hq_destroyed" then
+    return box_hidden(world, e.x, e.y)
   end
   return false
 end
 M.source_hidden = source_hidden
 
--- The tank explosion at the target's box (R2-03): a full-bright flash (drawn
+-- The tank explosion at a tank box (R2-03): a full-bright flash (drawn
 -- only with flash "full"), the 40 px fireball (one of two asymmetric
 -- variants), a dust shock ring, smoke puffs that take over as the fireball
 -- cools, metal debris thrown away from the hit (biased along the shell's
--- travel), and embers filling the explosion up to its cap. The tank has
--- left the field this tick and respawns on the next one (G1-D2).
-local function explosion(st, e, target)
-  local cx, cy = px(target.x) + 12, px(target.y) + 12
+-- travel), and embers filling the explosion up to its cap. (hit_ux,
+-- hit_uy) is the hit point and (box_ux, box_uy) the box's top-left, in sim
+-- units, both from the event or the target, so it plays the same for a
+-- player that respawns and an enemy that has left the tank list (G4 C5).
+local function explosion(st, hit_ux, hit_uy, box_ux, box_uy)
+  local cx, cy = px(box_ux) + 12, px(box_uy) + 12
   local B = M.BLAST_PX
   local before = st.stats.spawned
   local fb = rnd(st, 0, 1) == 0 and "a" or "b"
@@ -297,7 +338,7 @@ local function explosion(st, e, target)
   anim(st, "flash", "classic", 2, 2, B, B, cx, cy)
   anim(st, "shock", "classic", 5, 2, B, B, cx, cy, 1)
   -- push: from the hit point through the tank's centre (the shell's travel)
-  local hx, hy = px(e.x), px(e.y)
+  local hx, hy = px(hit_ux), px(hit_uy)
   local pushx = hx < cx - 3 and 1 or (hx > cx + 3 and -1 or 0)
   local pushy = hy < cy - 3 and 1 or (hy > cy + 3 and -1 or 0)
   -- smoke puffs rise from the rim as the fireball cools (its frames 6-9)
@@ -399,19 +440,37 @@ local function on_event(st, e, world)
       end
     end
   elseif t == "tank_hit" then
-    local target = world.tanks[e.tank]
+    local target = tank_by_id(world, e.tank)
+    if e.archetype then
+      -- a G4 enemy (it may have left the list already): sparks always, the
+      -- hit flash while it survives; tank_destroyed plays the explosion
+      if not e.friendly and e.hp_left > 0 then
+        st.hitflash[e.tank] = M.HIT_FLASH_TICKS
+      end
+      local n = e.friendly and 3 or 6
+      sparks(st, px(e.x), px(e.y), n, { 10, 24 }, { 5, 10 }, SPARK_HOT)
+      return
+    end
     if not target then
       return
     end
     if e.friendly then
       sparks(st, px(e.x), px(e.y), 3, { 8, 16 }, { 4, 7 }, SPARK_HOT)
     elseif target.kind == "player" then
-      explosion(st, e, target)
+      explosion(st, e.x, e.y, target.x, target.y)
     else
       -- dummies are never destroyed: a hit flash and impact sparks
       st.hitflash[e.tank] = M.HIT_FLASH_TICKS
       sparks(st, px(e.x), px(e.y), 6, { 10, 24 }, { 5, 10 }, SPARK_HOT)
     end
+  elseif t == "tank_destroyed" then
+    st.hitflash[e.tank] = nil
+    explosion(st, e.hit_x, e.hit_y, e.x, e.y)
+  elseif t == "hq_destroyed" then
+    -- the HQ box: no hit point in the event, so no push
+    explosion(st, e.x + 128, e.y + 128, e.x, e.y)
+  elseif t == "tank_spawn" then
+    anim(st, "spawn", "classic", 8, 3, 32, 32, px(e.x) + 12, px(e.y) + 12)
   elseif t == "tank_respawn" then
     st.blocked[e.tank] = nil
     anim(st, "spawn", "classic", 8, 3, 32, 32, px(e.x) + 12, px(e.y) + 12)
@@ -496,12 +555,23 @@ function M.update(st, events, world)
   end
   -- blocked-respawn markers (28 x 28 around the 24 px spawn box): hidden
   -- spawn -> not drawn; partly under the canopy -> below it; else above
+  local s = px(256)
   for _, t in ipairs(world.tanks) do
     if st.blocked[t.id] then
-      local s = px(256)
       local cls = conceal.classify(cells, px(t.spawn_x), px(t.spawn_y), s, s)
       st.blocked[t.id] = cls == "hidden" and "none" or (cls == "visible" and "above" or "below")
     end
+  end
+  -- the pending enemy spawn marker of a stage (G4 C4: at most one), read
+  -- from the world each tick and classified like a blocked respawn
+  local m = world.spawner and world.spawner.marker
+  if m then
+    local cls = conceal.classify(cells, px(m.x), px(m.y), s, s)
+    local em = st.enemy_marker
+    em.on, em.x, em.y = true, px(m.x), px(m.y)
+    em.layer = cls == "hidden" and "none" or (cls == "visible" and "above" or "below")
+  else
+    st.enemy_marker.on = false
   end
   st.stats.active = active
   if active > st.stats.peak then

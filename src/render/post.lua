@@ -92,6 +92,7 @@ function M.new(opts)
     errors = {},
     stamps = {},
     estamps = {},
+    extra_stamps = {},
     shadow_masks = {},
     ls = lights_mod.new(),
   }
@@ -134,15 +135,9 @@ local function ensure(post, lg)
   post.lut = lg.newImage(M.LUT, { dpiscale = 1 })
   post.lut:setFilter("nearest", "nearest")
   post.lut:setWrap("clamp", "clamp")
-  -- every stamp up front, and the light canvas's stencil buffer, so the
-  -- texture memory of a running game never changes (C7)
-  local stamps, radii = lights_mod.stamp_set(lighting)
-  for _, rs in ipairs(stamps) do
-    M.light_image(post, lg, rs[1], rs[2])
-  end
-  for _, r in ipairs(radii) do
-    M.emissive_image(post, lg, r)
-  end
+  -- every stamp up front (one atlas), and the light canvas's stencil
+  -- buffer, so the texture memory of a running game never changes (C7)
+  M.stamp_atlas(post, lg)
   M.silhouettes(post, lg)
   local prev = lg.getCanvas()
   lg.setCanvas({ post.light, stencil = true })
@@ -186,38 +181,117 @@ function M.bloom_active(post, settings)
   return true
 end
 
--- Light stamp image (R = level * 32 / 255, alpha 0: blend add keeps the
--- canvas alpha).
-function M.light_image(post, lg, r, s)
-  local key = r * 8 + s
-  local img = post.stamps[key]
-  if not img then
-    local st = lights_mod.light_stamp(r, s)
-    local data = love.image.newImageData(st.w, st.h, "rgba8")
-    data:mapPixel(function(x, y)
-      return st.px[y * st.w + x + 1] * M.STEP / 255, 0, 0, 0
-    end)
-    img = lg.newImage(data, { dpiscale = 1 })
-    img:setFilter("nearest", "nearest")
-    post.stamps[key] = img
+-- Stamp texels. Light: R = level * 32 / 255, alpha 0 (blend add keeps the
+-- canvas alpha). Emissive: intensity in every channel (premultiplied).
+local function light_texel(st, x, y)
+  return st.px[y * st.w + x + 1] * M.STEP / 255, 0, 0, 0
+end
+local function emissive_texel(st, x, y)
+  local v = st.px[y * st.w + x + 1]
+  return v, v, v, v
+end
+
+-- Width of the stamp atlas in texels; PAD transparent texels around every
+-- stamp. A zero texel adds nothing under blend add, so even a sample that
+-- strayed past a stamp's own rectangle could not change a pixel.
+M.STAMP_ATLAS_W = 256
+M.STAMP_PAD = 1
+
+-- Every light stamp (lights.stamp_set: each (r, s) any source can ask for
+-- under any preset and flash mode) and every emissive stamp in ONE texture
+-- (G4 native findings N2). The light and emissive passes then draw every
+-- stamp from the same texture, so LÖVE batches a pass into one draw call
+-- however many stamp sizes it uses; with one image per stamp size, every
+-- change of size broke the batch (the 102 draw calls of the busiest stage
+-- 02 frames). Same texels, same positions, same blend: the same pixels.
+-- post.stamps[r * 8 + s] and post.estamps[r] hold the quads; shelf packing
+-- in stamp_set order.
+function M.stamp_atlas(post, lg)
+  if post.stamp_image then
+    return post.stamp_image
   end
+  local stamps, radii = lights_mod.stamp_set(lighting)
+  local list = {}
+  for _, rs in ipairs(stamps) do
+    list[#list + 1] =
+      { key = rs[1] * 8 + rs[2], st = lights_mod.light_stamp(rs[1], rs[2]), texel = light_texel }
+  end
+  for _, r in ipairs(radii) do
+    list[#list + 1] = { r = r, st = lights_mod.emissive_stamp(r), texel = emissive_texel }
+  end
+  local W, P = M.STAMP_ATLAS_W, M.STAMP_PAD
+  local x, y, shelf = P, P, 0
+  for _, e in ipairs(list) do
+    assert(e.st.w + 2 * P <= W, "post: stamp wider than the stamp atlas")
+    if x + e.st.w + P > W then
+      x, y, shelf = P, y + shelf + P, 0
+    end
+    e.x, e.y = x, y
+    x = x + e.st.w + P
+    shelf = math.max(shelf, e.st.h)
+  end
+  local H = y + shelf + P
+  local data = love.image.newImageData(W, H, "rgba8")
+  for _, e in ipairs(list) do
+    local st = e.st
+    for ty = 0, st.h - 1 do
+      for tx = 0, st.w - 1 do
+        data:setPixel(e.x + tx, e.y + ty, e.texel(st, tx, ty))
+      end
+    end
+  end
+  local img = lg.newImage(data, { dpiscale = 1 })
+  img:setFilter("nearest", "nearest")
+  img:setWrap("clamp", "clamp")
+  for _, e in ipairs(list) do
+    local q = lg.newQuad(e.x, e.y, e.st.w, e.st.h, W, H)
+    if e.key then
+      post.stamps[e.key] = q
+    else
+      post.estamps[e.r] = q
+    end
+  end
+  post.stamp_image, post.stamp_data = img, data
   return img
 end
 
-function M.emissive_image(post, lg, r)
-  local img = post.estamps[r]
-  if not img then
-    local st = lights_mod.emissive_stamp(r)
+-- A stamp outside lights.stamp_set (never in play: stamp_set enumerates
+-- every source, preset and flash mode) gets its own image, as every stamp
+-- did before the atlas, so drawing never fails; it costs a draw call and
+-- its texture memory, which the C7 checks would then show.
+local function extra_stamp(post, lg, key, st, texel)
+  local e = post.extra_stamps[key]
+  if not e then
     local data = love.image.newImageData(st.w, st.h, "rgba8")
     data:mapPixel(function(x, y)
-      local v = st.px[y * st.w + x + 1]
-      return v, v, v, v
+      return texel(st, x, y)
     end)
-    img = lg.newImage(data, { dpiscale = 1 })
+    local img = lg.newImage(data, { dpiscale = 1 })
     img:setFilter("nearest", "nearest")
-    post.estamps[r] = img
+    e = { img, lg.newQuad(0, 0, st.w, st.h, st.w, st.h) }
+    post.extra_stamps[key] = e
   end
-  return img
+  return e[1], e[2]
+end
+
+-- The image and quad of light stamp (r, s) and of emissive stamp r: the
+-- stamp atlas and its quad.
+function M.light_quad(post, lg, r, s)
+  local img = M.stamp_atlas(post, lg)
+  local q = post.stamps[r * 8 + s]
+  if q then
+    return img, q
+  end
+  return extra_stamp(post, lg, "l" .. (r * 8 + s), lights_mod.light_stamp(r, s), light_texel)
+end
+
+function M.emissive_quad(post, lg, r)
+  local img = M.stamp_atlas(post, lg)
+  local q = post.estamps[r]
+  if q then
+    return img, q
+  end
+  return extra_stamp(post, lg, "e" .. r, lights_mod.emissive_stamp(r), emissive_texel)
 end
 
 -- The shade mask of a drop-shadow sprite: the union of its two checker
@@ -372,7 +446,8 @@ function M.render(post, lg, f)
     for i = 1, ls.ne do
       local e = ls.emissive[i]
       lg.setColor(e.cr * e.a, e.cg * e.a, e.cb * e.a, e.a)
-      lg.draw(M.emissive_image(post, lg, e.r), e.x - e.r, e.y - e.r)
+      local img, q = M.emissive_quad(post, lg, e.r)
+      lg.draw(img, q, e.x - e.r, e.y - e.r)
     end
     lg.setColor(1, 1, 1, 1)
     lg.setBlendMode("replace", "premultiplied")
@@ -438,7 +513,8 @@ function M.render(post, lg, f)
       if l.masked then
         masked = masked + 1
       else
-        lg.draw(M.light_image(post, lg, l.r, l.s), l.x - l.r, l.y - l.r)
+        local img, q = M.light_quad(post, lg, l.r, l.s)
+        lg.draw(img, q, l.x - l.r, l.y - l.r)
       end
     end
     if masked > 0 then
@@ -451,7 +527,8 @@ function M.render(post, lg, f)
       for i = 1, ls.n do
         local l = ls.lights[i]
         if l.masked then
-          lg.draw(M.light_image(post, lg, l.r, l.s), l.x - l.r, l.y - l.r)
+          local img, q = M.light_quad(post, lg, l.r, l.s)
+          lg.draw(img, q, l.x - l.r, l.y - l.r)
         end
       end
       lg.setStencilTest()

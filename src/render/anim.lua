@@ -44,9 +44,34 @@ function M.new()
 end
 
 -- Advances the animation state by one sim tick from the (read-only) world.
--- The first call after M.new only records the baselines.
+-- The first call after M.new only records the baselines. Entries of tanks
+-- that left the list (destroyed G4 enemies) are dropped, so the state
+-- stays bounded over a stage. Ordered iteration only: `state.order` holds
+-- the ids of the previous tick's list, and both it and the world's list
+-- are in ascending id order (world invariant), so one merge walk finds the
+-- ids that left.
 function M.update(state, world)
   local entries = state.tanks
+  local tanks = world.tanks
+  local order = state.order or {}
+  state.order = order
+  local j = 1
+  for i = 1, #order do
+    local id = order[i]
+    while tanks[j] and tanks[j].id < id do
+      j = j + 1
+    end
+    if not (tanks[j] and tanks[j].id == id) then
+      entries[id] = nil
+    end
+  end
+  local n = #tanks
+  for i = 1, n do
+    order[i] = tanks[i].id
+  end
+  for i = #order, n + 1, -1 do
+    order[i] = nil
+  end
   for _, t in ipairs(world.tanks) do
     local a = entries[t.id]
     if not t.present then

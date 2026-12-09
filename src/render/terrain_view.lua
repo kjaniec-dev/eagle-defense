@@ -36,9 +36,12 @@ end
 
 -- A new view for an arena whose initial codes are `cells` (read only).
 -- `opts.fault_no_recovery` (debug fault flag, mutation proof only) disables
--- the missed-event check.
+-- the missed-event check. `opts.reuse` (an earlier view, benchmark
+-- restarts only, G4 C6) hands over its canvases and sprite batches, so a
+-- restart rebuilds the cache in place and texture memory stays constant.
 function M.new(cells, opts)
   opts = opts or {}
+  local old = opts.reuse
   return {
     orig = copy(cells), -- arena-load codes: tells broken faces from perimeter
     drawn = nil, -- codes the cache shows; nil = full build pending
@@ -46,6 +49,10 @@ function M.new(cells, opts)
     stats = { full = 0, partial = 0, recovered = 0, cells_redrawn = 0 },
     no_recovery = opts.fault_no_recovery == true,
     anim_tick = nil,
+    canvas = old and old.canvas,
+    canopy = old and old.canopy,
+    batch = old and old.batch,
+    anim = old and old.anim,
   }
 end
 

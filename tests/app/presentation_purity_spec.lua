@@ -1,5 +1,6 @@
--- Presentation purity (G3 plan §7.5, §13.4; clarification C8). All nine
--- golden replays run through the arena app state's tick path, with the
+-- Presentation purity (G3 plan §7.5, §13.4; clarification C8). All eleven
+-- golden replays (the nine G1-G3 ones and the two G4 stage goldens, which
+-- run in stage mode) run through the arena app state's tick path, with the
 -- full G3 R2 presentation update (counters, effects and particles, decals,
 -- track animation, the terrain view's dirty tracking) and a full
 -- arena_view.draw (terrain cache, animated layer, shadows, tanks, bullets
@@ -36,7 +37,7 @@ local conceal = require("src.render.conceal")
 
 local DIR = "tests/fixtures/replays/"
 local ACTIVE = tuning.load()
-local OPTS = { resolve_arena = levels.read_arena }
+local OPTS = { resolve_arena = levels.read_arena, resolve_stage = levels.read_stage }
 
 -- The sorted key set of a table.
 local function keys_of(t)
@@ -70,7 +71,10 @@ end
 local function new_state(r)
   local ctx = {
     arena = r.arena,
+    stage = r.stage,
+    players = r.players,
     read_level = levels.read_arena,
+    read_stage = levels.read_stage,
     quit = function() end,
     save_replay = function()
       return "mem"
@@ -89,14 +93,21 @@ local function is_int(v)
   return type(v) == "number" and v == math.floor(v)
 end
 
-describe("presentation purity (nine goldens, full presentation attached)", function()
+describe("presentation purity (eleven goldens, full presentation attached)", function()
   local names = {}
   for _, path in ipairs(fs.list_files(DIR, "%.lua$")) do
     names[#names + 1] = path:match("([^/]+)%.lua$")
   end
 
-  it("covers all nine golden replays (the eight protected ones and the G3 showcase)", function()
-    assert.are.equal(9, #names)
+  it("covers all eleven golden replays (G1-G3 and the two G4 stage goldens)", function()
+    assert.are.equal(11, #names)
+    local stages = 0
+    for _, name in ipairs(names) do
+      if name:match("^stage") then
+        stages = stages + 1
+      end
+    end
+    assert.are.equal(2, stages)
   end)
 
   local stub, restore
@@ -114,16 +125,14 @@ describe("presentation purity (nine goldens, full presentation attached)", funct
         local r = assert(serialize.decode(assert(fs.read(DIR .. name .. ".lua"))))
         local pure = assert(replay.run(r, ACTIVE, OPTS))
         local st = new_state(r)
-        -- derived renderer caches (animation, effects) never live on the world
-        -- table (C8): the app's world has exactly the keys of the pure run's
-        assert.are.same(keys_of(pure.world), keys_of(st.world))
-        for _, t in ipairs(st.world.tanks) do
-          assert.are.same(keys_of(pure.world.tanks[t.id]), keys_of(t))
-        end
         assert.are.equal(r.seed, arena_state.SEED)
         assert.are.equal(r.player_level or ACTIVE.values.arena_player_level, st.world.player_level)
         if r.arena_id then
           assert.are.equal(r.arena_id, st.recording.header.arena_id)
+        end
+        if r.stage_id then
+          assert.are.equal(r.stage_id, st.recording.header.stage_id)
+          assert.are.equal(r.players, st.recording.header.players)
         end
 
         local updates, draws, sprites = 0, 0, 0
@@ -175,10 +184,12 @@ describe("presentation purity (nine goldens, full presentation attached)", funct
             #sd == #view.tanks - flashing + portraits + #st.pres.decor,
             ("%s tick %d: %d units sprite draws"):format(name, w.tick, #sd)
           )
-          -- each flashing skinned dummy draws its derived flash (full mode)
+          -- each flashing skinned dummy and G4 enemy draws its derived
+          -- flash (full mode)
           local skin_flashes = 0
           for _, t in ipairs(view.tanks) do
-            if st.pres.skins[t.id] and fx.flashing(st.pres.fx, t.id) then
+            local derived = st.pres.skins[t.id] or t.kind == "enemy"
+            if derived and fx.flashing(st.pres.fx, t.id) then
               skin_flashes = skin_flashes + 1
             end
           end
@@ -255,6 +266,18 @@ describe("presentation purity (nine goldens, full presentation attached)", funct
             assert.are_not.equal("multiply", b[1])
           end
           local _ = rects0
+        end
+        -- derived renderer caches (animation, effects) never live on the world
+        -- table (C8): at the end of the run the app's world has exactly the
+        -- keys of the pure run's (a stage adds outcome keys during play)
+        assert.are.same(keys_of(pure.world), keys_of(st.world))
+        -- by id: ids are not array indexes in a stage (G4 C4)
+        local pure_by_id = {}
+        for _, t in ipairs(pure.world.tanks) do
+          pure_by_id[t.id] = t
+        end
+        for _, t in ipairs(st.world.tanks) do
+          assert.are.same(keys_of(pure_by_id[t.id]), keys_of(t))
         end
 
         local n = #replay.expand(r.frames)

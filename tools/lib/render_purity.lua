@@ -63,6 +63,7 @@ M.SIM_READ_ONLY = {
   units = "unit contract constants",
   terrain = "terrain codes and their read-only property tables",
   geom = "pure integer geometry functions",
+  archetypes = "G4 enemy archetype names, codes and constant tables",
 }
 
 -- src/sim modules presentation must not require, with the reason. Anything
@@ -78,6 +79,9 @@ M.SIM_MUTATORS = {
   arena = "arena loading and cell-grid construction belong to the app",
   level = "level loading belongs to the app",
   tuning = "tuning tables are owned by the app and the simulation",
+  ai = "decide_tank / phase mutate enemies and draw from the sim RNG",
+  hq = "resolve consumes bullets and destroys the HQ",
+  stage = "init, spawner_phase, remove_dead, outcome_phase mutate the world",
 }
 
 -- Names that denote the world (or the simulation) in presentation code.

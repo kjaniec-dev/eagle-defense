@@ -33,6 +33,32 @@ M.SCHEMA = {
   brick_strip_depth = { one_of = { 1, 2 } },
   steel_break_level = { min = 1, max = 3 },
   ice_slide_distance = { min = 0, max = 512 },
+  -- G4 enemies, AI, spawner and outcome (G4_PLAN §15.1). Archetype lists
+  -- are indexed in roster order: basic, fast, power, armor.
+  enemy_speed = { list = 4, min = 1, max = 64 },
+  enemy_hp = { list = 4, min = 1, max = 8 },
+  enemy_fire_permille = { list = 4, min = 0, max = 1000 },
+  ai_decision_period = { min = 1, max = 600 },
+  ai_turn_min = { min = 1, max = 6000 },
+  ai_turn_max = { min = 1, max = 6000 },
+  ai_bias_target = { min = 0, max = 100 },
+  -- at least 1: a block-triggered re-pick always has a direction left
+  ai_bias_other = { min = 1, max = 100 },
+  ai_player_focus = { min = 0, max = 1000 },
+  spawn_marker_ticks = { min = 1, max = 600 },
+  spawn_interval_base = { min = 1, max = 6000 },
+  spawn_interval_step = { min = 0, max = 1000 },
+  spawn_interval_min = { min = 1, max = 6000 },
+  spawn_interval_2p_pct = { min = 1, max = 100 },
+  max_enemies_1p = { min = 1, max = 8 },
+  max_enemies_2p = { min = 1, max = 8 },
+  stage_clear_delay = { min = 0, max = 6000 },
+  player_respawn_delay = { min = 1, max = 6000 },
+}
+
+-- Rules between keys: { key, other } means values[key] <= values[other].
+M.ORDERED = {
+  { "ai_turn_min", "ai_turn_max" },
 }
 
 local function is_int(v)
@@ -95,6 +121,13 @@ function M.check_values(values)
         rule.max,
         tostring(v)
       )
+    end
+  end
+  if #problems == 0 then
+    for _, pair in ipairs(M.ORDERED) do
+      if values[pair[1]] > values[pair[2]] then
+        problems[#problems + 1] = ("%s: must be <= %s"):format(pair[1], pair[2])
+      end
     end
   end
   for key in pairs(values) do

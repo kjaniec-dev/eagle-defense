@@ -177,10 +177,11 @@ function M.collect(ls, q)
     end
   end
 
-  -- the showcase HQ beacon (presentation-only decor)
+  -- the HQ beacon (the showcase decor, a stage's HQ); it goes out when the
+  -- HQ is destroyed (G4_PLAN §8)
   local bc = src.beacon
   for _, dc in ipairs(q.decor or {}) do
-    if dc.sprite == "hq" then
+    if dc.sprite == "hq" and dc.variant ~= "destroyed" then
       local pulse = q.flash == "full" and (q.tick % bc.period) < bc.period / 2
       local spec = pulse and bc.high or bc.low
       local cls = conceal.classify(cells, dc.x - fx0, dc.y - fy0, dc.w, dc.h)

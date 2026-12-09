@@ -6,13 +6,19 @@
 --   --scale-mode=MODE  initial presentation mode: integer (default) or fit
 --   --arena=NAME       initial arena: g2_terrain (default), g1_arena or
 --                      g3_showcase
+--   --stage=N          play campaign stage N (levels/NN.lua; G4: 1 or 2)
+--                      instead of an arena
+--   --players=1|2      players in a stage (default 1)
 --   --flash=MODE       full (default), reduced or off (accessibility, C5, T1)
 --   --debug-hud=on|off show the debug strip (default on)
 --   --hud-preview      labelled HUD preview mode with fixture widgets (G3-D4)
 --   --script=NAME      review-capture input script instead of the smoke
 --                      script (evidence only, never gameplay): explosion
 --   --render-check=PATH  replay a golden in the real app and check the
---                      terrain cells, palette and placement (G3 C4)
+--                      terrain cells, palette and placement (G3 C4); a
+--                      stage golden opens its campaign stage (G4 review
+--                      P2-3)
+--   --render-check-ticks=N  replay only the golden's first N ticks
 --   --shader-check=SUITE  real-app shader checks (R3): all | quick |
 --                      readability | fallback
 --   --fault=NAME[,NAME]  debug-only faults for mutation proofs (G3 C4):
@@ -26,8 +32,13 @@
 --   --preset=NAME      lighting preset: subtle, balanced (default), cinematic
 --   --perf=N           performance capture over N frames after warm-up
 --                      (src/app/perf.lua; stress script; default arena
---                      g3_showcase); --soak=SECONDS for the soak test
---   --vsync=on|off     vsync for perf runs (default: conf.lua, on)
+--                      g3_showcase; with --stage, the stage workload and
+--                      its bot players, G4 C6); --soak=SECONDS for the
+--                      soak test
+--   --vsync=on|off     vsync (default: conf.lua, on)
+--   --fps-limit=N|off  optional application frame limiter, N in 30..1000
+--                      Hz (src/core/pacer.lua; default off). Rendering
+--                      only: the simulation stays at its fixed 60 Hz step
 --   --perf-out=PATH    write the perf report there (default: save dir)
 --   --capture=A-B      evidence: also write the canvas of every tick A..B
 --   --capture-dir=DIR  where (default: save dir); --capture-rect=X,Y,W,H
@@ -45,6 +56,7 @@
 -- captured (N1). The app counts and ignores such keys (M.automated).
 
 local viewport = require("src.render.viewport")
+local pacer = require("src.core.pacer")
 
 local M = {}
 
@@ -53,6 +65,10 @@ local M = {}
 -- the default is unchanged (G3-D3).
 M.ARENAS = { "g2_terrain", "g1_arena", "g3_showcase" }
 M.DEFAULT_ARENA = M.ARENAS[1]
+
+-- Campaign stages the app can open (G4: the two provisional stages; F6
+-- cycles them in stage mode).
+M.STAGES = { 1, 2 }
 
 -- Debug-only fault injections (never on in play): each makes one
 -- render-check mutation observable (tools/render_check.sh).
@@ -129,6 +145,12 @@ function M.parse(argv)
       opts.arena = M.SCRIPTS[value].arena
     elseif key == "render-check" then
       opts.render_check = value
+    elseif key == "render-check-ticks" then
+      local n = tonumber(value)
+      if not n or n < 1 or n ~= math.floor(n) then
+        error("--render-check-ticks expects a positive integer, got " .. tostring(value), 0)
+      end
+      opts.render_check_ticks = n
     elseif key == "shader-check" then
       local suites = { all = true, fallback = true, readability = true, quick = true }
       if not suites[value] then
@@ -178,6 +200,22 @@ function M.parse(argv)
       opts[key] = n
     elseif key == "vsync" then
       opts.vsync = on_off(key, value)
+    elseif key == "fps-limit" then
+      local n = tonumber(value)
+      if value == "off" then
+        opts.fps_limit = nil
+      elseif not n or n ~= math.floor(n) or n < pacer.MIN_HZ or n > pacer.MAX_HZ then
+        error(
+          ("--fps-limit expects off or an integer in %d..%d (Hz), got %s"):format(
+            pacer.MIN_HZ,
+            pacer.MAX_HZ,
+            tostring(value)
+          ),
+          0
+        )
+      else
+        opts.fps_limit = n
+      end
     elseif key == "perf-out" then
       opts.perf_out = value
     elseif key == "capture" then
@@ -210,6 +248,25 @@ function M.parse(argv)
         error("--arena expects one of " .. table.concat(M.ARENAS, ", ") .. ", got " .. value, 0)
       end
       opts.arena = value
+    elseif key == "stage" then
+      local n = tonumber(value)
+      local known = false
+      for _, id in ipairs(M.STAGES) do
+        known = known or id == n
+      end
+      if not known then
+        local list = {}
+        for i, id in ipairs(M.STAGES) do
+          list[i] = tostring(id)
+        end
+        error("--stage expects one of " .. table.concat(list, ", ") .. ", got " .. value, 0)
+      end
+      opts.stage = n
+    elseif key == "players" then
+      if value ~= "1" and value ~= "2" then
+        error("--players expects 1 or 2, got " .. value, 0)
+      end
+      opts.players = tonumber(value)
     elseif key == "inject-keys" then
       local list, at = value:match("^([%w,]+)@(%d+)$")
       if not list then
@@ -222,8 +279,23 @@ function M.parse(argv)
       opts.inject_keys = { tick = tonumber(at), keys = keys }
     end
   end
+  if opts.render_check_ticks and not opts.render_check then
+    error("--render-check-ticks applies to --render-check only", 0)
+  end
   if opts.inject_keys and not M.automated(opts) then
     error("--inject-keys is a test option of the automated modes only", 0)
+  end
+  if opts.stage and opts.arena then
+    error("--stage and --arena (or --script) cannot be combined", 0)
+  end
+  if opts.players and not opts.stage then
+    error("--players applies to --stage only", 0)
+  end
+  if opts.stage then
+    opts.players = opts.players or 1
+    if opts.render_check or opts.shader_check or opts.hud_preview then
+      error("--stage cannot be combined with --render-check, --shader-check or --hud-preview", 0)
+    end
   end
   return opts
 end
@@ -293,6 +365,29 @@ local function g3_frame(tick)
       fire_pressed = G3_P2_PRESSES[tick] == true,
       pause_pressed = false,
     },
+  }
+end
+
+-- Stage smoke script (G4): P1 fires up twice from its spawn (the shots
+-- leave the HQ enclosure behind) and drives up then left; P2 (2P only)
+-- drives up then right. The enemy spawner and AI run for real.
+local STAGE_P1_PRESSES = { [1] = true, [50] = true }
+
+function M.stage_smoke_frame(tick)
+  local d1, d2
+  if tick > 5 and tick <= 50 then
+    d1, d2 = "up", "up"
+  elseif tick > 60 and tick <= 100 then
+    d1, d2 = "left", "right"
+  end
+  return {
+    {
+      dir = d1,
+      fire = held(STAGE_P1_PRESSES, tick),
+      fire_pressed = STAGE_P1_PRESSES[tick] == true,
+      pause_pressed = false,
+    },
+    { dir = d2, fire = false, fire_pressed = false, pause_pressed = false },
   }
 end
 

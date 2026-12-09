@@ -16,7 +16,9 @@
 -- fixture of a level-format arena without arena_id, or with an arena_id
 -- that does not match the arena file, is refused, so a regeneration cannot
 -- silently absorb an arena change; re-author the inputs with the generator
--- (tools/gen_g2_replay_inputs.lua) and call it out in the PR.
+-- (tools/gen_g2_replay_inputs.lua) and call it out in the PR. Stage replays
+-- (G4 C5) are treated the same way: stage_id is never written, and a missing
+-- or mismatched one is refused (tools/gen_g4_replay_inputs.lua re-authors).
 
 package.path = "./?.lua;" .. package.path
 local fs = require("tools.lib.fs")
@@ -30,7 +32,8 @@ local DIR = "tests/fixtures/replays"
 local M = {}
 
 -- Regenerates one replay table in memory. Returns the updated table, or nil
--- and an error message. opts.resolve_arena defaults to levels/arenas/.
+-- and an error message. opts.resolve_arena defaults to levels/arenas/,
+-- opts.resolve_stage to levels/NN.lua.
 function M.regenerate(r, active, opts)
   opts = opts or {}
   local ok, err = replay.check(r)
@@ -45,6 +48,7 @@ function M.regenerate(r, active, opts)
   copy.tuning_id, copy.tuning_version = active.id, active.version
   local result, run_err = replay.run(copy, active, {
     resolve_arena = opts.resolve_arena or levels.read_arena,
+    resolve_stage = opts.resolve_stage or levels.read_stage,
   })
   if not result then
     return nil, run_err

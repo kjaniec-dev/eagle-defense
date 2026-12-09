@@ -27,7 +27,7 @@ local EXPECTED_SKINS = {
   [3] = { "sentinel", "enemy" },
   [4] = { "wasp", "enemy" },
   [5] = { "hammer", "enemy" },
-  [6] = { "bastion", "s1" },
+  [6] = { "bastion", "s4" },
 }
 
 local function new_state(arena, flash)
@@ -90,7 +90,8 @@ local function units_at(draws, layer, x, y)
 end
 
 describe("showcase presentation data", function()
-  it("skins target dummies 1-4 as Sentinel, Wasp, Hammer, Bastion (fresh s1 only)", function()
+  -- G4_PLAN §15.4: the fresh Bastion stage is s4 (G3 drew s1 by mistake).
+  it("skins target dummies 1-4 as Sentinel, Wasp, Hammer, Bastion (fresh s4 only)", function()
     local st = new_state(ARENA)
     local got = {}
     for id, s in pairs(st.pres.skins) do
@@ -100,14 +101,14 @@ describe("showcase presentation data", function()
     for id in pairs(got) do
       assert.are.equal("target", st.world.tanks[id].kind)
     end
-    -- every configured skin exists in the frozen units atlas; Bastion never
-    -- shows an armor hit stage (s2-s4) in play
+    -- every configured skin exists in the frozen units atlas; a showcase
+    -- Bastion never shows an armor hit stage (s3-s1): dummies have no HP
     local units = assert(serialize.decode(assert(fs.read("assets/sprites/units.lua"))))
     for _, list in pairs(pres.SKINS) do
       for _, s in ipairs(list) do
         assert.is_table(units.sprites[s.sprite].rects[s.variant], s.sprite .. "/" .. s.variant)
         if s.sprite == "bastion" then
-          assert.are.equal("s1", s.variant)
+          assert.are.equal("s4", s.variant)
         end
       end
     end

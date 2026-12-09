@@ -360,8 +360,26 @@ describe("perf retained memory, real collectgarbage", function()
         -- cache is flushed first: traces compiled by earlier tests are freed
         -- or relinked during the run and would show up as heap changes that
         -- are not this capture's data.
+        --
+        -- The heap is settled first (full collections until the count is
+        -- stable): the specs that run before this one in the same process
+        -- (tests/app/cadence_spec.lua hashes every tick) leave an oversized
+        -- string table, and one cycle only halves it, so the capture's own
+        -- two baseline cycles would leave up to tens of KiB of shrinking
+        -- for the end count (-24 KiB observed): residue of earlier tests,
+        -- not this capture's data (the same cause as session_recorder_spec,
+        -- F-01). The bound below is unchanged.
         jit.flush()
         jit.off()
+        local count
+        for _ = 1, 64 do
+          local last = count
+          collectgarbage("collect")
+          count = collectgarbage("count")
+          if count == last then
+            break
+          end
+        end
         local ok, cap, rep = pcall(soak, 600, case.hz)
         jit.on()
         assert(ok, cap)
@@ -490,5 +508,163 @@ describe("perf stress script", function()
     local same, w2 = perf.stress_events(perf.STRESS_PERIOD + 1, events, world)
     assert.are.equal(events, same)
     assert.are.equal(world, w2)
+  end)
+end)
+
+-- Refresh-rate independence (owner decision 2026-12-09, G4_PLAN §19): the
+-- report classifies a run's pacing and judges it against the right frame
+-- interval at any refresh rate, and the update budget is not loosened by
+-- the frames that run no tick above 60 Hz.
+describe("perf pacing at any refresh rate", function()
+  local loop_mod = require("src.core.loop")
+
+  -- A sampled run: frames of `interval(k)` seconds; the real fixed-step
+  -- loop decides which frames run a tick; a tick frame's update takes
+  -- `opts.update` (default 0.3 ms), a frame without one 0.002 ms.
+  local function cadence_run(opts)
+    local refresh = opts.refresh or 60
+    local e = {
+      gc = function(what)
+        if what == "count" then
+          return 0
+        end
+      end,
+      refresh = function()
+        return refresh
+      end,
+      vsync = function()
+        return opts.vsync ~= false
+      end,
+    }
+    local cap = perf.new({ perf = opts.frames or 2000, fps_limit = opts.limit })
+    local loop = loop_mod.new()
+    local n, t = 0, 0
+    repeat
+      n = n + 1
+      local k = n - perf.WARMUP - 1
+      local dt = opts.interval(k)
+      t = t + dt
+      local ran = loop:advance(dt, function() end)
+      local f = frame(n, t)
+      f.tick = loop.tick
+      f.update = ran > 0 and (opts.update or 0.0003) or 0.000002
+      f.limiter = opts.limiter and opts.limiter(k) or 0
+      local done = perf.record(cap, f, e)
+    until done
+    local info = { vsync = opts.vsync ~= false, post = "on", window = "1x1", native = true }
+    return cap, perf.report(cap, info)
+  end
+
+  local function every(s)
+    return function()
+      return s
+    end
+  end
+
+  it("classifies fixed, variable, limited, uncapped and unknown pacing", function()
+    for _, hz in ipairs({ 60, 75, 100, 120, 144, 165, 240 }) do
+      local p = perf.pacing(hz, true, 0, hz * 1.01, hz)
+      assert.are.equal("fixed", p.kind, hz .. " Hz")
+      assert.are.equal(hz, p.target_hz)
+    end
+    local vrr = perf.pacing(120, true, 0, 90, 90)
+    assert.are.equal("variable", vrr.kind)
+    assert.truthy(vrr.text:find("cannot tell them apart", 1, true))
+    local lim = perf.pacing(120, true, 60, 60, 60)
+    assert.are.equal("limit", lim.kind)
+    assert.are.equal(60, lim.target_hz)
+    -- a limit at or above the refresh rate with vsync on does nothing
+    assert.are.equal("fixed", perf.pacing(120, true, 144, 120, 120).kind)
+    -- with vsync off the limit is the pacing
+    assert.are.equal("limit", perf.pacing(60, false, 144, nil, 144).kind)
+    assert.are.equal("uncapped", perf.pacing(60, false, 0, nil, 400).kind)
+    assert.are.equal("unknown", perf.pacing(0, true, 0, 60, 60).kind)
+    assert.are.equal(60, perf.target_hz(120, true, 60))
+    assert.are.equal(144, perf.target_hz(144, true, 0))
+    assert.are.equal(60, perf.target_hz(0, true, 0))
+  end)
+
+  it("passes a clean run at every fixed refresh rate from 60 to 240 Hz", function()
+    for _, hz in ipairs({ 60, 75, 100, 120, 144, 165, 240 }) do
+      local cap, rep = cadence_run({ refresh = hz, interval = every(1 / hz) })
+      assert.are.equal("PASS", rep.timing.verdict, hz .. " Hz")
+      assert.truthy(field(rep, "pacing"):find("^fixed refresh: presenting at the display's " .. hz))
+      assert.are.equal(perf.missed_limit(hz), cap.missed_limit)
+      assert.are.equal(0, cap.missed)
+      -- the update histogram holds the tick frames only
+      local ticks = cap.tick_end - cap.tick_start
+      assert.is_true(math.abs(cap.update.n - ticks) <= 1, hz .. " Hz: " .. cap.update.n)
+      assert.are.equal(cap.interval.n, cap.update.n + cap.idle_frames)
+      if hz > 60 then
+        assert.is_true(cap.idle_frames > 0)
+      end
+      assert.truthy(field(rep, "update_ms"):find("frames that ran a tick", 1, true))
+    end
+  end)
+
+  it("does not loosen the update budget above 60 Hz", function()
+    -- every tick frame takes 2.5 ms: over the 2 ms budget at any rate,
+    -- although at 240 Hz three frames in four run no tick
+    for _, hz in ipairs({ 60, 120, 240 }) do
+      local _, rep = cadence_run({ refresh = hz, interval = every(1 / hz), update = 0.0025 })
+      assert.are.equal("FAIL", rep.timing.verdict, hz .. " Hz")
+      assert.truthy(rep.timing.failures[1]:find("^update p95 2%.50"), rep.timing.failures[1])
+    end
+  end)
+
+  it("judges an intentional frame limit against the limit's interval", function()
+    -- 60 Hz limit on a 120 Hz display: 16.7 ms frames are on time
+    local cap, rep = cadence_run({
+      refresh = 120,
+      limit = 60,
+      interval = every(1 / 60),
+      limiter = function()
+        return 0.012
+      end,
+    })
+    assert.are.equal(25, cap.missed_limit)
+    assert.are.equal("PASS", rep.timing.verdict)
+    assert.truthy(field(rep, "pacing"):find("^frame%-rate limit 60 Hz %(intentional"))
+    assert.truthy(field(rep, "fps_limit"):find("^60 Hz"))
+    assert.truthy(field(rep, "limiter_ms"):find("^mean=12%.000"))
+    -- the limiter's sleep is its own part of the breakdown, not unaccounted
+    assert.truthy(field(rep, "long_interval_01"):find(" limiter=12.000 ", 1, true))
+    -- 16.667 ms - update 0.3 - draw 2 - limiter 12 (without the limiter
+    -- span it would be 14.367)
+    assert.truthy(
+      field(rep, "unaccounted_ms"):find("^mean=2%.36[67]"),
+      field(rep, "unaccounted_ms")
+    )
+    -- frames missed against the limit fail; a limit not held is INCOMPLETE
+    local _, late = cadence_run({
+      refresh = 120,
+      limit = 60,
+      interval = function(k)
+        return (k == 100 or k == 200 or k == 300) and 0.034 or 1 / 60
+      end,
+    })
+    assert.are.equal("FAIL", late.timing.verdict)
+    assert.truthy(late.timing.failures[1]:find("missed-frame proxy 3 of 2000", 1, true))
+    local _, slow = cadence_run({ refresh = 120, limit = 60, interval = every(1 / 50) })
+    assert.are.equal("INCOMPLETE", slow.timing.verdict)
+    assert.truthy(slow.timing.notes[1]:find("60 Hz frame limit was not held", 1, true))
+  end)
+
+  it("never passes a run presenting at another rate than the display reports", function()
+    -- 90 Hz on a 120 Hz display: variable refresh or not held, unknowable
+    local _, rep = cadence_run({ refresh = 120, interval = every(1 / 90) })
+    assert.are_not.equal("PASS", rep.timing.verdict)
+    assert.truthy(field(rep, "pacing"):find("^variable or unmatched refresh: measured 90"))
+  end)
+
+  it("reports the sample's wall-clock start for matching system logs", function()
+    local cap = cadence_run({ interval = every(1 / 60), frames = 10 })
+    local rep = perf.report(cap, {
+      vsync = true,
+      post = "on",
+      window = "1x1",
+      sample_started = "2026-12-09 10:00:00 +0100",
+    })
+    assert.are.equal("2026-12-09 10:00:00 +0100", field(rep, "sample_started"))
   end)
 end)

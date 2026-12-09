@@ -19,6 +19,18 @@
 -- After the replay it switches arenas with F6 through every arena and
 -- back, and repeats checks 2-4 after each switch (C4). It prints one
 -- RENDER-CHECK line and sets the exit code (0 = OK).
+--
+-- Campaign stages (G4 review P2-3): a stage golden opens its stage with
+-- its player count (`--render-check-ticks=N` bounds the replay to its
+-- first N ticks). On the first tick the app's selection must be the
+-- golden's identity (stage, players, stage_id, tuning_id; for an arena its
+-- name and arena_id). At every check, each enemy on the field whose box is
+-- not under the canopy must be drawn (at least ENEMY_MIN_PIXELS of its box
+-- differ from the terrain cache), and the spawner's marker box counts as
+-- covered. The run fails unless enemies really spawned and were drawn,
+-- terrain was destroyed and the cache took dirty (partial) updates. F6
+-- then cycles through every stage and back to the golden's stage, which
+-- must have the golden's identity again.
 
 local serialize = require("src.core.serialize")
 local replay = require("src.sim.replay")
@@ -30,15 +42,28 @@ local plan = require("src.render.terrain_plan")
 local pres = require("config.presentation")
 local fx = require("src.render.fx")
 local terrain = require("src.sim.terrain")
+local conceal = require("src.render.conceal")
 
 local M = {}
 
--- Loads the replay; returns the check state.
-function M.new(path)
+-- Pixels of a visible enemy's 24 x 24 box that must differ from the
+-- terrain cache for the enemy to count as drawn (a quarter of the box).
+M.ENEMY_MIN_PIXELS = 144
+
+-- Loads the replay; returns the check state. opts.ticks (optional) bounds
+-- the replay to its first N ticks (checkpoints past them are not reached).
+function M.new(path, opts)
   local r = assert(
     serialize.decode(assert(love.filesystem.read(path), "render-check: cannot read " .. path))
   )
   local frames = replay.expand(r.frames)
+  local total = #frames
+  local limit = opts and opts.ticks
+  if limit and limit < total then
+    for i = total, limit + 1, -1 do
+      frames[i] = nil
+    end
+  end
   local at = {}
   for _, cp in ipairs(r.checkpoints) do
     at[cp[1]] = cp[2]
@@ -47,6 +72,11 @@ function M.new(path)
     path = path,
     replay = r,
     frames = frames,
+    total_ticks = total,
+    stage = r.stage,
+    enemies_seen = {},
+    enemies_drawn = 0,
+    enemies_hidden = 0,
     checkpoints = at,
     checks = 0,
     cells_checked = 0,
@@ -117,6 +147,10 @@ local function free_cells(st)
   end
   for _, b in ipairs(w.bullets) do
     mark_box(u(b.x) - 4, u(b.y) - 4, 12, 12)
+  end
+  local m = w.spawner and w.spawner.marker
+  if m then
+    mark_box(u(m.x) - 4, u(m.y) - 4, 32, 32) -- the enemy spawn marker (G4)
   end
   for _, q in ipairs(p.fx.pool) do
     if q.on then
@@ -225,7 +259,68 @@ function M.check_frame(rc, lg, st, world_canvas, label)
     )
   end
   rc.free_cells = (rc.free_cells or 0) + cells
+  if rc.stage then
+    M.check_enemies(rc, st, wimg, cache, label)
+  end
   rc.checks = rc.checks + 1
+end
+
+-- Campaign: every enemy on the field that is not under the canopy is drawn
+-- at its box (its sprite differs from the terrain cache there).
+function M.check_enemies(rc, st, wimg, cache, label)
+  local w = st.world
+  for _, t in ipairs(w.tanks) do
+    if t.kind == "enemy" and t.present ~= false then
+      rc.enemies_seen[t.id] = true
+      local x0 = math.floor(t.x * pres.TILE_PX / 256)
+      local y0 = math.floor(t.y * pres.TILE_PX / 256)
+      if conceal.classify(w.cells, x0, y0, 24, 24) ~= "visible" then
+        rc.enemies_hidden = rc.enemies_hidden + 1
+      else
+        local differ = 0
+        for y = y0, y0 + 23 do
+          for x = x0, x0 + 23 do
+            local r1, g1, b1 = cache:getPixel(x, y)
+            local r2, g2, b2 = wimg:getPixel(pres.FIELD_X + x, pres.FIELD_Y + y)
+            if byte(r1) ~= byte(r2) or byte(g1) ~= byte(g2) or byte(b1) ~= byte(b2) then
+              differ = differ + 1
+            end
+          end
+        end
+        if differ < M.ENEMY_MIN_PIXELS then
+          fail(rc, "%s: enemy %d at (%d, %d) not drawn (%d px differ)", label, t.id, x0, y0, differ)
+        else
+          rc.enemies_drawn = rc.enemies_drawn + 1
+        end
+      end
+    end
+  end
+end
+
+-- The app's selection is the golden's (campaign stage or arena identity
+-- and tuning). `label` names the moment.
+function M.check_identity(rc, st, label)
+  local r, h = rc.replay, st.recording.header
+  local want, got
+  if r.stage then
+    want = ("stage %s %sP %s"):format(r.stage, r.players, r.stage_id)
+    got = ("stage %s %sP %s"):format(st.world.stage, st.world.players, h.stage_id)
+  else
+    want = ("arena %s %s"):format(r.arena, r.arena_id or h.arena_id)
+    got = ("arena %s %s"):format(st.arena_name, h.arena_id)
+  end
+  if want ~= got then
+    fail(rc, "%s: selection is %s, golden %s", label, got, want)
+  end
+  if h.tuning_id ~= r.tuning_id then
+    fail(rc, "%s: tuning %s, golden %s", label, tostring(h.tuning_id), tostring(r.tuning_id))
+  end
+  rc.identity_checks = (rc.identity_checks or 0) + 1
+end
+
+-- After the F6 cycle: back at the golden's battlefield.
+function M.check_cycle_end(rc, st)
+  M.check_identity(rc, st, "after the F6 cycle")
 end
 
 -- Called after each frame is drawn. Returns true when the run is complete.
@@ -240,31 +335,74 @@ function M.after_draw(rc, lg, st, world_canvas)
     end
     rc.hashes = (rc.hashes or 0) + 1
   end
+  if w.tick == 1 then
+    M.check_identity(rc, st, "tick 1")
+  end
   if expect or last or w.tick == 1 then
     M.check_frame(rc, lg, st, world_canvas, "tick " .. w.tick)
+  end
+  if last and rc.stage then
+    rc.enemies_spawned = w.spawner and w.spawner.spawned or 0
+    rc.destroyed_cells = st.counts.destroyed
   end
   return last
 end
 
 function M.report(rc, stats)
-  local ok = #rc.problems == 0 and rc.checks > 0
+  local campaign = ""
+  if rc.stage then
+    local seen = 0
+    for _ in pairs(rc.enemies_seen) do
+      seen = seen + 1
+    end
+    -- what the campaign coverage is for (G4 review P2-3)
+    if (rc.enemies_spawned or 0) < 1 or seen < 1 then
+      fail(rc, "campaign: no enemy spawned")
+    end
+    if rc.enemies_drawn < 1 then
+      fail(rc, "campaign: no visible enemy was checked")
+    end
+    if (rc.destroyed_cells or 0) < 1 then
+      fail(rc, "campaign: no terrain destroyed")
+    end
+    if (stats.partial or 0) < 1 then
+      fail(rc, "campaign: no dirty terrain-cache update")
+    end
+    campaign = (
+      " stage=%02d players=%d stage_id=%s enemies_spawned=%d enemies_checked=%d"
+      .. " enemies_drawn=%d enemies_under_canopy=%d terrain_destroyed_cells=%d"
+    ):format(
+      rc.stage,
+      rc.replay.players,
+      tostring(rc.replay.stage_id),
+      rc.enemies_spawned or 0,
+      seen,
+      rc.enemies_drawn,
+      rc.enemies_hidden,
+      rc.destroyed_cells or 0
+    )
+  end
+  local ok = #rc.problems == 0 and rc.checks > 0 and (rc.identity_checks or 0) >= 2
   return (
-    "RENDER-CHECK %s replay=%s arena=%s ticks=%d frames_checked=%d hashes=%d"
-    .. " cells_checked=%d world_pixels_checked=%d free_cells_compared=%d"
-    .. " terrain_full=%d terrain_partial=%d missed_event_rebuilds=%d problems=%s"
+    "RENDER-CHECK %s replay=%s arena=%s ticks=%d of %d frames_checked=%d hashes=%d"
+    .. " identity_checks=%d cells_checked=%d world_pixels_checked=%d free_cells_compared=%d"
+    .. " terrain_full=%d terrain_partial=%d missed_event_rebuilds=%d%s problems=%s"
   ):format(
     ok and "OK" or "FAIL",
     rc.path,
-    rc.replay.arena,
+    tostring(rc.replay.arena or "-"),
     #rc.frames,
+    rc.total_ticks,
     rc.checks,
     rc.hashes or 0,
+    rc.identity_checks or 0,
     rc.cells_checked,
     rc.pixels_checked,
     rc.free_cells or 0,
     stats.full,
     stats.partial,
     stats.recovered,
+    campaign,
     #rc.problems == 0 and "none" or table.concat(rc.problems, "; ")
   ),
     ok

@@ -12,13 +12,22 @@
 #                                              rebuilds the cache)
 #   drop-terrain-event,no-terrain-recovery  -> must FAIL (the check catches a
 #                                              stale cache)
+# Campaign (G4 review P2-3): the first STAGE_TICKS ticks of the stage01_win
+# golden (2P) in stage mode: the same checks plus the golden's identity
+# (stage, players, stage_id, tuning_id), real enemy spawns drawn at their
+# boxes, destroyed terrain with dirty cache updates, then F6 through every
+# stage and back; and the stale-cache fault proof on that campaign run.
 # Linux runs under Xvfb with software GL: SANDBOX evidence only. macOS opens a
 # real window (native automated evidence).
-# Usage: tools/render_check.sh [LOG_DIR]
+# Usage: tools/render_check.sh [LOG_DIR] [all|campaign]
+#   campaign: only the campaign runs (mutation checks)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="${1:-$ROOT/build/render-check}"
+ONLY="${2:-all}"
+[[ "$ONLY" == all || "$ONLY" == campaign ]] || { echo "render-check: unknown mode '$ONLY'" >&2; exit 1; }
+STAGE_TICKS=360
 OS="$(uname -s)"
 LOVE="${LOVE:-love}"
 if ! command -v "$LOVE" >/dev/null 2>&1 && [[ "$OS" == "Darwin" ]] \
@@ -77,6 +86,21 @@ run() {
 }
 
 R=tests/fixtures/replays
+campaign() {
+  local line
+  line="$(run stage01 OK "--render-check=$R/stage01_win.lua" "--render-check-ticks=$STAGE_TICKS" | tail -1)"
+  case "$line" in
+    *" ticks=$STAGE_TICKS of "*"identity_checks=2 "*" stage=01 players=2 "*) ;;
+    *) echo "render-check: the campaign run did not report stage 01 (2P), $STAGE_TICKS ticks, identity" >&2; exit 1 ;;
+  esac
+  run stage01-fault-no-recovery FAIL "--render-check=$R/stage01_win.lua" \
+    "--render-check-ticks=$STAGE_TICKS" --fault=drop-terrain-event,no-terrain-recovery >/dev/null
+}
+if [[ "$ONLY" == "campaign" ]]; then
+  campaign
+  echo "render-check: OK (campaign: stage01_win first $STAGE_TICKS ticks + F6 through the stages; stale cache detected)"
+  exit 0
+fi
 for g in terrain_tour brick_demolition terrain_stress shooting_gallery g3_showcase; do
   run "$g" OK "--render-check=$R/$g.lua" >/dev/null
 done
@@ -86,4 +110,5 @@ case "$line" in
 esac
 run fault-drop-no-recovery FAIL "--render-check=$R/brick_demolition.lua" \
   --fault=drop-terrain-event,no-terrain-recovery >/dev/null
-echo "render-check: OK (5 goldens + F6 through 3 arenas; missed-event recovery proven; stale cache detected)"
+campaign
+echo "render-check: OK (5 goldens + F6 through 3 arenas; campaign stage01_win first $STAGE_TICKS ticks + F6 through the stages; missed-event recovery proven; stale cache detected)"

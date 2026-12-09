@@ -19,8 +19,14 @@ local App = {}
 function App.load(argv)
   App.opts = args_mod.parse(argv)
   if App.opts.render_check then
-    App.rc = render_check.new(App.opts.render_check)
-    App.opts.arena = App.rc.replay.arena
+    App.rc = render_check.new(App.opts.render_check, { ticks = App.opts.render_check_ticks })
+    if App.rc.replay.stage then
+      -- a stage golden opens its campaign stage (G4 review P2-3)
+      App.opts.stage = App.rc.replay.stage
+      App.opts.players = App.rc.replay.players
+    else
+      App.opts.arena = App.rc.replay.arena
+    end
   end
   App.perf_mode = App.opts.perf or App.opts.soak
   -- automated modes ignore keyboard shortcuts (N1; src/app/args.lua)
@@ -40,6 +46,9 @@ function App.load(argv)
     end
   end
   App.loop = loop_mod.new()
+  -- optional frame limiter (rendering only; off unless --fps-limit=N)
+  App.pacer = App.opts.fps_limit and require("src.core.pacer").new(App.opts.fps_limit) or nil
+  App.limiter_s = 0
   App.mapper = mapper_mod.new(bindings)
   App.devices = devices_mod.new(bindings)
   App.screen = screen_mod.new()
@@ -52,7 +61,11 @@ function App.load(argv)
   App.exit_code = nil
 
   local ctx = {}
-  ctx.arena = App.opts.arena or (App.perf_mode and "g3_showcase") or args_mod.DEFAULT_ARENA
+  ctx.stage = App.opts.stage
+  ctx.players = App.opts.players
+  ctx.arena = not ctx.stage
+      and (App.opts.arena or (App.perf_mode and "g3_showcase") or args_mod.DEFAULT_ARENA)
+    or nil
   ctx.flash = App.opts.flash
   ctx.debug_hud = App.opts.debug_hud
   ctx.hud_preview = App.opts.hud_preview
@@ -69,9 +82,30 @@ function App.load(argv)
     App.cap = perf.new(App.opts)
     -- reused every frame, so the recording itself allocates nothing
     App.perf_f = { stats = {} }
-    App.perf_env = { gc = collectgarbage, refresh = App.perf_refresh, clock = love.timer.getTime }
-    ctx.present_extra = perf.stress_events
+    App.perf_env = {
+      gc = collectgarbage,
+      refresh = App.perf_refresh,
+      vsync = App.perf_vsync,
+      clock = love.timer.getTime,
+    }
     ctx.debug_hud = false
+    if ctx.stage then
+      -- the stage workload (G4 C6): the real stage with its bot players,
+      -- benchmark-only restarts, coverage counted over the sample; no
+      -- presentation-only events are injected
+      App.cov = perf.coverage_new(perf.workload_name(ctx.stage, ctx.players))
+      App.bot = perf.stage_bot_new()
+      ctx.auto_restart = true
+      ctx.frame_for = function(world)
+        return perf.stage_frame(App.bot, world)
+      end
+      ctx.present_extra = function(_, events, world)
+        perf.coverage_tick(App.cov, world, events, App.cap.started)
+        return events, world
+      end
+    else
+      ctx.present_extra = perf.stress_events
+    end
   end
   if App.rc then
     ctx.player_level = App.rc.replay.player_level
@@ -81,6 +115,10 @@ function App.load(argv)
   -- (src/sim never reads files).
   ctx.read_level = function(name)
     return love.filesystem.read("levels/arenas/" .. name .. ".lua")
+  end
+  -- Campaign stages: levels/NN.lua (G4).
+  ctx.read_stage = function(id)
+    return love.filesystem.read(("levels/%02d.lua"):format(id))
   end
   ctx.quit = function()
     App.exit_code = 0
@@ -123,6 +161,8 @@ local function on_tick(tick)
     frame = args_mod.SCRIPTS[App.opts.script].frame(tick)
   elseif App.perf_mode then
     frame = require("src.app.perf").stress_frame(tick)
+  elseif App.opts.smoke and App.opts.stage then
+    frame = args_mod.stage_smoke_frame(tick)
   elseif App.opts.smoke then
     frame = args_mod.smoke_frame(tick, App.opts.arena or args_mod.DEFAULT_ARENA)
   else
@@ -212,7 +252,12 @@ local function perf_frame(t_events, t_update, t_draw, t_stats, t_present, t_pres
   f.overlay = App.overlay_on
   f.tick = App.loop.tick
   f.dropped = App.loop.dropped
+  -- the limiter's sleep after the previous present, inside this interval
+  f.limiter = App.limiter_s
   local done = perf.record(App.cap, f, App.perf_env)
+  if App.cap.started and not App.sample_started then
+    App.sample_started = os.date("%Y-%m-%d %H:%M:%S %z")
+  end
   if not done then
     return
   end
@@ -233,6 +278,8 @@ local function perf_frame(t_events, t_update, t_draw, t_stats, t_present, t_pres
     native = love.system.getOS() == "OS X",
     display = ("%d of %d (%s) desktop=%dx%d"):format(App.display_info()),
     keys_ignored = App.keys_ignored,
+    coverage = App.cov,
+    sample_started = App.sample_started,
   })
   local lines = {}
   for _, fld in ipairs(rep.fields) do
@@ -265,6 +312,12 @@ App.perf_frame = perf_frame
 function App.perf_refresh()
   local _, _, flags = love.window.getMode()
   return flags.refreshrate or 0
+end
+
+-- Whether vsync is on (as the window reports it, not as requested).
+function App.perf_vsync()
+  local _, _, flags = love.window.getMode()
+  return flags.vsync ~= 0
 end
 
 local function smoke_report(window_image)
@@ -515,14 +568,19 @@ function App.render_check_step()
   for k, v in pairs(st.pres.terrain.stats) do
     stats[k] = v
   end
-  for _ = 1, #args_mod.ARENAS do
+  -- F6 cycles the arenas, or in stage mode the stages (G4 review P2-3),
+  -- through every one and back to the first
+  local cycle = st.stage and args_mod.STAGES or args_mod.ARENAS
+  for _ = 1, #cycle do
     st:keypressed("f6")
     st:tick(render_check.frame(rc, math.huge))
     App.screen:begin()
     App.machine:dispatch("draw")
     App.screen:finish()
-    render_check.check_frame(rc, lg, st, view.world_canvas(), "after F6 -> " .. st.arena_name)
+    local label = st.stage and ("stage %02d"):format(st.stage) or st.arena_name
+    render_check.check_frame(rc, lg, st, view.world_canvas(), "after F6 -> " .. label)
   end
+  render_check.check_cycle_end(rc, st)
   local line, ok = render_check.report(rc, stats)
   print(line)
   App.exit_code = ok and 0 or 1
@@ -579,6 +637,12 @@ function App.joystickremoved(js)
 end
 
 -- Custom main loop: fixed-step simulation, one render per frame.
+-- Refresh-rate independence (G4_PLAN §19): the simulation advances only in
+-- fixed 1/60 s ticks from the accumulated wall time (src/core/loop.lua),
+-- input is sampled once per tick, and the presentation advances per tick;
+-- a frame only draws the current state. So the display's refresh rate,
+-- vsync and the optional frame limiter change how often that state is
+-- drawn, never the game.
 function App.run()
   -- luacheck: push ignore 143 (parseGameArguments exists in LÖVE 11 but not in the luacheck std)
   App.load(love.arg.parseGameArguments(arg))
@@ -621,7 +685,15 @@ function App.run()
     if App.exit_code ~= nil then
       return App.exit_code
     end
-    if not App.perf_mode then
+    if App.pacer then
+      -- the optional frame limiter: wait for the next frame's start
+      local s0 = love.timer.getTime()
+      local wait = App.pacer:delay(s0)
+      if wait > 0 then
+        love.timer.sleep(wait)
+      end
+      App.limiter_s = love.timer.getTime() - s0
+    elseif not App.perf_mode then
       love.timer.sleep(0.001) -- (perf runs measure the loop without it)
     end
   end

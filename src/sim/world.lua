@@ -11,12 +11,14 @@ local units = require("src.sim.units")
 local geom = require("src.sim.geom")
 local terrain = require("src.sim.terrain")
 local arena_mod = require("src.sim.arena")
+local archetypes = require("src.sim.archetypes")
+local stage = require("src.sim.stage")
 
 local M = {}
 
 local FACTION = { player = "player", target = "enemy", turret = "enemy" }
 local FACTION_CODE = { player = 1, enemy = 2 }
-local KIND_CODE = { player = 1, target = 2, turret = 3 }
+local KIND_CODE = { player = 1, target = 2, turret = 3, enemy = 4 }
 
 -- opts = {
 --   arena   = built battlefield (src/sim/arena.build or src/sim/level.parse)
@@ -25,7 +27,13 @@ local KIND_CODE = { player = 1, target = 2, turret = 3 }
 --   seed    = integer (default 1),
 --   player_level = 0..3, the players' initial and respawn upgrade level
 --             (default: tuning.arena_player_level; G2 clarification C2),
+--   players = 1 | 2, campaign battlefields only (required there): the
+--             stage's player count; in 1P the P2 tank does not exist
+--             (G4_PLAN §15.5),
 -- }
+-- A campaign battlefield (level.parse profile "campaign") adds the stage
+-- state of src/sim/stage.lua; the roster shuffle draws from the world RNG
+-- here, at creation. Arena worlds never draw from the RNG.
 function M.new(opts)
   assert(type(opts) == "table" and type(opts.tuning) == "table", "world: tuning required")
   local arena = opts.arena or "g1_arena"
@@ -54,7 +62,13 @@ function M.new(opts)
   for i = 1, #arena.cells do
     w.cells[i] = arena.cells[i]
   end
-  for i, e in ipairs(arena.entities) do
+  local campaign = arena.meta ~= nil and arena.meta.profile == "campaign"
+  local entities = arena.entities
+  if campaign then
+    assert(opts.players == 1 or opts.players == 2, "world: players (1 or 2) required for a stage")
+    entities = { arena.entities[1], opts.players == 2 and arena.entities[2] or nil }
+  end
+  for i, e in ipairs(entities) do
     local player = e.kind == "player"
     w.tanks[i] = {
       id = i,
@@ -79,6 +93,9 @@ function M.new(opts)
       slide_dir = nil,
       slide_rem = 0,
     }
+  end
+  if campaign then
+    stage.init(w, arena, opts.players)
   end
   return w
 end
@@ -109,6 +126,12 @@ function M.hash(w)
     if t.slide_dir then
       h:int(102):int(units.DIRS[t.slide_dir].code):int(t.slide_rem)
     end
+    if t.kind == "enemy" then
+      -- G4 (C5): archetype, roster entry, hit points and AI state
+      h:int(121):int(archetypes.CODE[t.archetype]):int(t.roster):int(t.hp)
+      h:int(units.DIRS[t.ai_dir].code):int(t.ai_turn):int(t.ai_fire_in)
+      h:bool(t.ai_blocked):bool(t.ai_fire):bool(t.dead)
+    end
   end
   h:int(#w.bullets)
   for _, b in ipairs(w.bullets) do
@@ -116,6 +139,9 @@ function M.hash(w)
     h:int(units.DIRS[b.dir].code):int(b.speed):int(b.size)
     if b.power then
       h:int(111)
+    end
+    if b.archetype then
+      h:int(112):int(archetypes.CODE[b.archetype])
     end
   end
   local solid = 0
@@ -126,6 +152,9 @@ function M.hash(w)
     end
   end
   h:int(solid)
+  if w.mode == "campaign" then
+    stage.hash(w, h)
+  end
   return h:hex()
 end
 
@@ -133,7 +162,9 @@ end
 --   * no present tank overlaps a tank-blocking cell (block, brick, steel,
 --     water), a bound or another tank (GAME_DESIGN §10, invariant 3);
 --   * no tank has more active bullets than its limit;
---   * all coordinates are integers.
+--   * all coordinates are integers;
+--   * campaign worlds: the stage invariants of src/sim/stage.lua (roster,
+--     cap, HQ overlap, outcome; GAME_DESIGN §10: 6, 7, 10).
 function M.violations(w)
   local out = {}
   local T, F = units.TANK, units.FIELD
@@ -168,6 +199,9 @@ function M.violations(w)
     if (active[t.id] or 0) > limit then
       out[#out + 1] = ("tank %d: %d active bullets, limit %d"):format(t.id, active[t.id], limit)
     end
+  end
+  if w.mode == "campaign" then
+    stage.violations(w, out)
   end
   return out
 end

@@ -50,12 +50,20 @@ local post_opts = {} -- post stack options (fault injection), set by the app
 local FX = atlas.FX
 
 -- Sprite, variant and direction per tank (R1 sprites): players are the
--- Lancer in their slot's colours, the turret dummy the emplacement, the
--- target dummy the target, or its skin (`skins`: tank id -> { sprite,
--- variant }, presentation state; G3 showcase) facing the dummy's facing.
+-- Lancer in their slot's colours, G4 enemies their archetype's sprite
+-- (Bastion in its armor stage by hit points), the turret dummy the
+-- emplacement, the target dummy the target, or its skin (`skins`: tank id
+-- -> { sprite, variant }, presentation state; G3 showcase) facing the
+-- dummy's facing.
 local function tank_sprite(t, skins)
   if t.kind == "player" then
     return "lancer", t.slot == 1 and "p1" or "p2", t.facing
+  elseif t.kind == "enemy" then
+    local name = pres.ENEMY_SPRITES[t.archetype]
+    if name == "bastion" then
+      return name, pres.ARMOR_STAGES[t.hp] or "s1", t.facing
+    end
+    return name, "enemy", t.facing
   elseif t.kind == "turret" then
     return "emplacement", "neutral", t.facing
   end
@@ -66,6 +74,23 @@ local function tank_sprite(t, skins)
   return "target", "neutral", "up"
 end
 M.tank_sprite = tank_sprite
+
+-- Every { sprite, variant } a G4 enemy can be drawn with: the archetype
+-- sprites and every Bastion armor stage, in a fixed order.
+function M.enemy_sprites()
+  local out = {}
+  for _, a in ipairs({ "basic", "fast", "power", "armor" }) do
+    local name = pres.ENEMY_SPRITES[a]
+    if name == "bastion" then
+      for hp = 4, 1, -1 do
+        out[#out + 1] = { name, pres.ARMOR_STAGES[hp] }
+      end
+    else
+      out[#out + 1] = { name, "enemy" }
+    end
+  end
+  return out
+end
 
 local function fxquad(name, variant, frame)
   return atlas.quad(name, variant, "up", frame, FX)
@@ -160,8 +185,9 @@ function M.PAINTERS.shadows(d)
 end
 
 -- Decor sprites (presentation state, canvas pixels): the showcase's HQ
--- emblem over its X test block. Drawn first in the tanks layer; no tank can
--- overlap the block it covers.
+-- emblem over its X test block, and a stage's HQ (intact or destroyed,
+-- src/render/presentation.lua). Drawn first in the tanks layer; no tank
+-- can overlap the box it covers.
 local function draw_decor(d, units)
   for _, dc in ipairs(d.p.decor or {}) do
     d.lg.draw(units, atlas.quad(dc.sprite, dc.variant, "up", 1), dc.x, dc.y)
@@ -180,12 +206,14 @@ function M.PAINTERS.tanks(d)
     local x = t.x + math.floor((t.size - s.w) / 2)
     local y = t.y + math.floor((t.size - s.h) / 2)
     local hf = t.kind ~= "player" and fx.hitflash_frame(d.p.fx, t.id)
-    if hf and skins and skins[t.id] and d.silhouette then
-      -- a skin's derived flash has the skin's own silhouette
+    -- skins and G4 enemies have no hit flash in the frozen fx atlas
+    local derived = t.kind == "enemy" or (skins and skins[t.id])
+    if hf and derived and d.silhouette then
+      -- a derived flash has the sprite's own silhouette
       local frame = anim.track_frame(d.p.anim, t.id, s.frames)
       lg.draw(units, atlas.quad(name, variant, dir, frame), x, y)
-    elseif hf and skins and skins[t.id] then
-      -- the frozen fx atlas has no flash for skins: derived at run time
+    elseif hf and derived then
+      -- derived at run time from the frozen units atlas (skin_flash)
       local img, q = skin_flash.quad(name, variant, dir, hf)
       lg.draw(img, q, x, y)
     elseif hf then
@@ -197,11 +225,12 @@ function M.PAINTERS.tanks(d)
   end
 end
 
--- Projectile variant: turret shots are "enemy"; player shots by speed and
--- power (level 3 power shots break steel).
+-- Projectile variant: G4 enemy shots by the shooter's archetype
+-- (config/presentation ENEMY_BULLETS, C3), turret shots "enemy"; player
+-- shots by speed and power (level 3 power shots break steel).
 local function bullet_variant(b, tu)
   if b.faction ~= "player" then
-    return "enemy"
+    return b.archetype and pres.ENEMY_BULLETS[b.archetype] or "enemy"
   elseif b.power then
     return "power"
   elseif b.speed >= tu.bullet_speed_fast then
@@ -326,7 +355,8 @@ local function draw_particles(d, layer)
   end
 end
 
--- Blocked-respawn markers of one layer (fx.lua classifies the spawn box).
+-- Blocked-respawn markers and the pending enemy spawn marker (stages) of
+-- one layer (fx.lua classifies their boxes).
 local function draw_markers(d, layer)
   local lg, img = d.lg, fx_img(d)
   local frame = fx.marker_frame(d.p.fx, d.w.tick)
@@ -336,6 +366,10 @@ local function draw_markers(d, layer)
       local y = d.fy0 + layout.px(t.spawn_y, pres.TILE_PX) - 2
       lg.draw(img, fxquad("spawn_mark", "classic", frame), x, y)
     end
+  end
+  local em = d.p.fx.enemy_marker
+  if em and em.on and em.layer == layer then
+    lg.draw(img, fxquad("spawn_mark", "classic", frame), d.fx0 + em.x - 2, d.fy0 + em.y - 2)
   end
 end
 
@@ -448,6 +482,13 @@ function M.PAINTERS.post(d)
         skin_flash.get(d.p.skins[t.id].sprite, variant)
       end
     end
+    -- a stage: the flash of every enemy sprite and armor stage, before the
+    -- first enemy appears (G4 C6: constant texture memory)
+    if d.w.mode == "campaign" then
+      for _, sv in ipairs(M.enemy_sprites()) do
+        skin_flash.get(sv[1], sv[2])
+      end
+    end
   end
   if not s.lights and not s.bloom then
     lg.setCanvas(d.screen_canvas)
@@ -464,8 +505,19 @@ function M.PAINTERS.post(d)
     forest_mesh =
       post_mod.forest_mesh(lg, d.w.cells, terrain_codes.CODE.forest, conceal.N, conceal.CELL)
     local meta = atlas.get(FX).meta
+    local names = {}
     for _, t in ipairs(d.w.tanks) do
-      local name = tank_sprite(t, d.p.skins)
+      names[#names + 1] = (tank_sprite(t, d.p.skins))
+    end
+    if d.w.mode == "campaign" then
+      -- every enemy sprite and both player slots: enemies spawn later and
+      -- P2 may be absent at load (G4 C6: constant texture memory)
+      names[#names + 1] = "lancer"
+      for _, sv in ipairs(M.enemy_sprites()) do
+        names[#names + 1] = sv[1]
+      end
+    end
+    for _, name in ipairs(names) do
       local rects = meta.sprites["shadow_" .. name].rects
       for _, dir in ipairs({ "up", "right", "down", "left" }) do
         if rects[dir] then

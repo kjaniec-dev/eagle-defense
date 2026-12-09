@@ -149,7 +149,7 @@ describe("level loader", function()
     local w = sim.new({ arena = built, tuning = H.tuning() })
     assert.are.equal(4, #w.tanks)
     assert.are.same({}, sim.violations(w))
-    -- campaign: hq and enemy spawns for G4, ignored by world.new
+    -- campaign: hq and enemy spawns, used by world.new since G4
     local c = assert(level.parse(fs.read(DIR .. "valid/campaign_basic.lua"), "campaign"))
     assert.are.same({ x = 1536, y = 3072 }, c.hq)
     assert.are.same(
@@ -158,7 +158,18 @@ describe("level loader", function()
     )
     assert.are.equal("down", c.enemy_spawns[1].facing)
     assert.are.same({ "campaign", 7, "winter" }, { c.meta.profile, c.meta.id, c.meta.env })
-    assert.are.equal(2, #sim.new({ arena = c, tuning = H.tuning() }).tanks)
+    -- G4 (G4_PLAN §15.5): a stage needs its player count; in 1P the P2 tank
+    -- does not exist
+    assert.has_error(function()
+      sim.new({ arena = c, tuning = H.tuning() })
+    end, "world: players (1 or 2) required for a stage")
+    local w2 = sim.new({ arena = c, tuning = H.tuning(), players = 2 })
+    assert.are.equal(2, #w2.tanks)
+    assert.are.same({ x = 1536, y = 3072, alive = true }, w2.hq)
+    local w1 = sim.new({ arena = c, tuning = H.tuning(), players = 1 })
+    assert.are.equal(1, #w1.tanks)
+    assert.are.equal(1, w1.tanks[1].slot)
+    assert.are.same({}, sim.violations(w1))
   end)
 
   -- Review finding: the campaign name is a display name ("Opening Gate",
