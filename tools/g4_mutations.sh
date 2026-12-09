@@ -110,6 +110,18 @@ end|tools/render_check.sh build/g4-mutations/rc campaign'
   if false then|busted tests/render/post_spec.lua'
   'stamp-atlas-no-border|src/render/post.lua|M.STAMP_PAD = 1|M.STAMP_PAD = 0|busted tests/render/post_spec.lua'
   'stamp-atlas-wrong-texel|src/render/post.lua|  return st.px[y * st.w + x + 1] * M.STEP / 255, 0, 0, 0|  return st.px[y * st.w + x + 1] * M.STEP / 255, 0, 0, 1|busted tests/render/post_spec.lua'
+  # Refresh-rate independence (owner decision 2026-12-09, G4_PLAN §19)
+  'loop-one-tick-per-frame|src/core/loop.lua|  self.accumulator = self.accumulator + frame_dt|  self.accumulator = self.step|busted tests/app/cadence_spec.lua'
+  'input-taps-not-latched|src/input/mapper.lua|    local latched = pressed[p]|    local latched = {}|busted tests/app/cadence_spec.lua'
+  'presentation-advances-per-frame|src/app/states/arena.lua|  function state:draw()
+    require("src.render.arena_view").draw(self:view_model())|  function state:draw()
+    presentation.update(self.pres, {}, self.world)
+    require("src.render.arena_view").draw(self:view_model())|busted tests/app/cadence_spec.lua'
+  'update-budget-counts-idle-frames|src/app/perf.lua|  if f.tick == nil or f.tick ~= prev_tick then|  if true then|busted tests/app/perf_spec.lua'
+  'pacing-ignores-frame-limit|src/app/perf.lua|  if M.limit_active(refresh, vsync, limit) then
+    return limit|  if false then
+    return limit|busted tests/app/perf_spec.lua'
+  'pacer-bursts-after-stall|src/core/pacer.lua|    start = now -- a stall: restart the grid, no burst|    start = start|busted tests/core/pacer_spec.lua'
 )
 
 overall=0

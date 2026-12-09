@@ -54,6 +54,20 @@ describe("app.args", function()
     end
   end)
 
+  it("parses the optional frame limit (default off) and vsync", function()
+    assert.is_nil(args.parse({}).fps_limit)
+    assert.are.equal(144, args.parse({ "--fps-limit=144" }).fps_limit)
+    assert.are.equal(30, args.parse({ "--fps-limit=30" }).fps_limit)
+    assert.is_nil(args.parse({ "--fps-limit=off" }).fps_limit)
+    for _, bad in ipairs({ "0", "29", "1001", "60.5", "x", "" }) do
+      assert.has_error(function()
+        args.parse({ "--fps-limit=" .. bad })
+      end)
+    end
+    assert.is_false(args.parse({ "--vsync=off" }).vsync)
+    assert.is_true(args.parse({ "--vsync=on" }).vsync)
+  end)
+
   it("rejects invalid tick counts", function()
     for _, bad in ipairs({ "--smoke=0", "--smoke=abc", "--smoke=1.5" }) do
       assert.has_error(function()

@@ -35,7 +35,10 @@
 --                      g3_showcase; with --stage, the stage workload and
 --                      its bot players, G4 C6); --soak=SECONDS for the
 --                      soak test
---   --vsync=on|off     vsync for perf runs (default: conf.lua, on)
+--   --vsync=on|off     vsync (default: conf.lua, on)
+--   --fps-limit=N|off  optional application frame limiter, N in 30..1000
+--                      Hz (src/core/pacer.lua; default off). Rendering
+--                      only: the simulation stays at its fixed 60 Hz step
 --   --perf-out=PATH    write the perf report there (default: save dir)
 --   --capture=A-B      evidence: also write the canvas of every tick A..B
 --   --capture-dir=DIR  where (default: save dir); --capture-rect=X,Y,W,H
@@ -53,6 +56,7 @@
 -- captured (N1). The app counts and ignores such keys (M.automated).
 
 local viewport = require("src.render.viewport")
+local pacer = require("src.core.pacer")
 
 local M = {}
 
@@ -196,6 +200,22 @@ function M.parse(argv)
       opts[key] = n
     elseif key == "vsync" then
       opts.vsync = on_off(key, value)
+    elseif key == "fps-limit" then
+      local n = tonumber(value)
+      if value == "off" then
+        opts.fps_limit = nil
+      elseif not n or n ~= math.floor(n) or n < pacer.MIN_HZ or n > pacer.MAX_HZ then
+        error(
+          ("--fps-limit expects off or an integer in %d..%d (Hz), got %s"):format(
+            pacer.MIN_HZ,
+            pacer.MAX_HZ,
+            tostring(value)
+          ),
+          0
+        )
+      else
+        opts.fps_limit = n
+      end
     elseif key == "perf-out" then
       opts.perf_out = value
     elseif key == "capture" then

@@ -30,21 +30,35 @@
 --   draw       CPU time of command submission (state draw + post + HUD +
 --              upscale), up to but excluding love.graphics.present
 --   present    wall time inside love.graphics.present (it blocks on vsync)
+--   limiter    the optional frame limiter's sleep (--fps-limit; 0 without)
 --   instrumentation  this capture's own work inside the interval: the
 --              previous frame's recording and love.graphics.getStats
 --   unaccounted  interval - (instrumentation + events + update + draw +
---              present): the loop's own overhead and anything the process
---              did not spend in the measured spans
+--              present + limiter): the loop's own overhead and anything the
+--              process did not spend in the measured spans
 --   stats      love.graphics.getStats(): draw calls, canvas switches,
 --              shader switches, texture memory
 -- A genuine runtime stall is never excluded: a Lua GC step runs inside the
 -- allocation that triggers it, so it is part of events, update or draw; an
 -- OS or driver stall is part of present or unaccounted.
 --
--- missed_vsync_proxy: a frame whose interval exceeds 1.5 x the display
--- refresh interval. It is a CPU-side long-interval proxy measured between
--- the returns of love.graphics.present, NOT a confirmed display miss (LÖVE
--- 11.5 has no presentation feedback).
+-- missed_vsync_proxy: a frame whose interval exceeds 1.5 x the target
+-- frame interval: the display refresh interval, or the frame limit's when
+-- a limit below the refresh rate (or with vsync off) is active. It is a
+-- CPU-side long-interval proxy measured between the returns of
+-- love.graphics.present, NOT a confirmed display miss (LÖVE 11.5 has no
+-- presentation feedback).
+--
+-- Refresh-rate independence (owner decision 2026-12-09, G4_PLAN §19): the
+-- game runs at the player's refresh rate, so the report classifies the
+-- run's pacing (M.pacing): fixed refresh (presenting at the rate the
+-- display reports), variable or unmatched refresh (presenting at another
+-- rate: VRR, or frames not held at the display rate; LÖVE 11.5 cannot tell
+-- them apart, so such a run is INCOMPLETE, never PASS), an intentional
+-- frame-rate limit, or uncapped. The update budget is judged over the
+-- frames that ran at least one simulation tick: above 60 Hz many frames run
+-- none, and counting their near-zero update time would lower the p95 (a
+-- silently looser budget at a higher refresh rate).
 --
 -- Long intervals (N2): the TOP_N longest intervals of the sample are kept
 -- in TOP_N slots preallocated by M.new, each with its frame, simulation
@@ -84,8 +98,9 @@
 -- Two verdicts, never merged:
 --   structural  draw calls, canvas switches, Lua heap growth, texture
 --               memory: judged everywhere (the sandbox evidence)
---   timing      update/draw p95, missed vsyncs, dropped sim time, the soak's
---               longest interval: judged only on the native platform (macOS);
+--   timing      update (frames with a tick) and draw p95, missed vsyncs,
+--               dropped sim time, the soak's longest interval: judged only
+--               on the native platform (macOS);
 --               elsewhere reported as NOT-JUDGED, never as a pass
 -- Exit codes: 0 = everything judged passed (sandbox: structural only, with
 -- timing NOT-JUDGED in the PERF line), 1 = a structural problem, 2 = a
@@ -126,6 +141,7 @@ M.TOP_FIELDS = {
   "update",
   "draw",
   "present",
+  "limiter",
   "unaccounted",
   "heap_kib",
   "rank",
@@ -230,6 +246,77 @@ end
 -- The missed-vsync limit (ms) for a refresh rate (Hz).
 function M.missed_limit(refresh_hz, factor)
   return 1000 / refresh_hz * (factor or M.MISSED_FACTOR)
+end
+
+-- The intended presentation rate (Hz) a run's frame pacing is judged
+-- against: the frame limit when one is active below the refresh rate (or
+-- with vsync off, or an unknown refresh rate), else the reported refresh
+-- rate (60 when the display reports none; the proxy is then not judged).
+function M.limit_active(refresh, vsync, limit)
+  return (limit or 0) > 0 and (not vsync or refresh <= 0 or limit < refresh)
+end
+
+function M.target_hz(refresh, vsync, limit)
+  if M.limit_active(refresh, vsync, limit) then
+    return limit
+  end
+  return refresh > 0 and refresh or 60
+end
+
+-- Within 5 % of a rate.
+local function near(hz, want)
+  return hz ~= nil and math.abs(hz - want) <= 0.05 * want
+end
+
+-- The pacing of a run (pure): refresh = the rate the display mode reports
+-- (0: unknown), vsync, limit (Hz, 0: none), measured_hz (from the median
+-- frame interval) and mean_hz (frames per second over the sample).
+-- Returns { kind = "fixed" | "variable" | "limit" | "uncapped" | "unknown",
+-- target_hz (nil when not judged), text }.
+function M.pacing(refresh, vsync, limit, measured_hz, mean_hz)
+  limit = limit or 0
+  local meas = measured_hz and ("%.1f Hz"):format(measured_hz) or "n/a"
+  local mean = ("%.1f Hz"):format(mean_hz or 0)
+  if M.limit_active(refresh, vsync, limit) then
+    return {
+      kind = "limit",
+      target_hz = limit,
+      text = ("frame-rate limit %d Hz (intentional; vsync %s, display %s): mean %s"):format(
+        limit,
+        vsync and "on" or "off",
+        refresh > 0 and ("%d Hz"):format(refresh) or "rate unknown",
+        mean
+      ),
+    }
+  elseif not vsync then
+    return {
+      kind = "uncapped",
+      text = ("uncapped: vsync off, no frame-rate limit (mean %s)"):format(mean),
+    }
+  elseif refresh <= 0 then
+    return {
+      kind = "unknown",
+      text = ("unknown: vsync on, the display reported no refresh rate (measured %s)"):format(meas),
+    }
+  elseif near(measured_hz, refresh) then
+    return {
+      kind = "fixed",
+      target_hz = refresh,
+      text = ("fixed refresh: presenting at the display's %d Hz (measured %s)"):format(
+        refresh,
+        meas
+      ),
+    }
+  end
+  return {
+    kind = "variable",
+    target_hz = refresh,
+    text = (
+      "variable or unmatched refresh: measured %s on a display reporting %d Hz"
+      .. " (variable refresh, or frames not held at the display rate:"
+      .. " LÖVE 11.5 cannot tell them apart)"
+    ):format(meas, refresh),
+  }
 end
 
 -- The stress input of tick t: P1 and P2 sweep up and down their lanes and
@@ -445,6 +532,13 @@ function M.new(opts)
     events = counter(),
     instr = counter(),
     unaccounted = counter(),
+    limiter = counter(),
+    -- frames that ran no simulation tick (not in the update histogram)
+    idle_frames = 0,
+    last_tick = nil,
+    fps_limit = opts.fps_limit or 0,
+    vsync_on = true,
+    target_hz = 60,
     top = top,
     top_used = 0,
     top_min = 1,
@@ -523,23 +617,31 @@ end
 -- Accumulates one frame into the capture: the same code for the warm-up
 -- frames (so it is compiled and warm, as in the game, before the baselines)
 -- and for the sampled frames.
-local function accumulate(cap, f, env, prev)
+local function accumulate(cap, f, env, prev, prev_tick)
   local interval = (f.presented - prev) * 1000
   local update, draw = f.update * 1000, f.draw * 1000
   local events, present = (f.events or 0) * 1000, (f.present or 0) * 1000
+  local limiter = (f.limiter or 0) * 1000
   -- the previous record (after `prev`) and this frame's getStats
   local instr = (f.stats_time or 0) * 1000
   if cap.prev_end > prev then
     instr = instr + (cap.prev_end - prev) * 1000
   end
-  local unaccounted = interval - instr - events - update - draw - present
+  local unaccounted = interval - instr - events - update - draw - present - limiter
   M.hist_add(cap.interval, interval)
-  M.hist_add(cap.update, update)
+  -- the update budget is per frame that ran the simulation (a frame
+  -- without a tick only polls the accumulator); unknown tick: counted
+  if f.tick == nil or f.tick ~= prev_tick then
+    M.hist_add(cap.update, update)
+  else
+    cap.idle_frames = cap.idle_frames + 1
+  end
   M.hist_add(cap.draw, draw)
   M.hist_add(cap.present, present)
   count_add(cap.events, events)
   count_add(cap.instr, instr)
   count_add(cap.unaccounted, unaccounted)
+  count_add(cap.limiter, limiter)
   if interval > cap.missed_limit then
     cap.missed = cap.missed + 1
   end
@@ -559,6 +661,7 @@ local function accumulate(cap, f, env, prev)
     slot.update = update
     slot.draw = draw
     slot.present = present
+    slot.limiter = limiter
     slot.unaccounted = unaccounted
     slot.heap_kib = env.gc("count") -- read only for a kept frame
     top_refresh_min(cap)
@@ -585,6 +688,7 @@ local function reset(cap)
     cap.events,
     cap.instr,
     cap.unaccounted,
+    cap.limiter,
     cap.drawcalls,
     cap.canvas,
     cap.shader,
@@ -597,13 +701,15 @@ local function reset(cap)
     end
   end
   cap.top_used, cap.top_min = 0, 1
-  cap.missed, cap.overlay_frames = 0, 0
+  cap.missed, cap.overlay_frames, cap.idle_frames = 0, 0, 0
 end
 
 function M.record(cap, f, env)
   cap.seen = cap.seen + 1
   local prev = cap.last_present
   cap.last_present = f.presented
+  local prev_tick = cap.last_tick
+  cap.last_tick = f.tick
   local seen = cap.seen
   if seen == 1 then
     return false -- no previous present yet
@@ -633,7 +739,11 @@ function M.record(cap, f, env)
     local reported = env.refresh and env.refresh() or 0
     cap.refresh_reported = reported
     cap.refresh = reported > 0 and reported or 60
-    cap.missed_limit = M.missed_limit(cap.refresh)
+    if env.vsync then
+      cap.vsync_on = env.vsync() and true or false
+    end
+    cap.target_hz = M.target_hz(reported, cap.vsync_on, cap.fps_limit)
+    cap.missed_limit = M.missed_limit(cap.target_hz)
     cap.tex_start = f.stats.texturememory
     cap.t_start = f.presented
     cap.tick_start = f.tick
@@ -643,7 +753,7 @@ function M.record(cap, f, env)
     return false
   end
   -- warm-up and sample alike (the warm-up's targets cannot be reached)
-  accumulate(cap, f, env, prev)
+  accumulate(cap, f, env, prev, prev_tick)
   local done
   if cap.mode == "soak" then
     done = cap.t_end - cap.t_start >= cap.target_seconds
@@ -683,10 +793,13 @@ function M.long_intervals(cap)
   return list
 end
 
+-- The parts of a frame interval, in the order ties are resolved.
+local PARTS = { "instr", "events", "update", "draw", "present", "limiter", "unaccounted" }
+
 -- The largest component of a long interval's breakdown.
 function M.dominant(e)
   local best, name = -math.huge, nil
-  for _, k in ipairs({ "instr", "events", "update", "draw", "present", "unaccounted" }) do
+  for _, k in ipairs(PARTS) do
     if e[k] > best then
       best, name = e[k], k
     end
@@ -745,6 +858,8 @@ function M.report(cap, info)
 
   -- Timing budgets (C7): native evidence only.
   local measured_hz = (info.vsync and iv.p50 > 0) and 1000 / iv.p50 or nil
+  local mean_hz = iv.mean > 0 and 1000 / iv.mean or 0
+  local pacing = M.pacing(cap.refresh_reported, info.vsync, cap.fps_limit, measured_hz, mean_hz)
   local failures, notes = {}, {}
   local function judge(cond, msg)
     if not cond then
@@ -760,7 +875,23 @@ function M.report(cap, info)
     ("draw submission p95 %.3f ms > %d ms"):format(dr.p95, M.BUDGET.draw_p95_ms)
   )
   judge(dropped == 0, ("sim dropped %.3f s (accumulator clamped)"):format(dropped))
-  if info.vsync then
+  if pacing.kind == "limit" then
+    -- an intentional frame-rate limit: paced against the limit's interval
+    judge(
+      cap.missed <= 0.001 * iv.n,
+      ("missed-frame proxy %d of %d > 0.1%% (frame limit %d Hz)"):format(
+        cap.missed,
+        iv.n,
+        cap.fps_limit
+      )
+    )
+    if not near(mean_hz, cap.fps_limit) then
+      notes[#notes + 1] = ("the %d Hz frame limit was not held: mean %.1f Hz"):format(
+        cap.fps_limit,
+        mean_hz
+      )
+    end
+  elseif info.vsync then
     if cap.refresh_reported <= 0 then
       notes[#notes + 1] = "missed-vsync proxy not judged: the display reported no refresh rate"
     else
@@ -771,6 +902,7 @@ function M.report(cap, info)
       if measured_hz and math.abs(measured_hz - cap.refresh) > 0.05 * cap.refresh then
         local fmt = "measured %.1f Hz differs from the reported %d Hz:"
           .. " the missed-vsync limit may not match the real refresh"
+          .. " (variable or unmatched refresh)"
         notes[#notes + 1] = fmt:format(measured_hz, cap.refresh)
       end
     end
@@ -825,6 +957,9 @@ function M.report(cap, info)
       ("%d (+ the controlled-GC frame and the frame after it, not sampled)"):format(M.WARMUP),
     },
     { "seconds", ("%.1f"):format(elapsed) },
+    -- the local wall-clock time of the sample's start, so a long
+    -- interval's elapsed_s can be matched with the system's own logs
+    { "sample_started", info.sample_started or "n/a" },
     {
       "refresh_hz",
       cap.refresh_reported > 0 and ("%d (reported by the display mode)"):format(
@@ -837,6 +972,15 @@ function M.report(cap, info)
         or "n/a (vsync off)",
     },
     { "vsync", info.vsync and "on" or "off" },
+    {
+      "fps_limit",
+      cap.fps_limit > 0
+          and ("%d Hz (optional application frame limiter, src/core/pacer.lua)"):format(
+            cap.fps_limit
+          )
+        or "off",
+    },
+    { "pacing", pacing.text },
     { "post", info.post },
     { "window", info.window },
     {
@@ -860,7 +1004,14 @@ function M.report(cap, info)
     },
     {
       "update_ms",
-      ("p50=%.3f p95=%.3f max=%.3f%s"):format(up.p50, up.p95, up.max, over(up)),
+      ("p50=%.3f p95=%.3f max=%.3f%s (frames that ran a tick; %d of %d frames ran none)"):format(
+        up.p50,
+        up.p95,
+        up.max,
+        over(up),
+        cap.idle_frames,
+        iv.n
+      ),
     },
     {
       "draw_submit_ms",
@@ -878,6 +1029,10 @@ function M.report(cap, info)
     { "events_ms", mean_max(cap.events) },
     { "instrumentation_ms", mean_max(cap.instr) .. " (recording + getStats, inside the interval)" },
     { "unaccounted_ms", mean_max(cap.unaccounted) },
+    {
+      "limiter_ms",
+      cap.fps_limit > 0 and (mean_max(cap.limiter) .. " (the frame limiter's sleep)") or "n/a",
+    },
     {
       "controlled_gc_ms",
       ("start=%s end=%s (2 full cycles each; instrumentation, never a frame interval)"):format(
@@ -908,7 +1063,7 @@ function M.report(cap, info)
     {
       "stats_storage",
       (
-        "bounded: %d histogram bins + 6 counters + %d long-interval slots,"
+        "bounded: %d histogram bins + 7 counters + %d long-interval slots,"
         .. " preallocated before the warm-up"
       ):format(
         cap.interval.nbins + cap.update.nbins + cap.draw.nbins + cap.present.nbins,
@@ -929,7 +1084,15 @@ function M.report(cap, info)
   -- breakdown; then how many of those over the missed limit each component
   -- dominates.
   local long = M.long_intervals(cap)
-  local dom = { instr = 0, events = 0, update = 0, draw = 0, present = 0, unaccounted = 0 }
+  local dom = {
+    instr = 0,
+    events = 0,
+    update = 0,
+    draw = 0,
+    present = 0,
+    limiter = 0,
+    unaccounted = 0,
+  }
   local over_limit = 0
   for _, e in ipairs(long) do
     if e.interval > cap.missed_limit then
@@ -943,7 +1106,7 @@ function M.report(cap, info)
     (
       "%d kept of %d frames (the longest; %d preallocated slots); %d of all frames over the"
       .. " %.2f ms limit, %d of them kept; largest part of the kept ones over the limit:"
-      .. " present=%d unaccounted=%d update=%d draw=%d events=%d instrumentation=%d"
+      .. " present=%d unaccounted=%d update=%d draw=%d events=%d instrumentation=%d%s"
     ):format(
       #long,
       iv.n,
@@ -956,7 +1119,8 @@ function M.report(cap, info)
       dom.update,
       dom.draw,
       dom.events,
-      dom.instr
+      dom.instr,
+      cap.fps_limit > 0 and (" limiter=%d"):format(dom.limiter) or ""
     ),
   }
   for i, e in ipairs(long) do
@@ -964,8 +1128,7 @@ function M.report(cap, info)
       ("long_interval_%02d"):format(i),
       (
         "interval=%.3f frame=%d tick=%d elapsed_s=%.3f instrumentation=%.3f events=%.3f"
-        .. " update=%.3f draw=%.3f present=%.3f unaccounted=%.3f heap_kib=%.1f"
-
+        .. " update=%.3f draw=%.3f present=%.3f%s unaccounted=%.3f heap_kib=%.1f"
       ):format(
         e.interval,
         e.frame,
@@ -976,6 +1139,7 @@ function M.report(cap, info)
         e.update,
         e.draw,
         e.present,
+        cap.fps_limit > 0 and (" limiter=%.3f"):format(e.limiter) or "",
         e.unaccounted,
         e.heap_kib
       ),

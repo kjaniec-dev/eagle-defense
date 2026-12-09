@@ -46,6 +46,9 @@ function App.load(argv)
     end
   end
   App.loop = loop_mod.new()
+  -- optional frame limiter (rendering only; off unless --fps-limit=N)
+  App.pacer = App.opts.fps_limit and require("src.core.pacer").new(App.opts.fps_limit) or nil
+  App.limiter_s = 0
   App.mapper = mapper_mod.new(bindings)
   App.devices = devices_mod.new(bindings)
   App.screen = screen_mod.new()
@@ -79,7 +82,12 @@ function App.load(argv)
     App.cap = perf.new(App.opts)
     -- reused every frame, so the recording itself allocates nothing
     App.perf_f = { stats = {} }
-    App.perf_env = { gc = collectgarbage, refresh = App.perf_refresh, clock = love.timer.getTime }
+    App.perf_env = {
+      gc = collectgarbage,
+      refresh = App.perf_refresh,
+      vsync = App.perf_vsync,
+      clock = love.timer.getTime,
+    }
     ctx.debug_hud = false
     if ctx.stage then
       -- the stage workload (G4 C6): the real stage with its bot players,
@@ -244,7 +252,12 @@ local function perf_frame(t_events, t_update, t_draw, t_stats, t_present, t_pres
   f.overlay = App.overlay_on
   f.tick = App.loop.tick
   f.dropped = App.loop.dropped
+  -- the limiter's sleep after the previous present, inside this interval
+  f.limiter = App.limiter_s
   local done = perf.record(App.cap, f, App.perf_env)
+  if App.cap.started and not App.sample_started then
+    App.sample_started = os.date("%Y-%m-%d %H:%M:%S %z")
+  end
   if not done then
     return
   end
@@ -266,6 +279,7 @@ local function perf_frame(t_events, t_update, t_draw, t_stats, t_present, t_pres
     display = ("%d of %d (%s) desktop=%dx%d"):format(App.display_info()),
     keys_ignored = App.keys_ignored,
     coverage = App.cov,
+    sample_started = App.sample_started,
   })
   local lines = {}
   for _, fld in ipairs(rep.fields) do
@@ -298,6 +312,12 @@ App.perf_frame = perf_frame
 function App.perf_refresh()
   local _, _, flags = love.window.getMode()
   return flags.refreshrate or 0
+end
+
+-- Whether vsync is on (as the window reports it, not as requested).
+function App.perf_vsync()
+  local _, _, flags = love.window.getMode()
+  return flags.vsync ~= 0
 end
 
 local function smoke_report(window_image)
@@ -617,6 +637,12 @@ function App.joystickremoved(js)
 end
 
 -- Custom main loop: fixed-step simulation, one render per frame.
+-- Refresh-rate independence (G4_PLAN §19): the simulation advances only in
+-- fixed 1/60 s ticks from the accumulated wall time (src/core/loop.lua),
+-- input is sampled once per tick, and the presentation advances per tick;
+-- a frame only draws the current state. So the display's refresh rate,
+-- vsync and the optional frame limiter change how often that state is
+-- drawn, never the game.
 function App.run()
   -- luacheck: push ignore 143 (parseGameArguments exists in LÖVE 11 but not in the luacheck std)
   App.load(love.arg.parseGameArguments(arg))
@@ -659,7 +685,15 @@ function App.run()
     if App.exit_code ~= nil then
       return App.exit_code
     end
-    if not App.perf_mode then
+    if App.pacer then
+      -- the optional frame limiter: wait for the next frame's start
+      local s0 = love.timer.getTime()
+      local wait = App.pacer:delay(s0)
+      if wait > 0 then
+        love.timer.sleep(wait)
+      end
+      App.limiter_s = love.timer.getTime() - s0
+    elseif not App.perf_mode then
       love.timer.sleep(0.001) -- (perf runs measure the loop without it)
     end
   end

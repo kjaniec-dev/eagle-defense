@@ -6,8 +6,8 @@
 #   /bin/bash tools/g4_native_acceptance.sh <REVIEWED_HEAD_SHA> [STEP ...]
 #
 # STEP: all (default) | gate | soak. `all` runs the gate (make check, 15-25
-# minutes) and the 60 Hz soak on the stage02-2p workload (a setup
-# preflight of about 20 s, then 10 minutes:
+# minutes) and the soak on the stage02-2p workload at the display's own
+# refresh rate (a setup preflight of about 20 s, then 10 minutes:
 # `--soak=600 --stage=2 --players=2 --vsync=on`). The manual playtest of
 # stages 01 and 02 in 1P and 2P is separate (G4-macos.md §4).
 #
@@ -17,11 +17,21 @@
 # with SUMMARY.txt, SHA256SUMS and a .tar.gz; the gate uses its own build
 # directory; every smoke log must be one SMOKE OK of this execution; every
 # file must be newer than the start stamp. The soak needs AC power and Low
-# Power Mode off (else SETUP INVALID), and it must report and present at
-# G4_ACCEPT_EXPECT_HZ (default 60 on macOS; within 5 %). A short setup
-# preflight with the soak's own arguments checks the refresh rate, the
-# physical pixels, post and vsync before the measured soak starts (native
-# findings N1), so a wrong display setup costs seconds, not ten minutes.
+# Power Mode off (else SETUP INVALID). A short setup preflight with the
+# soak's own arguments checks the physical pixels, post and vsync before
+# the measured soak starts (native findings N1), so a wrong setup costs
+# seconds, not ten minutes.
+#
+# Refresh-rate independence (owner decision 2026-12-09, G4_PLAN §19): the
+# soak runs at whatever refresh rate the window's display has (60, 120 Hz
+# ProMotion, 144, 240, ...), with every display connected; no refresh rate
+# is required and none is rejected. The preflight and the soak report the
+# rate the display reports, the rate the frames were presented at and the
+# pacing class (fixed refresh, variable or unmatched refresh, frame limit,
+# uncapped; src/app/perf.lua), and the perf report judges the frame pacing
+# against that rate. G4_ACCEPT_EXPECT_HZ=N (optional, unset by default)
+# still turns a different rate into SETUP INVALID, for a targeted check
+# only.
 #
 # The soak must run at the required physical resolution 2560x1440 with
 # post-processing on (lights and bloom) and the Balanced preset, vsync on
@@ -126,13 +136,10 @@ case "$SOAK_WINDOW" in
   [1-9][0-9][0-9]x[1-9][0-9][0-9] | [1-9][0-9][0-9][0-9]x[1-9][0-9][0-9] | [1-9][0-9][0-9][0-9]x[1-9][0-9][0-9][0-9]) ;;
   *) die "G4_ACCEPT_WINDOW must be WxH in points, got '$SOAK_WINDOW'" ;;
 esac
-# the soak's required refresh rate (C7: 60 Hz) on macOS unless overridden;
-# the Xvfb self-test has none unless G4_ACCEPT_EXPECT_HZ is set
-if [[ $SELFTEST == 1 ]]; then
-  EXPECT_HZ="${G4_ACCEPT_EXPECT_HZ:-}"
-else
-  EXPECT_HZ="${G4_ACCEPT_EXPECT_HZ:-60}"
-fi
+# an optional required refresh rate (targeted checks only): unset by
+# default on every platform, the soak runs at the display's own rate
+# (owner decision 2026-12-09; G4_PLAN §19)
+EXPECT_HZ="${G4_ACCEPT_EXPECT_HZ:-}"
 case "$EXPECT_HZ" in
   "" | [1-9] | [1-9][0-9] | [1-9][0-9][0-9]) ;;
   *) die "G4_ACCEPT_EXPECT_HZ must be a refresh rate in Hz, got '$EXPECT_HZ'" ;;
@@ -214,7 +221,7 @@ if [[ "$OS" == "Darwin" ]]; then
   ONLINE="$(grep -c 'Online: Yes' "$OUT/env/displays.txt")"
   LOWPOWER="$(pmset -g 2>/dev/null | awk '$1 == "lowpowermode" { print $2 }')"
   if pmset -g batt 2>/dev/null | grep -q "AC Power"; then AC=yes; else AC=no; fi
-  note "displays online: $ONLINE; lowpowermode: ${LOWPOWER:-unknown}; AC power: $AC; expected refresh: ${EXPECT_HZ:-not set}"
+  note "displays online: $ONLINE; lowpowermode: ${LOWPOWER:-unknown}; AC power: $AC; expected refresh: ${EXPECT_HZ:-any, the window display rate}"
   [[ "$AC" == yes ]] || SETUP_PROBLEM="not on AC power"
   case "${LOWPOWER:-}" in
     0) ;;
@@ -222,7 +229,7 @@ if [[ "$OS" == "Darwin" ]]; then
     *) SETUP_PROBLEM="${SETUP_PROBLEM:+$SETUP_PROBLEM; }Low Power Mode is on ($LOWPOWER)" ;;
   esac
 else
-  note "displays: (self-test) Xvfb; expected refresh: ${EXPECT_HZ:-not set}"
+  note "displays: (self-test) Xvfb; expected refresh: ${EXPECT_HZ:-any, the window display rate}"
 fi
 git log -1 --format='commit %H%n%an %ad%n%s' >"$OUT/env/git.txt"
 
@@ -266,10 +273,11 @@ step_gate() {
 
 # setup_check NAME REPORT: the required acceptance setup as the perf report
 # REPORT measured it, never assumed (G4 review; native findings N1): the
-# refresh rate the display mode reports and the rate the frames were
-# presented at (G4_ACCEPT_EXPECT_HZ, within 5 %), the physical pixels, the
-# post effects with the Balanced preset, and vsync. Returns 1 (and notes
-# SETUP INVALID) when any of them differs.
+# physical pixels, the post effects with the Balanced preset, and vsync;
+# with G4_ACCEPT_EXPECT_HZ set, also the refresh rate the display mode
+# reports and the rate the frames were presented at (within 5 %). The
+# refresh rate, the measured rate and the pacing class are always noted.
+# Returns 1 (and notes SETUP INVALID) when any requirement differs.
 setup_check() {
   local name="$1" rep_file="$2" bad=0 rep meas win post vs
   if [[ -n "$EXPECT_HZ" ]]; then
@@ -290,7 +298,7 @@ setup_check() {
   win="$(sed -n 's/^window: \([0-9][0-9]*x[0-9][0-9]*\)@.*/\1/p' "$rep_file" | head -1)"
   post="$(sed -n 's/^post: //p' "$rep_file" | head -1)"
   vs="$(sed -n 's/^vsync: //p' "$rep_file" | head -1)"
-  note "  $name: setup: physical ${win:-none} (required $REQUIRED_PX); post ${post:-none}; vsync ${vs:-none}; $(grep -E '^(refresh_hz|refresh_measured_hz|display):' "$rep_file" | tr '\n' ';')"
+  note "  $name: setup: physical ${win:-none} (required $REQUIRED_PX); post ${post:-none}; vsync ${vs:-none}; $(grep -E '^(refresh_hz|refresh_measured_hz|fps_limit|pacing|display):' "$rep_file" | tr '\n' ';')"
   case "$post" in
     "$REQUIRED_POST"*) post=ok ;;
   esac
@@ -315,7 +323,7 @@ perf_run() {
   app "$secs" "$d/$name.log" "$@" --perf-out="$d/$name.txt"
   code=$?
   note "  $name: $(grep -E '^PERF ' "$d/$name.log" | head -1)"
-  note "  $name: $(grep -E '^(refresh_hz|refresh_measured_hz|window|display|overlay|keys_ignored|interval_ms|missed_vsync_proxy|present_ms|controlled_gc_ms|long_intervals|timing_budgets):' "$d/$name.txt" 2>/dev/null | tr '\n' ';')"
+  note "  $name: $(grep -E '^(sample_started|refresh_hz|refresh_measured_hz|fps_limit|pacing|window|display|overlay|keys_ignored|interval_ms|missed_vsync_proxy|update_ms|present_ms|controlled_gc_ms|long_intervals|timing_budgets):' "$d/$name.txt" 2>/dev/null | tr '\n' ';')"
   note "  $name: longest: $(grep -E '^long_interval_01:' "$d/$name.txt" 2>/dev/null | sed 's/^long_interval_01: //')"
   note "  $name: $(grep -E '^(workload|draw_submit_ms|draw_calls|canvas_switches|texture_mib|lua_heap_growth_kib|sim_ticks|active_ticks|terminal_ticks|restarts|occupancy|combat|structural|problems):' "$d/$name.txt" 2>/dev/null | tr '\n' ';')"
   if ! grep -q '^PERF ' "$d/$name.log" || [[ ! -s "$d/$name.txt" ]]; then
@@ -329,8 +337,8 @@ perf_run() {
 }
 
 # --- soak: the stage02-2p workload, 10 minutes, vsync on, 1440p ---------
-# Setup preflight (native findings N1): the refresh rate, physical pixels,
-# post effects and vsync are known only to the LÖVE window itself (the
+# Setup preflight (native findings N1): the physical pixels, post effects,
+# vsync and the refresh rate are known only to the LÖVE window itself (the
 # window opens on the main display, whatever the other displays run at), so
 # a short soak with the soak's own arguments measures them first, in about
 # PREFLIGHT_SECONDS + 15 s. A setup the long soak would report as SETUP
