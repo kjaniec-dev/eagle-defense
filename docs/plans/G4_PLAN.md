@@ -539,4 +539,10 @@ This run is valid native evidence of gameplay, workload and structural behaviour
 
 ### 20.4 Closeout scope
 
-Documentation only: no additional native soak, no native gate rerun, no renderer, simulation, tuning, golden, shader or asset change. G4 still requires the owner's manual gameplay acceptance (`docs/acceptance/G4-macos.md` §B, B1–B8) and an explicit merge authorisation. G5 is not started.
+Documentation only: no additional native soak, no native gate rerun, no renderer, simulation, tuning, golden, shader or asset change. The owner's manual gameplay acceptance followed (§20.5). G4 still requires an explicit merge authorisation. G5 is not started.
+
+### 20.5 Owner manual gameplay acceptance (2026-12-09)
+
+At the reviewed HEAD `992f9e5b326a5acd2ed01ab42561d09de8e8c701` (Draft PR #6) the owner recorded: **B1 PASS** (enemy spawning and 1P cap), **B2 PASS** (HQ destruction, defeat and restart), **B3 PASS** (2P, respawn and stage completion), **B4 PASS** (enemy archetypes, armor and destruction), **B5 PASS** (smooth gameplay, effects and readable HUD), **B6 APPROVED** (difficulty and balance appropriate), **B7 NOT TESTED** (optional gamepad), **B8 PASS** (F8 recording in 1P with P2 input). Notes: none. Tuning changes: none. **Owner manual gameplay acceptance: APPROVED.**
+
+Preserved unchanged: all original native verdicts (§18, §19, §20.1) and the G4-only exception D-R1 (§20.2). The open pre-release risks of §20.3 stay open: 1440p performance validation, frame pacing, N3, restart hitch and interpolation. This acceptance is documentation only (no test, native run, tuning or code change). Merge only on a separate, explicit owner authorisation; G5 is not started.
