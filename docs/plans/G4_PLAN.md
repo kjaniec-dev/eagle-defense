@@ -504,3 +504,39 @@ Reported separately, without reruns or silent waivers. Prepared options:
 - **D-R2, catch-up limit** (dropped time): raising `max_steps` from 5 to 8 (133 ms) would turn a stall below 133 ms into a catch-up of up to 8 ticks in one frame instead of dropped time. This changes how the game recovers from a hitch (deterministic; no golden or replay change), so it needs owner approval.
 - **D-R3, restart hitch** (41–57 ms update on a stage restart): unchanged in G4; G5/G8 can build the next stage behind a transition.
 - **D-R4, motion judder at 75/100/144/165 Hz**: presentation-only interpolation (`loop:alpha()`) or a matching frame limit, as a G8 setting.
+
+## 20. Final native soak and owner closeout (2026-12-09)
+
+### 20.1 Final native soak (NATIVE, owner's run; not re-run)
+
+Set `native-evidence/g4-native-321aea6b854c-20261209-134736/` at the reviewed HEAD `321aea6b854ca12e8bac96fefb8094c216671bd6` (worktree clean), Apple M3 Pro, macOS 27.2.1, LÖVE 11.5, AC power, Low Power Mode off, four displays online. Steps: `soak` only (§19.4). Evidence and hashes: `docs/evidence/G4.md` § Final native soak.
+
+**Original results, preserved unchanged:**
+- Runner **exit 1** (`failed steps: 1`); soak `PERF FAIL mode=soak structural=OK problems=0 timing=FAIL`; soak step `exit=3`, **SETUP INVALID** ("this run does NOT count as the 1440p acceptance").
+- Timing FAIL: missed-vsync proxy **727 of 71,499 = 1.017 %** (budget 0.1 %); longest frame interval **80.772 ms** (budget 50 ms), of which `present` 78.347 ms; **31 of the 32** longest retained intervals are present-dominated (the other one, 41.350 ms with update 35.536 ms, is at tick 28534, which is one of the benchmark restarts listed in §19.1).
+- Setup FAIL: the 5 s preflight ran on **display 1 of 4** at physical **2560 × 1440, DPI 2.00** (valid setup, preflight `exit=0`); the measured soak ran on **display 4 of 4** at physical **1280 × 720, DPI 1.00**.
+- The stalls are **not** attributed to macOS, ProMotion, the drivers or the external monitors.
+
+**Accepted technical results (owner, 2026-12-09):** preflight passed at the native 120 Hz with four displays connected; structural verdict OK, zero problems; 36,000 simulation ticks in 600.00 s, 0.000 s dropped; update p95 0.348 ms (frames that ran a tick); draw submission p95 2.745 ms; draw calls max **81** / 100 (N2 confirmed natively); canvas switches max 12 / 12; texture memory constant 9.53 MiB; retained Lua heap growth 97.7 KiB; workload complete (12 restarts, 162 kills, 87 armor hits, 2,356 destroyed cells, cap 6 reached); isolation OK.
+
+This run is valid native evidence of gameplay, workload and structural behaviour **at the resolution it actually ran (physical 1280 × 720)**. It is **not** a successful 1440p performance acceptance.
+
+### 20.2 Owner decisions (2026-12-09)
+
+- **D-R1:** a narrowly scoped **G4 release-gate exception** for (a) the recorded presentation timing failures of this soak (missed-vsync proxy 1.017 %, longest interval 80.772 ms) and (b) the missing final 1440p performance proof. It applies **only to G4 and to the reviewed implementation `321aea6`**. It does not lower any global budget (update p95 ≤ 2 ms, draw submission p95 ≤ 4 ms, draw calls ≤ 100, canvas switches ≤ 12, heap growth ≤ 256 KiB, no dropped time, missed-vsync proxy ≤ 0.1 %, longest interval ≤ 50 ms all stand) and does not establish a successful 1440p soak. The FAIL and SETUP INVALID verdicts stay as recorded. Like G3 F-02, it is not carried into later milestones.
+- **D-R2:** the five-tick catch-up limit (`max_steps` 5) is retained.
+- **D-R3:** stage-restart optimisation is deferred to G5 / G8.
+- **D-R4:** presentation interpolation is deferred to G8.
+- **N3 (infrastructure finding):** the preflight and the soak opened on different displays with different physical framebuffers (display 1, 2560 × 1440 @ 2.00 vs display 4, 1280 × 720 @ 1.00), so a valid preflight did not guarantee a valid soak. Future benchmark sessions must select and validate their actual display and physical framebuffer **automatically**, without requiring the owner to change system settings. Not implemented in G4 (no runner change in this closeout).
+
+### 20.3 Remaining release risks (open; required before release)
+
+1. **Final 1440p performance validation**: no native soak has yet passed at physical 2560 × 1440 with the G4 workload.
+2. **Frame pacing**: present-dominated stalls up to 80.8 ms (native, 120 Hz, four displays) remain unexplained; the missed-vsync proxy is 10× its budget. Investigation required before release.
+3. **Benchmark display selection (N3)**: the runner must pin and verify the display it measures.
+4. **Restart hitch** (D-R3): stage restarts produced update-dominated frame intervals up to 56.7 ms at `f44dd22` and 41.35 ms (update 35.536 ms) in the final soak.
+5. **Motion judder at refresh rates that are not a multiple of 60** (D-R4): no interpolation.
+
+### 20.4 Closeout scope
+
+Documentation only: no additional native soak, no native gate rerun, no renderer, simulation, tuning, golden, shader or asset change. G4 still requires the owner's manual gameplay acceptance (`docs/acceptance/G4-macos.md` §B, B1–B8) and an explicit merge authorisation. G5 is not started.

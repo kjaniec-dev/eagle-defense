@@ -4,6 +4,8 @@ Fill this in on the owner's MacBook Pro (Apple M3 Pro), in **one session** at th
 
 **Status:** first native run at `f44dd22` (2026-12-08): gate **accepted**; soak **FAIL / SETUP INVALID** (120 Hz display; draw calls max 102). Fixed in the native findings pass (G4_PLAN §18: N1 setup preflight, N2 stamp atlas). Two soak attempts at `59a1c8c` (2026-12-09 09:44 and 09:50) stopped at the preflight: **SETUP INVALID: reported 120 Hz (expected 60)**, as the rule then required; the measured soak was not run. Those verdicts stand. **Owner decision 2026-12-09 (G4_PLAN §19): refresh-rate independence.** The 60 Hz requirement is removed: the soak runs at the display's own refresh rate with every monitor connected. Next: **one** final native soak in the normal workstation configuration (§A).
 
+**Final native soak, 2026-12-09, at `321aea6` (set `g4-native-321aea6b854c-20261209-134736`; G4_PLAN §20, `docs/evidence/G4.md` § Final native soak):** runner **exit 1**; `PERF FAIL structural=OK problems=0 timing=FAIL` (missed-vsync proxy 1.017 % > 0.1 %, longest interval 80.772 ms > 50 ms, 31 of the 32 longest present-dominated) and **SETUP INVALID** (preflight on display 1 at physical 2560 × 1440 @ 2, soak on display 4 at physical 1280 × 720 @ 1). These verdicts stand. The owner accepted the structural, simulation and workload results (36,000 ticks, 0 dropped, draw calls max 81, heap 97.7 KiB) and granted the narrow **G4-only exception D-R1** for the recorded presentation timing failures and the missing 1440p proof; no budget is lowered and no 1440p soak is claimed. Final 1440p performance validation and a frame-pacing investigation remain required before release. **No further native soak or gate for G4.** Remaining: the manual playtest (§B) and the owner sign-off (§C).
+
 ## A. Automated part: the final soak (about 12 minutes)
 
 Preconditions: AC power, Low Power Mode off, a clean checkout of the reviewed HEAD, LÖVE 11.5 in `/Applications`. **The normal workstation configuration:** all four monitors connected, every display at its native refresh rate (the built-in ProMotion display at its default), no display setting changed for the test. The window opens on the main display (the one with the menu bar), whatever its refresh rate.
@@ -53,7 +55,7 @@ love . --stage=2 --players=2     # B5
 
 ## C. Owner sign-off
 
-- Automated part (A): PASS / FAIL, set `g4-native-…`, refresh rate and pacing class:
+- Automated part (A): **FAIL / SETUP INVALID as recorded, closed by the owner's G4-only exception D-R1 (2026-12-09)**; set `g4-native-321aea6b854c-20261209-134736`; 120 Hz reported and measured, `pacing: fixed refresh`; soak on display 4 at physical 1280 × 720 @ 1 (not a 1440p acceptance).
 - Playtest (B1–B8):
 - Tuning changes requested (exact values, if any):
 - Owner acceptance: APPROVED / NOT APPROVED, date:
