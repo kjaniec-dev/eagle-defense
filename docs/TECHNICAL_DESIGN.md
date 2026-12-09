@@ -42,8 +42,9 @@ There is a custom `love.run`:
 - Fixed step `DT = 1/60`. An accumulator collects frame time.
 - The frame delta is clamped to 0.25 s, with at most 5 sim ticks per rendered frame. This prevents a spiral of death.
 - Input is sampled **once per tick** into an immutable `InputFrame`.
-- The renderer draws the latest sim state **without interpolation**, which is the arcade-authentic choice. Interpolation can be revisited in G3 for 120/144 Hz displays as a presentation-only option.
-- VSync is on by default. A debug overlay (F3) shows FPS, tick count, frame time, sim time and draw calls.
+- The renderer draws the latest sim state **without interpolation**, which is the arcade-authentic choice. Interpolation stays a presentation-only option for G8 (at refresh rates that are not a multiple of 60, a state is shown for an uneven number of refreshes).
+- VSync is on by default (`--vsync=on|off`). An optional application frame limiter (`--fps-limit=N`, 30–1000 Hz, `src/core/pacer.lua`, default off) paces rendering only; player-facing vsync and limit settings come with G8. A debug overlay (F3) shows FPS, tick count, frame time, sim time and draw calls.
+- **Refresh-rate independence (owner decision 2026-12-09, G4_PLAN §19).** The game adapts to the player's display: 60, 75, 100, 120, 144, 165 and 240 Hz, mixed-refresh multi-monitor setups, ProMotion and variable refresh, with no OS display change required. The simulation never sees a frame delta; input is sampled per tick with press latching; the presentation (effects, animation, HUD counters, terrain cache updates) advances per tick and `draw` only reads. So gameplay speed, AI, collisions and replays are identical at every rendering rate (`tests/app/cadence_spec.lua`). Only a frame longer than the catch-up limit (5 ticks, about 83 ms) drops time: the game is delayed for that moment, never changed. Frame pacing is judged against the display's own rate (`src/app/perf.lua` `pacing`: fixed refresh, variable or unmatched refresh, frame limit, uncapped).
 
 ## 4. Module layout and dependency rules
 

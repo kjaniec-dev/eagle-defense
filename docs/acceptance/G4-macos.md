@@ -2,28 +2,30 @@
 
 Fill this in on the owner's MacBook Pro (Apple M3 Pro), in **one session** at the reviewed HEAD (G4_PLAN §15.9). Sandbox evidence (Linux, Xvfb, Mesa llvmpipe software GL) does **not** count here: it proves structure (rules, determinism, coverage, passes, draw calls) but never native rendering, GPU timing, frame pacing or controller behaviour. Plan: `docs/plans/G4_PLAN.md` §15 (contract) and §16 (as built); sandbox evidence: `docs/evidence/G4.md`.
 
-**Status:** first native run at `f44dd22` (2026-12-08): gate **accepted**; soak **FAIL / SETUP INVALID** (120 Hz display; draw calls max 102). Fixed in the native findings pass (G4_PLAN §18: N1 setup preflight, N2 stamp atlas). Next: the native regression checks and one 600 s soak at an actual 60 Hz, at the HEAD named by the owner's final decision.
+**Status:** first native run at `f44dd22` (2026-12-08): gate **accepted**; soak **FAIL / SETUP INVALID** (120 Hz display; draw calls max 102). Fixed in the native findings pass (G4_PLAN §18: N1 setup preflight, N2 stamp atlas). Two soak attempts at `59a1c8c` (2026-12-09 09:44 and 09:50) stopped at the preflight: **SETUP INVALID: reported 120 Hz (expected 60)**, as the rule then required; the measured soak was not run. Those verdicts stand. **Owner decision 2026-12-09 (G4_PLAN §19): refresh-rate independence.** The 60 Hz requirement is removed: the soak runs at the display's own refresh rate with every monitor connected. Next: **one** final native soak in the normal workstation configuration (§A).
 
-## A. Automated part: gate and 60 Hz soak (about 30–40 minutes)
+## A. Automated part: the final soak (about 12 minutes)
 
-Preconditions: AC power, Low Power Mode off, a clean checkout of the reviewed HEAD, LÖVE 11.5 in `/Applications`, and the display the game window opens on running at **60 Hz**. The window opens on the **main display** (the one with the menu bar). On a MacBook Pro the built-in ProMotion display runs at 120 Hz by default, so either set it to 60 Hz (System Settings → Displays → built-in display → Refresh Rate: 60 Hertz) or make a 60 Hz external display the main display (System Settings → Displays → Arrange…, drag the menu bar). The first G4 native run (`f44dd22`, 2026-12-08) opened on the built-in display at 120 Hz with four displays connected and was SETUP INVALID.
+Preconditions: AC power, Low Power Mode off, a clean checkout of the reviewed HEAD, LÖVE 11.5 in `/Applications`. **The normal workstation configuration:** all four monitors connected, every display at its native refresh rate (the built-in ProMotion display at its default), no display setting changed for the test. The window opens on the main display (the one with the menu bar), whatever its refresh rate.
 
 ```sh
 git fetch origin && git checkout g4/enemies-hq && git pull --ff-only
-G4_ACCEPT_EXPECT_HZ=60 /bin/bash tools/g4_native_acceptance.sh <REVIEWED_HEAD_SHA>
+/bin/bash tools/g4_native_acceptance.sh <REVIEWED_HEAD_SHA> soak
 ```
 
-It runs:
+Only the `soak` step is required (owner decision 2026-12-09): the native gate was accepted at `f44dd22` and the simulation has not changed since (G4_PLAN §19.4). Do not set `G4_ACCEPT_EXPECT_HZ` (it would make any other refresh rate SETUP INVALID; it is for targeted checks only).
+
+The runner's steps (`all` runs both):
 1. **gate**: `make check` in its own build directory (22.5 minutes in the sandbox under software GL; the G3 native gate took about 15): fmt-check, lint, the full busted suite (including the G4 fuzz gate tier), level validation and the smoke at every size: G1, G2, G3 and the new `stage01` target, post on and off, plus the injected-keys run. The G1–G3 smoke hashes must stay `581f15d4`, `ac2a42a0` and `615951bb`; the stage pin is `f6f0f0c0`.
-2. **soak**: first a **setup preflight** (native findings N1, about 20 s): a 5 s soak with the soak's own arguments. Its report shows the refresh rate the window's display reports and the rate it actually presents at, the physical pixels, post and vsync; anything other than 60 Hz (`G4_ACCEPT_EXPECT_HZ`, default 60 on macOS), physical 2560 × 1440, post on with Balanced and vsync on stops the runner with **SETUP INVALID** before the measured soak (exit 1, `step setup preflight: exit=3`): fix the setup and run `... tools/g4_native_acceptance.sh <SHA> soak` again. Then the measured soak `love . --soak=600 --stage=2 --players=2 --window=1280x720 --vsync=on --post=on --preset=balanced`, the real stage 02 in 2P (6-enemy cap) driven by the stage bot, with benchmark-only restarts; its own report is checked the same way afterwards.
+2. **soak**: first a **setup preflight** (native findings N1, about 20 s): a 5 s soak with the soak's own arguments. Its report shows the refresh rate the window's display reports, the rate it actually presents at and the pacing class, the physical pixels, post and vsync; anything other than physical 2560 × 1440, post on with Balanced and vsync on stops the runner with **SETUP INVALID** before the measured soak (exit 1, `step setup preflight: exit=3`): fix the setup and run `... tools/g4_native_acceptance.sh <SHA> soak` again. The refresh rate is reported, never rejected. Then the measured soak `love . --soak=600 --stage=2 --players=2 --window=1280x720 --vsync=on --post=on --preset=balanced`, the real stage 02 in 2P (6-enemy cap) driven by the stage bot, with benchmark-only restarts; its own report is checked the same way afterwards.
 
 **Required setup (G4 review):** the soak counts only at a **physical 2560 × 1440** window with post-processing on (lights and bloom) and the **Balanced** preset, vsync on. `1280x720` is in points: a Retina display at 2× makes it 2560 × 1440 physical. The runner reads the report's physical `window:` line and marks any other size (or post off, another preset, vsync off) **SETUP INVALID** (exit 3); such a run does not count. On a display at 1× scale set `G4_ACCEPT_WINDOW=2560x1440`.
 
 Evidence goes to `native-evidence/g4-native-<sha12>-<stamp>/` (SUMMARY.txt, SHA256SUMS, .tar.gz). Send the archive or the SUMMARY.txt.
 
-**Pass criteria (soak):** the summary's `setup:` line says `physical 2560x1440 (required 2560x1440); post lights=on,bloom=on,preset=balanced,…; vsync on`, and the PERF line says `structural=OK` (this includes the C6 coverage: terminal ticks ≤ 1 %, the cap of 6 reached, kills, armor hits, terrain destruction and spawns all present) and `timing=OK`: update p95 ≤ 2 ms, draw submission p95 ≤ 4 ms, draw calls ≤ 100, canvas switches ≤ 12, no dropped simulation time, and a present rate within 5 % of 60 Hz. The G3 F-02 exception does **not** apply to G4.
+**Pass criteria (soak):** the summary's `setup:` line says `physical 2560x1440 (required 2560x1440); post lights=on,bloom=on,preset=balanced,…; vsync on`, and the PERF line says `structural=OK` (this includes the C6 coverage: terminal ticks ≤ 1 %, the cap of 6 reached, kills, armor hits, terrain destruction and spawns all present) and `timing=OK`: update p95 ≤ 2 ms (over the frames that ran a simulation tick), draw submission p95 ≤ 4 ms, draw calls ≤ 100, canvas switches ≤ 12, Lua heap growth ≤ 256 KiB, no dropped simulation time, the missed-vsync proxy ≤ 0.1 % of presented frames (against the display's own refresh interval) and no frame interval above 50 ms. The report's `pacing:` line must say `fixed refresh: presenting at the display's N Hz` (the rate the display reports, within 5 %); `variable or unmatched refresh` is never a pass (INCOMPLETE), because LÖVE 11.5 cannot tell variable refresh from frames not held at the display rate. `sim_ticks` must show about 60 Hz whatever the refresh rate. The G3 F-02 exception does **not** apply to G4.
 
-**On a budget failure:** do not rerun. The runner reports it (`PERF FAIL ... timing=FAIL`); report the SUMMARY and stop for a bounded owner decision (G4 authorization: no blind reruns, no silent exceptions).
+**On a budget failure:** do not rerun. The runner reports it (`PERF FAIL ... timing=FAIL`); report the SUMMARY and stop for a bounded owner decision (G4 authorization: no blind reruns, no silent exceptions; prepared options in G4_PLAN §19.5). The report's `sample_started:` line gives the wall-clock start of the sample, so each `long_interval_NN` (`elapsed_s`) can be matched with the system's logs if wanted.
 
 ## B. Manual playtest: stages 01 and 02 in 1P and 2P (about 20–30 minutes)
 
@@ -51,7 +53,7 @@ love . --stage=2 --players=2     # B5
 
 ## C. Owner sign-off
 
-- Automated part (A): PASS / FAIL, set `g4-native-…`:
+- Automated part (A): PASS / FAIL, set `g4-native-…`, refresh rate and pacing class:
 - Playtest (B1–B8):
 - Tuning changes requested (exact values, if any):
 - Owner acceptance: APPROVED / NOT APPROVED, date:
