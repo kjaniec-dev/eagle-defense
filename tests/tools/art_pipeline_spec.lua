@@ -656,3 +656,259 @@ describe("Blender A/B (G3_PLAN §8.2)", function()
     assert.is_true(m.frames_ok)
   end)
 end)
+
+describe("G5 items atlas (WP6a, G5_PLAN §8.3)", function()
+  local out = artbuild.build(read)
+  local items = out.atlases.items
+  local KINDS = { "star", "grenade", "helmet", "clock", "shovel", "tank" }
+
+  local function fresh()
+    return artbuild.build(read)
+  end
+
+  local function find(o, name, variant, frame)
+    for _, im in ipairs(o.atlases.items.images) do
+      if im.name == name and im.variant == variant and im.frame == frame then
+        return im
+      end
+    end
+  end
+
+  local function problems_matching(o, pattern)
+    local n = 0
+    for _, p in ipairs(artrules.check(o).problems) do
+      if p:find(pattern) then
+        n = n + 1
+      end
+    end
+    return n
+  end
+
+  it("is the fifth atlas and the four frozen baselines stay pinned", function()
+    assert.are.same({ "units", "terrain", "fx", "ui", "items" }, out.order)
+    local spec = assert(serialize.decode(read("art/src/atlases.lua")))
+    assert.are.equal(
+      "31473cca6e45dc99e9a0b349fc18658648061d889427199bca4c9e27a1e20aee",
+      spec.atlases.units.frozen_rgba_sha256
+    )
+    assert.are.equal(
+      "7b44ca7c451f252e5cbce0ad582903e176f58fd21b1641d06031e3d5e1284f44",
+      spec.atlases.terrain.frozen_rgba_sha256
+    )
+    assert.are.equal(
+      "f49a24a75b9a003c04c4bb3c81ab0d17e12e460fe6242d69b451e587a3b8f7d1",
+      spec.atlases.fx.frozen_rgba_sha256
+    )
+    assert.are.equal(
+      "8a3d355b7e8ce5cc0db5329b1cd61226f2d84f191f66052a40db750909631845",
+      spec.atlases.ui.frozen_rgba_sha256
+    )
+    assert.is_nil(spec.atlases.items.frozen_rgba_sha256)
+  end)
+
+  it("rebuilds identically and matches the committed quad metadata", function()
+    local again = fresh().atlases.items
+    assert.are.same(items.grid.px, again.grid.px)
+    assert.are.equal(serialize.encode(items.meta), serialize.encode(again.meta))
+    local committed = assert(serialize.decode(assert(read("assets/sprites/items.lua"))))
+    assert.are.equal(serialize.encode(committed), serialize.encode(items.meta))
+    assert.are.equal(128, items.meta.width)
+    assert.are.equal(0, items.meta.height % 8)
+  end)
+
+  it("exposes the quad contract of art/src/items.lua", function()
+    local s = items.meta.sprites
+    assert.are.same(KINDS, s.powerup.variants)
+    assert.are.same({ 20, 20, 2 }, { s.powerup.w, s.powerup.h, s.powerup.frames })
+    assert.are.same({ "ring" }, s.shield.variants)
+    assert.are.same({ 24, 24, 3 }, { s.shield.w, s.shield.h, s.shield.frames })
+    assert.are.same({ "helmet", "clock", "shovel" }, s.hud_effect.variants)
+    assert.are.same({ 9, 9, 1 }, { s.hud_effect.w, s.hud_effect.h, s.hud_effect.frames })
+    for _, k in ipairs(KINDS) do
+      assert.are.equal(2, #s.powerup.rects[k].up, k)
+    end
+    assert.are.equal(3, #s.shield.rects.ring.up)
+    -- every quad lies inside the atlas and no two quads overlap
+    local used = {}
+    for name, info in pairs(s) do
+      for _, dirs in pairs(info.rects) do
+        for _, frames in pairs(dirs) do
+          for _, r in ipairs(frames) do
+            assert.is_true(r[1] >= 0 and r[2] >= 0, name)
+            assert.is_true(r[1] + info.w <= items.meta.width, name)
+            assert.is_true(r[2] + info.h <= items.meta.height, name)
+            for y = r[2], r[2] + info.h - 1 do
+              for x = r[1], r[1] + info.w - 1 do
+                assert.is_nil(used[y * items.meta.width + x], name)
+                used[y * items.meta.width + x] = true
+              end
+            end
+          end
+        end
+      end
+    end
+  end)
+
+  it("takes every colour from the master palette (at most 48) with a clean alpha", function()
+    assert.is_true(out.palette.count <= 48)
+    for _, im in ipairs(items.images) do
+      for i = 1, im.grid.w * im.grid.h do
+        local v = im.grid.px[i]
+        assert.is_true(v == 0 or out.palette.colors[v] ~= nil)
+      end
+    end
+  end)
+
+  it("passes every art rule including powerup, shield and hud_icon", function()
+    local report = artrules.check(out)
+    assert.are.same({}, report.problems)
+    local found = false
+    for _, l in ipairs(report.lines) do
+      found = found or l:find("items powerup: 6 icons", 1, true) ~= nil
+    end
+    assert.is_true(found)
+  end)
+
+  it("draws the power-up plate as a beveled red octagon with a dark outline", function()
+    local pal = out.palette
+    local g = find(out, "powerup", "star", 0).grid
+    -- chamfered corners are transparent, the straight edges are outline
+    assert.are.equal(0, g.px[1])
+    assert.are.equal(0, g.px[20])
+    assert.are.equal(0, g.px[19 * 20 + 1])
+    assert.are.equal(0, g.px[19 * 20 + 20])
+    assert.are.equal(pal.index.void, g.px[0 * 20 + 10 + 1])
+    assert.are.equal(pal.index.void, g.px[10 * 20 + 0 + 1])
+    -- lit NW bevel and shaded SE bevel on the red plate
+    assert.are.equal(pal.index.orange, g.px[1 * 20 + 10 + 1])
+    assert.are.equal(pal.index.crimson, g.px[18 * 20 + 10 + 1])
+    assert.are.equal(pal.index.red, g.px[10 * 20 + 2 + 1])
+  end)
+
+  it("pulses by plate highlight only: same silhouette and glyph, different pixels", function()
+    for _, k in ipairs(KINDS) do
+      local a, b = find(out, "powerup", k, 0).grid, find(out, "powerup", k, 1).grid
+      assert.are.equal(0, artrules.mask_diff(a, b), k)
+      local differ = 0
+      for i = 1, a.w * a.h do
+        if a.px[i] ~= b.px[i] then
+          differ = differ + 1
+        end
+      end
+      assert.is_true(differ >= 8, k .. ": only " .. differ .. " pixels pulse")
+      -- the glyph area (rows and columns 5..14) is identical in both frames
+      for y = 5, 14 do
+        for x = 5, 14 do
+          assert.are.equal(a.px[y * 20 + x + 1], b.px[y * 20 + x + 1], k)
+        end
+      end
+    end
+  end)
+
+  it("keeps the shield cool: never P1 gold, P2 teal or power-up red", function()
+    local pal = out.palette
+    local seen = {}
+    for _, im in ipairs(items.images) do
+      if im.name == "shield" then
+        for i = 1, im.grid.w * im.grid.h do
+          local v = im.grid.px[i]
+          if v ~= 0 then
+            seen[pal.colors[v].name] = true
+            assert.is_nil(artrules.reserved_hue(pal.colors[v]), pal.colors[v].name)
+          end
+        end
+      end
+    end
+    for _, n in ipairs({ "ice2", "foam", "white" }) do
+      assert.is_true(seen[n], n)
+    end
+  end)
+
+  it("every item sprite is original: no frozen-atlas source is reused", function()
+    for _, src in ipairs(items.meta.sources) do
+      assert.are.equal("art/src/items.lua", src)
+    end
+  end)
+
+  describe("rules detect violations (non-vacuous)", function()
+    it("a power-up edge pixel that is not an outline colour", function()
+      local o = fresh()
+      local im = find(o, "powerup", "clock", 0)
+      im.grid.px[0 * 20 + 10 + 1] = o.palette.index.white
+      assert.is_true(problems_matching(o, "outline set") > 0)
+    end)
+
+    it("a plate that loses value contrast against the ground ramp", function()
+      local o = fresh()
+      local saved = o.palette.colors[o.palette.index.red]
+      o.palette.colors[o.palette.index.red] = { name = "red", r = 60, g = 30, b = 40 }
+      assert.is_true(problems_matching(o, "plate red vs ground") > 0)
+      o.palette.colors[o.palette.index.red] = saved
+    end)
+
+    it("a glyph that melts into the plate", function()
+      local o = fresh()
+      for _, f in ipairs({ 0, 1 }) do
+        local im = find(o, "powerup", "tank", f)
+        for i = 1, im.grid.w * im.grid.h do
+          local v = im.grid.px[i]
+          local name = v ~= 0 and o.palette.colors[v].name
+          if name == "white" or name == "steel5" or name == "steel4" then
+            im.grid.px[i] = o.palette.index.red
+          end
+        end
+      end
+      assert.is_true(problems_matching(o, "tank") > 0)
+    end)
+
+    it("a reserved faction hue on a power-up (P1 gold)", function()
+      local o = fresh()
+      local im = find(o, "powerup", "star", 0)
+      im.grid.px[10 * 20 + 10 + 1] = o.palette.index.gold4
+      assert.is_true(problems_matching(o, "reserved hue p1_gold") > 0)
+    end)
+
+    it("pulse frames with different silhouettes or identical pixels", function()
+      local o = fresh()
+      local b = find(o, "powerup", "helmet", 1)
+      b.grid.px[0 * 20 + 0 + 1] = o.palette.index.void
+      assert.is_true(problems_matching(o, "different silhouettes") > 0)
+      o = fresh()
+      local a, b2 = find(o, "powerup", "helmet", 0), find(o, "powerup", "helmet", 1)
+      b2.grid.px = { unpack(a.grid.px) }
+      assert.is_true(problems_matching(o, "pulse frame 2 equals frame 1") > 0)
+    end)
+
+    it("two icons with the same glyph silhouette", function()
+      local o = fresh()
+      for f = 0, 1 do
+        local a, b = find(o, "powerup", "star", f), find(o, "powerup", "grenade", f)
+        b.grid.px = { unpack(a.grid.px) }
+      end
+      assert.is_true(problems_matching(o, "glyph silhouettes") > 0)
+    end)
+
+    it("a shield with a P2 teal pixel or two equal frames", function()
+      local o = fresh()
+      local im = find(o, "shield", "ring", 0)
+      for i = 1, im.grid.w * im.grid.h do
+        if im.grid.px[i] ~= 0 then
+          im.grid.px[i] = o.palette.index.teal3
+          break
+        end
+      end
+      assert.is_true(problems_matching(o, "shield") > 0)
+      o = fresh()
+      local a, b = find(o, "shield", "ring", 0), find(o, "shield", "ring", 1)
+      b.grid.px = { unpack(a.grid.px) }
+      assert.is_true(problems_matching(o, "equals frame") > 0)
+    end)
+
+    it("a HUD icon without its outline", function()
+      local o = fresh()
+      local im = find(o, "hud_effect", "clock", 0)
+      im.grid.px[0 * 9 + 3 + 1] = o.palette.index.white
+      assert.is_true(problems_matching(o, "hud_effect/clock") > 0)
+    end)
+  end)
+end)

@@ -21,7 +21,7 @@ M.REQUIRED = {
   "src/render/lights.lua",
   "src/render/shaders/init.lua",
 }
-M.ATLASES = { "units", "terrain", "fx", "ui" }
+M.ATLASES = { "units", "terrain", "fx", "ui", "items" }
 M.SHADERS = { "composite", "bloom_blur", "bloom_down", "bloom_add", "crt" }
 
 -- Lua patterns of names that must never ship.

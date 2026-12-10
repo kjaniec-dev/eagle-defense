@@ -20,6 +20,7 @@ M.UNITS = "assets/sprites/units.lua"
 M.TERRAIN = "assets/sprites/terrain.lua"
 M.FX = "assets/sprites/fx.lua"
 M.UI = "assets/sprites/ui.lua"
+M.ITEMS = "assets/sprites/items.lua" -- G5 items atlas: power-up icons, shield, HUD effect icons
 
 local cache = {}
 

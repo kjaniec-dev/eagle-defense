@@ -62,6 +62,20 @@ return {
       tool = "love tools/build_sprites (deterministic; checked by make art-check)",
       placeholder = false,
     },
+    ["assets/sprites/items.png"] = {
+      author = "AI agent (Claude, Anthropic), original procedural pixel art (G5 items atlas)",
+      license = "Proprietary game content (NOTICE.md)",
+      source = "art/src/items.lua, tools/lib/artgen/items.lua, art/palette.gpl",
+      tool = "love tools/build_sprites (deterministic; checked by make art-check)",
+      placeholder = false,
+    },
+    ["assets/sprites/items.lua"] = {
+      author = "AI agent (Claude, Anthropic); generated quad metadata",
+      license = "Proprietary game content (NOTICE.md)",
+      source = "art/src/atlases.lua and the sources of assets/sprites/items.png",
+      tool = "love tools/build_sprites (deterministic; checked by make art-check)",
+      placeholder = false,
+    },
     ["assets/sprites/light_lut.png"] = {
       author = "AI agent (Claude, Anthropic); generated palette-ramp light LUT (G3 R3)",
       license = "Proprietary game content (NOTICE.md)",
