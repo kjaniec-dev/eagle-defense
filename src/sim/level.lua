@@ -27,7 +27,9 @@ local units = require("src.sim.units")
 local terrain = require("src.sim.terrain")
 local arena = require("src.sim.arena")
 local archetypes = require("src.sim.archetypes")
+local geom = require("src.sim.geom")
 local hash = require("src.core.hash")
+local hqmod = require("src.sim.hq")
 
 local M = {}
 
@@ -41,18 +43,11 @@ M.MARKERS = { ["1"] = true, ["2"] = true, E = true, H = true }
 M.DUMMY_KINDS = { target = true, turret = true }
 M.MAX_DUMMIES = 14 -- arena.MAX_ENTITIES minus the two players
 
--- HQ position and its brick enclosure, in half-tiles (0-based column, row).
+-- HQ position (half-tiles, 0-based column, row) and its brick enclosure,
+-- re-exported unchanged from src/sim/hq.lua (the single source, G5_PLAN
+-- §5.6.1).
 M.HQ_POS = { 12, 24 }
-M.HQ_ENCLOSURE = {
-  { 11, 23 },
-  { 12, 23 },
-  { 13, 23 },
-  { 14, 23 },
-  { 11, 24 },
-  { 14, 24 },
-  { 11, 25 },
-  { 14, 25 },
-}
+M.HQ_ENCLOSURE = hqmod.ENCLOSURE
 
 local KEYS = {
   campaign = { id = true, env = true, name = true, roster = true, map = true, sequence = true },
@@ -267,6 +262,130 @@ function M.reachable(grid, from, hq)
   return false
 end
 
+-- The two tank-position graphs of V-S (see below): returns
+-- { nodes = 25, open = {...}, closed = {...}, touches = {...} }, each table
+-- indexed 1.. row-major over node (i, j) (index j * nodes + i + 1):
+-- open / closed say whether the node is passable in G_open / G_closed,
+-- touches whether its box overlaps an enclosure block.
+function M.enclosure_graphs(cells, hq)
+  local nodes = M.HALF - 1
+  local half = units.SNAP
+  local tank = units.TANK
+  local n = units.CELLS
+  local steel_blocks = terrain.BLOCKS_TANKS[terrain.CODE.steel + 1]
+  local brick = terrain.CODE.brick
+  local enclosure_cell = {}
+  for _, idx in ipairs(hqmod.enclosure_cells()) do
+    enclosure_cell[idx] = true
+  end
+  -- Tank-blocking, brick excepted (it can be shot away), as in `reachable`.
+  local function blocks_tank(idx, closed)
+    if closed and enclosure_cell[idx] then
+      return steel_blocks
+    end
+    local code = cells[idx]
+    return terrain.BLOCKS_TANKS[code + 1] and code ~= brick
+  end
+  local open_ok, closed_ok, touches = {}, {}, {}
+  for j = 0, nodes - 1 do
+    for i = 0, nodes - 1 do
+      local k = j * nodes + i + 1
+      local x, y = i * half, j * half
+      local open = not geom.overlaps(x, y, tank, tank, hq.x, hq.y, hqmod.SIZE, hqmod.SIZE)
+      local closed, touch = open, false
+      for cy = j * 2, j * 2 + 3 do
+        for cx = i * 2, i * 2 + 3 do
+          local idx = cy * n + cx + 1
+          touch = touch or enclosure_cell[idx] == true
+          open = open and not blocks_tank(idx, false)
+          closed = closed and not blocks_tank(idx, true)
+        end
+      end
+      open_ok[k], closed_ok[k], touches[k] = open, closed, touch
+    end
+  end
+  return { nodes = nodes, open = open_ok, closed = closed_ok, touches = touches }
+end
+
+-- V-S (G5_PLAN §5.6.8, F2): closing the HQ enclosure must not disconnect
+-- the map. Tank positions are the nodes of the 4-neighbour grid on the
+-- half-tile lattice (HALF - 1 = 25 per axis; node (i, j) is the tank box
+-- 256 x 256 u at (128 i, 128 j)). A node is passable when its box overlaps
+-- no tank-blocking terrain other than brick (steel, water and block stop
+-- tanks; brick can be shot away) and does not overlap the HQ box. G_open
+-- takes the cells as the map has them (the enclosure is brick, passable);
+-- G_closed treats the eight enclosure blocks as steel. A non-enclosure
+-- node overlaps none of the eight blocks. Rule: any two non-enclosure
+-- nodes in one component of G_open lie in one component of G_closed. It
+-- compares components, not reachability from the spawns, because a union
+-- over the spawns cannot see a split between two regions that each hold a
+-- spawn. `cells` is the 52 x 52 cell array, `hq` the HQ top-left in u
+-- ({ x, y }). Returns a list of problems (empty when V-S holds), in row-major
+-- order of the offending nodes.
+function M.check_enclosure_connectivity(cells, hq)
+  local g = M.enclosure_graphs(cells, hq)
+  local nodes = g.nodes
+  local open_ok, closed_ok, touches = g.open, g.closed, g.touches
+  -- Component labelling (flood fill in row-major seed order, so labels are
+  -- deterministic).
+  local function label(passable)
+    local comp, count = {}, 0
+    for k = 1, nodes * nodes do
+      if passable[k] and not comp[k] then
+        count = count + 1
+        comp[k] = count
+        local stack = { k }
+        while #stack > 0 do
+          local cur = stack[#stack]
+          stack[#stack] = nil
+          local i, j = (cur - 1) % nodes, math.floor((cur - 1) / nodes)
+          for _, d in ipairs({ { 0, -1 }, { 1, 0 }, { 0, 1 }, { -1, 0 } }) do
+            local ni, nj = i + d[1], j + d[2]
+            if ni >= 0 and nj >= 0 and ni < nodes and nj < nodes then
+              local nk = nj * nodes + ni + 1
+              if passable[nk] and not comp[nk] then
+                comp[nk] = count
+                stack[#stack + 1] = nk
+              end
+            end
+          end
+        end
+      end
+    end
+    return comp
+  end
+  local open_comp, closed_comp = label(open_ok), label(closed_ok)
+  -- Per open component: the closed component of its first non-enclosure
+  -- node, and every non-enclosure node whose closed component differs.
+  local first, problems = {}, {}
+  local reported = {}
+  for k = 1, nodes * nodes do
+    local oc = open_comp[k]
+    if oc and not touches[k] then
+      local cc = closed_comp[k] -- a non-enclosure open node is also closed-passable
+      if first[oc] == nil then
+        first[oc] = { k = k, cc = cc }
+      elseif first[oc].cc ~= cc then
+        local rep = reported[oc .. ":" .. cc]
+        if not rep then
+          reported[oc .. ":" .. cc] = true
+          local a = first[oc].k
+          problems[#problems + 1] = (
+            "enclosure: closing the HQ enclosure disconnects tank positions"
+            .. " (half-tile col %d row %d and col %d row %d are connected now, not when steel)"
+          ):format(
+            (a - 1) % nodes,
+            math.floor((a - 1) / nodes),
+            (k - 1) % nodes,
+            math.floor((k - 1) / nodes)
+          )
+        end
+      end
+    end
+  end
+  return problems
+end
+
 local function check_header(data, profile, problems)
   check_fields(data, KEYS[profile], profile .. ": unknown key %s", problems)
   if profile == "arena" then
@@ -378,11 +497,12 @@ local function check_markers(blocks, profile, problems)
   end
 end
 
-local function check_hq(grid, blocks, problems)
+local function check_hq(grid, cells, blocks, problems)
   local hq = blocks.H[1]
   if not hq then
     return
   end
+  local before = #problems
   if hq[1] ~= M.HQ_POS[1] or hq[2] ~= M.HQ_POS[2] then
     problems[#problems + 1] = (HQ_AT):format(M.HQ_POS[2], M.HQ_POS[1], hq[2], hq[1])
     return
@@ -398,6 +518,16 @@ local function check_hq(grid, blocks, problems)
   for i, e in ipairs(blocks.E) do
     if not M.reachable(grid, e, hq) then
       problems[#problems + 1] = (UNREACHABLE):format(i, e[2], e[1])
+    end
+  end
+  -- (A marker box on an enclosure half-tile replaces its "B", so the check
+  -- above already rejects a spawn that overlaps the enclosure, G5_PLAN
+  -- §5.6.8 item 2.) V-S only runs on a map whose enclosure is as required.
+  if #problems == before then
+    for _, p in
+      ipairs(M.check_enclosure_connectivity(cells, { x = hq[1] * HALF_U, y = hq[2] * HALF_U }))
+    do
+      problems[#problems + 1] = p
     end
   end
 end
@@ -509,7 +639,7 @@ function M.parse(text, profile)
   local cells = build_cells(grid, profile, problems)
   check_markers(blocks, profile, problems)
   if profile == "campaign" then
-    check_hq(grid, blocks, problems)
+    check_hq(grid, cells, blocks, problems)
   end
   -- (not `profile == "arena" and data.dummies or nil`: that would turn
   -- dummies = false into "absent", review P2-1)

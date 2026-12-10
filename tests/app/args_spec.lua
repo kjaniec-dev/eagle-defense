@@ -149,3 +149,31 @@ describe("app.args", function()
     )
   end)
 end)
+
+describe("app.args --rules", function()
+  it("parses 1 and 2 for a stage and leaves it unset otherwise", function()
+    assert.is_nil(args.parse({}).rules)
+    assert.is_nil(args.parse({ "--stage=1" }).rules)
+    assert.are.equal(1, args.parse({ "--stage=1", "--rules=1" }).rules)
+    assert.are.equal(2, args.parse({ "--stage=2", "--players=2", "--rules=2" }).rules)
+    assert.are.equal(2, args.parse({ "--rules=2", "--stage=1" }).rules)
+  end)
+
+  it("rejects every other value with a usage error naming it and the supported set", function()
+    local bad =
+      { "0", "3", "-1", "2.5", "02", "+2", "2.0", "1e0", "0x2", "two", "", "99999999999999999999" }
+    for _, value in ipairs(bad) do
+      local ok, err = pcall(args.parse, { "--stage=1", "--rules=" .. value })
+      assert.is_false(ok, value)
+      assert.is_truthy(err:find("--rules: unsupported rules profile", 1, true), err)
+      assert.is_truthy(err:find("(supported: 1, 2)", 1, true), err)
+    end
+  end)
+
+  it("applies to --stage only (arenas have no rules profile)", function()
+    local ok, err = pcall(args.parse, { "--rules=2" })
+    assert.is_false(ok)
+    assert.matches("applies to %-%-stage only", err)
+    assert.is_false(pcall(args.parse, { "--arena=g1_arena", "--rules=1" }))
+  end)
+end)

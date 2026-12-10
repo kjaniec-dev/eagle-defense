@@ -9,6 +9,11 @@
 --   --stage=N          play campaign stage N (levels/NN.lua; G4: 1 or 2)
 --                      instead of an arena
 --   --players=1|2      players in a stage (default 1)
+--   --rules=1|2        rules profile of a stage (src/sim/rules.lua; G5):
+--                      1 = the frozen G4 rules, 2 = G5. --stage only (arenas
+--                      have no rules profile); any other value is a usage
+--                      error. Parsed and exposed as opts.rules; absent means
+--                      the app default (still the G4 behaviour)
 --   --flash=MODE       full (default), reduced or off (accessibility, C5, T1)
 --   --debug-hud=on|off show the debug strip (default on)
 --   --hud-preview      labelled HUD preview mode with fixture widgets (G3-D4)
@@ -57,6 +62,8 @@
 
 local viewport = require("src.render.viewport")
 local pacer = require("src.core.pacer")
+
+local rules = require("src.sim.rules")
 
 local M = {}
 
@@ -267,6 +274,14 @@ function M.parse(argv)
         error("--players expects 1 or 2, got " .. value, 0)
       end
       opts.players = tonumber(value)
+    elseif key == "rules" then
+      -- canonical integer text only ("02", "+2", "2.0" are not 2)
+      local n = tonumber(value)
+      local profile, err = rules.resolve(n ~= nil and tostring(n) == value and n or value)
+      if not profile then
+        error("--rules: " .. err, 0)
+      end
+      opts.rules = profile
     elseif key == "inject-keys" then
       local list, at = value:match("^([%w,]+)@(%d+)$")
       if not list then
@@ -290,6 +305,9 @@ function M.parse(argv)
   end
   if opts.players and not opts.stage then
     error("--players applies to --stage only", 0)
+  end
+  if opts.rules and not opts.stage then
+    error("--rules applies to --stage only", 0)
   end
   if opts.stage then
     opts.players = opts.players or 1

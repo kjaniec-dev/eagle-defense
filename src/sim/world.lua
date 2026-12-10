@@ -13,6 +13,8 @@ local terrain = require("src.sim.terrain")
 local arena_mod = require("src.sim.arena")
 local archetypes = require("src.sim.archetypes")
 local stage = require("src.sim.stage")
+local rules_mod = require("src.sim.rules")
+local campaign_mod = require("src.sim.campaign")
 
 local M = {}
 
@@ -30,6 +32,13 @@ local KIND_CODE = { player = 1, target = 2, turret = 3, enemy = 4 }
 --   players = 1 | 2, campaign battlefields only (required there): the
 --             stage's player count; in 1P the P2 tank does not exist
 --             (G4_PLAN §15.5),
+--   rules   = 1 | 2, the rules profile (src/sim/rules.lua; default 1, the
+--             frozen G4 behaviour). Campaign battlefields only: arenas
+--             reject any `rules`, 1 included (G5_PLAN §4.1). An unknown
+--             value is an assertion failure, never a fallback.
+--   carry, item_kinds = rules 2 only, validated here (src/sim/campaign.lua):
+--             the entry state of a campaign stage and the forced drop
+--             kinds. `carry` and `player_level` are mutually exclusive.
 -- }
 -- A campaign battlefield (level.parse profile "campaign") adds the stage
 -- state of src/sim/stage.lua; the roster shuffle draws from the world RNG
@@ -41,6 +50,8 @@ function M.new(opts)
     arena = arena_mod.load(arena)
   end
   local tuning = opts.tuning
+  local profile, rules_err = rules_mod.resolve(opts.rules)
+  assert(profile, "world: " .. tostring(rules_err))
   local level = opts.player_level
   if level == nil then
     level = tuning.arena_player_level
@@ -63,6 +74,12 @@ function M.new(opts)
     w.cells[i] = arena.cells[i]
   end
   local campaign = arena.meta ~= nil and arena.meta.profile == "campaign"
+  assert(campaign or opts.rules == nil, "world: arenas reject rules (campaign battlefields only)")
+  assert(
+    profile == 2 or (opts.carry == nil and opts.item_kinds == nil),
+    "world: carry and item_kinds belong to rules 2"
+  )
+  w.rules = profile
   local entities = arena.entities
   if campaign then
     assert(opts.players == 1 or opts.players == 2, "world: players (1 or 2) required for a stage")
@@ -96,6 +113,22 @@ function M.new(opts)
   end
   if campaign then
     stage.init(w, arena, opts.players)
+  end
+  if profile == 2 then
+    -- Rules 2 (G5_PLAN §4.3). WP1 validates the entry state only; the
+    -- progression state itself arrives with WP2 (lives, score, shield) and
+    -- WP3 (item stream, power-ups), behind `if w.prog then` seams.
+    if opts.carry ~= nil then
+      assert(opts.player_level == nil, "world: carry and player_level are mutually exclusive")
+      assert(campaign_mod.check_carry(opts.carry, opts.players, tuning))
+    end
+    local kinds = opts.item_kinds or {}
+    assert(campaign_mod.check_item_kinds(kinds))
+    w.item_kinds = {} -- immutable copy (F3); hashed from WP2
+    for i, k in ipairs(kinds) do
+      w.item_kinds[i] = k
+    end
+    w.prog = {} -- WP2 seam: all rules-2 state lives here
   end
   return w
 end

@@ -5,7 +5,11 @@
 -- tests/fixtures/replays/*.lua) it runs the recorded InputFrames with the
 -- active tuning from config/tuning.lua, then rewrites tuning_id,
 -- tuning_version and checkpoints in canonical form. Every regeneration must
--- be called out in the PR.
+-- be called out in the PR. The tuning_id is per rules profile (G5_PLAN
+-- §7.2): a replay without `rules` (or with rules = 1) gets the G1-G4 id,
+-- which the G5 keys cannot change; rules 2 gets the id over all keys. The
+-- header's rules, carry and item_kinds are validated and passed through,
+-- never written. The 11 legacy goldens are never regenerated in G5.
 --
 --   --check  only verify; exit 1 when a fixture is out of date
 --
@@ -36,7 +40,7 @@ local M = {}
 -- opts.resolve_stage to levels/NN.lua.
 function M.regenerate(r, active, opts)
   opts = opts or {}
-  local ok, err = replay.check(r)
+  local ok, err = replay.check(r, active)
   if not ok then
     return nil, err
   end
@@ -45,7 +49,7 @@ function M.regenerate(r, active, opts)
       ("replay %s is debug_tuned (F5 overlay); refusing to make it a golden"):format(r.name)
   end
   local copy = serialize.decode(serialize.encode(r))
-  copy.tuning_id, copy.tuning_version = active.id, active.version
+  copy.tuning_id, copy.tuning_version = tuning.id_for(active, replay.rules_of(r)), active.version
   local result, run_err = replay.run(copy, active, {
     resolve_arena = opts.resolve_arena or levels.read_arena,
     resolve_stage = opts.resolve_stage or levels.read_stage,
