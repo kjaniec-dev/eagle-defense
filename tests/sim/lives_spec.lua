@@ -147,6 +147,31 @@ describe("G5 lives and respawn (rules 2)", function()
     assert.is_false(p1.present)
   end)
 
+  it("no enemy is placed in the tick every player is out (the stage is terminal)", function()
+    local w, shooter = stage({ players = 1, carry = { S.carry(1) } })
+    local p1 = tank(w, 1)
+    unshield(w, p1)
+    -- a marker that would place its enemy in exactly the tick of the last hit
+    local sp = w.spawner
+    local point = sp.points[2]
+    sp.marker = {
+      roster = sp.next,
+      archetype = sp.roster[sp.next],
+      point = 2,
+      x = point.x,
+      y = point.y,
+      left = 1,
+      deferred = false,
+    }
+    sp.next = sp.next + 1
+    local spawned = sp.spawned
+    local events = hit(w, shooter, p1)
+    one(events, "game_over")
+    assert.are.equal(0, #H.of_type(events, "tank_spawn"))
+    assert.are.equal(spawned, sp.spawned)
+    assert.is_table(sp.marker)
+  end)
+
   it("the HQ reason wins a same-tick tie with the last player's elimination", function()
     local w, shooter = stage({ players = 1, carry = { S.carry(1) } })
     H.fill(w, 24, 46, 27, 47, "empty") -- open the enclosure above the HQ

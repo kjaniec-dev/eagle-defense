@@ -66,7 +66,15 @@ describe("golden replays", function()
       assert.is_false(r.debug_tuned)
       assert.is_true(#r.checkpoints >= 10, name)
     end
-    assert.are.equal(#NAMES, #fs.list_files(DIR, "%.lua$"))
+    -- the directory holds exactly these (the rules-2 G5 goldens, named
+    -- *_g5_*, are covered by tests/sim/g5_golden_spec.lua)
+    local legacy = 0
+    for _, path in ipairs(fs.list_files(DIR, "%.lua$")) do
+      if not path:find("_g5_", 1, true) then
+        legacy = legacy + 1
+      end
+    end
+    assert.are.equal(#NAMES, legacy)
   end)
 
   for _, name in ipairs(NAMES) do

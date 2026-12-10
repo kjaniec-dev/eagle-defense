@@ -9,7 +9,11 @@
 -- §7.2): a replay without `rules` (or with rules = 1) gets the G1-G4 id,
 -- which the G5 keys cannot change; rules 2 gets the id over all keys. The
 -- header's rules, carry and item_kinds are validated and passed through,
--- never written. The 11 legacy goldens are never regenerated in G5.
+-- never written. The 11 legacy goldens are never regenerated in G5: this tool
+-- REFUSES to rewrite an existing rules-1 (legacy) fixture whose regenerated
+-- text differs from the file (it still reports an up-to-date one), whatever
+-- the reason; only rules-2 fixtures (the G5 goldens, tools/gen_g5_replay_inputs.lua)
+-- can be created or regenerated, with a call-out in the PR.
 --
 --   --check  only verify; exit 1 when a fixture is out of date
 --
@@ -90,6 +94,13 @@ local function main(argv)
       local out = serialize.encode(updated)
       if out == text then
         print(("goldens: %s up to date (%d checkpoints)"):format(path, #updated.checkpoints))
+      elseif replay.rules_of(updated) == 1 then
+        io.stderr:write(
+          path,
+          ": refusing to rewrite a legacy (rules 1) golden; the G1-G4 fixtures are never "
+            .. "regenerated in G5 (G5_PLAN §7.2)\n"
+        )
+        failed = failed + 1
       elseif check_only then
         io.stderr:write(path, ": out of date; run luajit tools/update_goldens.lua\n")
         failed = failed + 1
