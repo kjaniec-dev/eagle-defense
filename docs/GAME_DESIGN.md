@@ -1,6 +1,6 @@
 # Eagle Defense — Game Design v1.0
 
-Status: **APPROVED v1.0** (owner, 2026-11-26), amended by G2-D1 … G2-D7 (owner-approved 2026-11-28: §4.1 ice, §4.3 terrain, §8 events, §10 invariants, §12 terrain arena) and by G4-D1 … G4-D9 with clarifications C1–C7 (owner-approved 2026-12-07: §4.2, §4.3, §4.4, §4.6, §8, §10; `docs/plans/G4_PLAN.md` §15). Changes to rules or invariants require owner approval.
+Status: **APPROVED v1.0** (owner, 2026-11-26), amended by G2-D1 … G2-D7 (owner-approved 2026-11-28: §4.1 ice, §4.3 terrain, §8 events, §10 invariants, §12 terrain arena) and by G4-D1 … G4-D9 with clarifications C1–C7 (owner-approved 2026-12-07: §4.2, §4.3, §4.4, §4.6, §8, §10; `docs/plans/G4_PLAN.md` §15). and by G5-D1 … G5-D7 with clarifications C1–C7 and F1–F5 (owner-approved 2026-12-10: §4.5, §4.6, §5, §6, §8, §9, §10; `docs/plans/G5_PLAN.md` §0.2 and §5). Changes to rules or invariants require owner approval.
 
 ## 1. Pillars
 
@@ -102,19 +102,26 @@ Units: **tiles** = playfield tiles (the playfield is 13×13 tiles). **cells** = 
 | Enemy pickup | No (BC). Yes (T1990). | DOC | No (Q2) |
 | Pickup score | 500 | DOC | 500 |
 
+**G5 contract (owner-approved 2026-12-10; details and exact tick boundaries in `docs/plans/G5_PLAN.md` §5.4–§5.8).** Rules profile `rules = 2`; a world without `rules` runs the frozen G4 rules (`rules = 1`).
+- **Carriers.** The enemies at roster positions 4, 11 and 18 (DOC). The first effective player hit on a carrier drops a power-up at the tank's position; a carrier destroyed by a Grenade drops nothing (UNV); at most one drop per carrier.
+- **One power-up at a time.** A drop replaces an uncollected one; a carrier being placed removes it; there is no timeout. The kind is uniform over the six kinds, the position is drawn from the tiles that are free of tank-blocking terrain now, do not touch the HQ or its enclosure, and are reachable from the players' spawns (brick passable, steel and water not). Both draws come from a separate seeded **item stream**, never the AI stream. Enemies cannot collect.
+- **Pickup.** Collected in the first phase of the tick, from the tank positions the previous tick left (one tick of latency, by design). If both players overlap it, the lower slot collects (UNV). Each collection scores 500, including a no-op one.
+- **Effects.** Star: level + 1, capped at 3. Grenade: every enemy on the field is destroyed at once and takes no further part in the tick; 0 points. Helmet: shield 600 ticks (UNV), refreshed and never stacked with the spawn shield. Clock: 600 ticks (UNV), a global counter; frozen enemies neither decide, move nor fire, but remain targets; spawning continues. Shovel: the eight HQ-enclosure blocks (32 cells) become steel for 1200 ticks (UNV) with a warning for the last 180; whole half-tile blocks only, and a block under a tank waits; at the end every block is restored as fresh brick; a repeated pickup refreshes the timer and repairs shot-open steel. Tank: +1 life, capped at `max_lives` (9, UNV).
+- **Not in scope:** Gun and Ship (Q1), enemy pickups (Q2).
+
 ### 4.6 Players, lives and scoring
 
 | Behavior | Reference | Conf. | Proposal |
 |---|---|---|---|
 | Starting lives | 3 | CC | 3 (the life in play counts as one) |
-| Spawn shield | Short invulnerability on spawn | CC (duration UNV) | 3 s |
-| Respawn | Respawn at the player spawn point immediately after the explosion, if lives remain | CC | Same, at a fixed P1 or P2 point beside the HQ. G4 (D4): unlimited respawns after `player_respawn_delay` (60 ticks, UNV), deferred while the spawn is occupied; lives arrive in G5. |
-| Extra life | Awarded at a score threshold | UNV (20 000 often cited) | Every 20 000? Q8 |
+| Spawn shield | Short invulnerability on spawn | CC (duration UNV) | 3 s (180 ticks) at stage start and at every respawn. A hostile bullet that reaches a shielded player is consumed with no effect; shields do not protect the HQ and do not change tank collision. |
+| Respawn | Respawn at the player spawn point immediately after the explosion, if lives remain | CC | Same, at a fixed P1 or P2 point beside the HQ, after `player_respawn_delay` (60 ticks, UNV), deferred while the spawn is occupied. G4: unlimited respawns. **G5 (`rules = 2`): finite.** Three lives (the one in play counts) allow two respawns; a respawned tank starts at upgrade level 0. |
+| Extra life | Awarded at a score threshold | UNV (20 000 often cited) | Every 20 000 points per player (Q8); the threshold always advances, a life is granted only to a player who is not out and is below the cap. Score cap 999 999 (UNV). |
 | Kill score | 100 / 200 / 300 / 400 for Basic / Fast / Power / Armor | CC | Same |
-| Stage tally | Per-type kill counts × points | CC | Same structure, original presentation |
+| Stage tally | Per-type kill counts × points | CC | Same structure, original presentation. Grenade kills are listed separately at 0 points. |
 | Friendly fire (2P) | A hit stuns your partner briefly. It does not kill. | CC (duration UNV) | Stun of 3 s. The stunned tank can neither move nor fire, and is shown with a flashing overlay. |
 | Stage clear | All 20 enemies destroyed, followed by a short delay | CC | Clear after a 3 s delay (180 ticks, D7). The HQ can still fall during the delay, and then defeat wins, also on the deadline tick. Upgrades and lives carry over (G5). |
-| Game over | HQ destroyed, or all players out of lives | CC | Same. In 2P, the game continues while either player has lives. G4 has defeat by HQ destruction only (D4). The simulation freezes once an outcome is set. |
+| Game over | HQ destroyed, or all players out of lives | CC | Same. In 2P, the game continues while either player has lives. G4: defeat by HQ destruction only. **G5:** also `players_out`; both beat victory, and `hq_destroyed` wins a same-tick tie. A player whose last life is lost stays out for the rest of the campaign (UNV). The simulation freezes once an outcome is set. |
 | After the last stage | Classic: loops with faster spawns | DOC | 50 stages, then a campaign-complete screen. Loop/"hard mode" is Q9. |
 
 ## 5. Campaign
@@ -124,10 +131,12 @@ Units: **tiles** = playfield tiles (the playfield is 13×13 tiles). **cells** = 
 - Difficulty levers, in order of preference: enemy roster mix → terrain layout → spawn interval → AI aggression. Rule constants do not change between environments.
 - Level-design principles: HQ at bottom center, enclosed by brick. Three enemy spawns along the top edge. Player spawns flank the HQ. Lanes, choke points, forest ambush zones, steel cover and water barriers. Layouts are original and are not traced from any reference map.
 - Automated validation: dimensions, legal tiles, clear spawns, an intact HQ enclosure, and reachability. A path must exist from every enemy spawn to the HQ when brick is treated as passable and steel and water as blocking.
+- **V-S (G5, F2): the shovel must not disconnect the map.** Compare tank-position components with the eight enclosure blocks passable (open) and steel (closed), brick passable, steel and water blocking, the HQ blocking in both. Any two positions that overlap no enclosure block and lie in one component of the open map must lie in one component of the closed map. A union of reachability from all spawns does not prove this, so components are compared. The runtime guard that converts a block only while no tank overlaps it remains the authoritative guarantee; V-S is a static check of the stage files and proves nothing about arbitrary dynamic terrain.
 
 ## 6. Modes and persistence
 
 - 1P and 2P local co-op, with shared stage progress and separate lives and scores.
+- **Campaign session (G5, minimum foundation).** A session carries each player's lives, score, upgrade level, lifetime kills and pickups from stage to stage, in the order of `config/campaign.lua` (stages 01 and 02 until G7). Shields, the Clock, the Shovel, the uncollected power-up and bullets are never carried. A player who is out stays out. The session ends after the last available stage with a provisional campaign-complete screen; menus, persistence and high scores are G8. A recording (F8) covers one stage and holds its complete entry state.
 - High scores: top 10 per mode. Campaign progress: the highest stage reached. A "continue from stage" option is Q10.
 - Saves are local only. There are no accounts or backend.
 
@@ -141,13 +150,15 @@ Units: **tiles** = playfield tiles (the playfield is 13×13 tiles). **cells** = 
 
 All bindings will be rebindable in G8.
 
-Stage mode (G4 development build, no menus yet): `love . --stage=1|2 [--players=2]` starts a stage (1P by default). **R** restarts after `STAGE CLEAR` or `HQ DESTROYED`; **F2** restarts at any time; **F6** cycles the stages (in arena mode it still cycles the arenas); **F7** sets the players' upgrade level; **F8** saves a stage recording.
+Stage mode (G4 development build, no menus yet): `love . --stage=1|2 [--players=2]` starts a stage (1P by default). **R** restarts after `STAGE CLEAR` or `HQ DESTROYED`; **F2** restarts at any time; **F6** cycles the stages (in arena mode it still cycles the arenas); **F7** sets the players' upgrade level; **F8** saves a stage recording. G5 (`rules = 2`): `--rules=N`, `--lives=N`, `--score=N`, `--level=0..3` and `--powerups=kind,...` are development entry arguments; **F2** retries the current stage from its entry state and **F6** starts a fresh session at the next stage; the tally, game-over and campaign-complete overlays continue with fire or Enter, and **R** restarts after defeat.
 
 ## 8. Audio and feedback events (gameplay-facing)
 
 The simulation emits **events**: shot, hit_brick, hit_steel, tank_destroyed, hq_destroyed, powerup_spawned, powerup_taken, spawn, stage_clear, game_over, player_stunned. Audio and VFX react only to these events and never change gameplay state.
 
 G4 event names (C5; fields in TECHNICAL_DESIGN §5): `enemy_spawn_marker`, `spawn_blocked`, `tank_spawn`, `tank_destroyed` (enemies), `bullet_hit_hq`, `hq_destroyed`, `stage_clear`, `game_over`; `tank_hit` gains `archetype` and `hp_left` on enemy targets. The `spawn` event of the list above is `tank_spawn`. Every event carries the coordinates, identity, archetype and attribution needed after the entity has been removed. A player hit stays a `tank_hit`.
+
+G5 event names (fields in `docs/plans/G5_PLAN.md` §5.7): `powerup_spawned`, `powerup_removed`, `powerup_failed`, `powerup_taken`, `score`, `extra_life`, `player_upgraded`, `player_life_lost`, `player_eliminated`, `effect_expired`, `shovel_warning`, `terrain_changed`; `tank_hit` gains `shielded`, `tank_respawn` gains `shield`, a Grenade emits `tank_destroyed { by_kind = "powerup", cause = "grenade" }` per enemy, `stage_clear` and `game_over` gain `score` and the `game_over` reason (`hq_destroyed` or `players_out`). A `rules = 1` world emits none of the new events or fields.
 
 G2-D6 event names: `hit_brick` / `hit_steel` are `bullet_hit_solid` (with `terrain` = `steel` > `brick` > `block`, the highest-precedence type under the bullet in its impact line) and `terrain_destroyed { bullet, terrain = "brick" | "steel", cells }`. `terrain_destroyed` is emitted per impact and per terrain type that lost at least one cell, brick before steel, with the cells in ascending order; a cell destroyed by several simultaneous impacts is reported once, for the first impact in tank order (spawn phase) or bullet order (in flight) (G2 clarification C1).
 
@@ -169,18 +180,23 @@ On 2026-11-26 the owner accepted the defaults below. Each one can be reopened by
 | Q10 | Stage select / continue for completed stages? | Continue from the highest reached stage |
 | Q11 | 1P difficulty: should the spawn interval also depend on player count? | Yes, a shorter interval in 2P |
 
+G5 notes (owner-approved 2026-12-10): Q7 grenade kills score 0 (they are tallied separately); Q8 an extra life every 20 000 points per player; Q10 G5 builds only the session carry, and "continue from the highest stage" is G8. The difficulty curve of the ROADMAP's earlier G5 row moves to G7 balancing: the G4 spawn-interval formula and all accepted G4 tuning are retained.
+
 ## 10. Gameplay invariants
 
 1. The simulation advances only in fixed 1/60 s ticks. Rendering never changes simulation state.
 2. Identical seed plus input sequence produces an identical state hash on every tick, on every platform.
 3. A tank never overlaps a tank-blocking cell (block, brick, steel, water), a bound or another tank after a tick has resolved, apart from the documented spawn-overlap exception.
-4. Each tank has at most N active bullets, where N comes from its upgrade level.
+4. Each tank has at most N active bullets, where N comes from its upgrade level, **validated at the moment of firing** (G5, F1). Bullets belong to the shooter's slot, not to a life: a player may fire at level 3 and be destroyed later in the same tick, which resets the level to 0 while two of the slot's bullets survive. That state is legal, the surplus drains naturally, and the new life may fire only when the slot's live bullets are below its own limit. A slot's active-bullet count rises only through a firing that satisfied the limit at the muzzle (4b).
 5. At most one power-up exists on the field at a time.
 6. There are exactly 20 enemies per stage (from the level roster). Each is spawned at most once and removed at most once; spawned and destroyed never exceed 20. Victory requires exactly 20 destroyed; defeat may come with an incomplete roster (G4 C4).
 7. HQ destruction ends the stage as a loss within the same tick.
 8. Destruction state is stored at cell resolution only. There is no floating-point geometry.
-9. Terrain changes only by destruction: a cell goes from brick or steel to empty and never back (G2). Asserted every tick in scenarios and replays. The G5 shovel will amend this invariant.
+9. Terrain changes only by destruction: a cell goes from brick or steel to empty and never back (G2), **with one exception (G5, D4):** the 32 cells of the HQ enclosure (eight half-tile blocks) may be converted by the shovel phase, only a whole block at a time, to steel (fortify) or to fresh brick (restore), and only while no present tank overlaps the block. Every such change is reported by a `terrain_changed` event in the same tick. Arena worlds never emit it, so for them the invariant is exactly the G2 text. Asserted every tick in scenarios and replays.
 10. The number of enemies on the field never exceeds the cap (4 in 1P, 6 in 2P), and no tank overlaps the HQ (G4).
+11. (G5) Lives are within `0..max_lives`; an out player has 0 lives and no tank; a present player has at least 1 life; shield, clock and shovel timers stay within their limits; with the shovel running every enclosure block is steel or waiting for steel, and with it stopped every block is idle or waiting for brick.
+12. (G5) A player's `next_extra` equals 20 000 × (⌊score / 20 000⌋ + 1); score never exceeds the cap; unless the cap was hit in the stage, the score gained equals the tally (kills × points + pickups × 500).
+13. (G5) At most three carriers per stage, only at roster positions 4, 11 and 18, and drops never exceed carriers; defeat implies the HQ is destroyed or every player is out.
 
 ## 11. G1 test arena (not a campaign level)
 

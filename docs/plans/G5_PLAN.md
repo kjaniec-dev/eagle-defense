@@ -1,14 +1,14 @@
-# G5 — Progression and power-ups: implementation plan (v2, preliminary owner review accepted)
+# G5 — Progression and power-ups: implementation plan (v3, FINAL: approved with clarifications F1–F5)
 
-Status: **v2 (2026-12-10): the owner's preliminary review accepted the proposed direction (D1–D7) and required clarifications C1–C7 (§0.1); this revision incorporates them. READY FOR FINAL INDEPENDENT REVIEW.** D3 and D4 are approved *in principle*: they, and the plan as a whole, receive final approval only after that review. Nothing in this plan is implemented, and none of its contract changes is committed to GAME_DESIGN or TECHNICAL_DESIGN yet (§17 lists them; they are committed with the final approval, before any code, as for G4). **No gameplay implementation starts before final plan approval.**
+Status: **v3 (2026-12-10): FINAL PLAN REVIEW APPROVED WITH CLARIFICATIONS by the owner at `b46e7b29345d9156cbaae33513cab992959aa5e2` (G4 baseline `00ca8a3bf9bcc48341e756ff69e56f3822be9f32`). Implementation is authorised on `g5/progression-powerups`.** D1–D7 are fully approved (D3 and D4 included); the clarifications F1–F5 and the Hardware Independence Policy are recorded in §0.2 and applied in place in the sections they affect. The contract amendments of §17 are committed to GAME_DESIGN, TECHNICAL_DESIGN and ROADMAP before any gameplay code.
 
-History: v1 proposed 2026-12-09 (`ced8024`); v2 adds §0.1 and the clarifications in §3, §4.1, §5.2, §5.5, §5.6, §6, §7, §8, §10–§15.
+History: v1 proposed 2026-12-09 (`ced8024`); v2 adds §0.1 and the clarifications in §3, §4.1, §5.2, §5.5, §5.6, §6, §7, §8, §10–§15; v3 (2026-12-10, final approval) adds §0.2 and applies F1–F5 (marked **[F1]** … **[F5]** where they change a section).
 
-Base: `main` at `00ca8a3bf9bcc48341e756ff69e56f3822be9f32` (G4 squash-merged from PR #6). Plan branch `g5/plan`, reviewed through a **documentation-only Draft PR** (new in v2, so the complete plan can be reviewed independently; it is not merged without explicit owner authorisation). Implementation branch after final approval: `g5/progression-powerups`, one Draft PR.
+Base: `main` at `00ca8a3bf9bcc48341e756ff69e56f3822be9f32` (G4 squash-merged from PR #6). Plan branch `g5/plan`, reviewed through a **documentation-only Draft PR** (new in v2, so the complete plan can be reviewed independently; it is not merged without explicit owner authorisation). Implementation branch: `g5/progression-powerups`, created from the exact reviewed planning tree (history preserved); its Draft PR supersedes the documentation-only Draft PR #7, and the plan is **not** merged separately.
 
-Workflow: **Fast Track**: plan → preliminary owner review (done) → final independent plan review → final owner approval → autonomous implementation → one consolidated sandbox gate and evidence package → Draft PR → one independent review and one fix pass → **one concise native gameplay session** → owner acceptance → merge only on explicit authorisation. One consolidated art review (§8.7) instead of art rounds, no intermediate gates, no mandatory repeated native gates or soaks.
+Workflow: **Product First / Fast Track**: plan → preliminary owner review (done) → final plan review and approval (done) → autonomous implementation → one consolidated sandbox gate (extended fuzz, mutations, evidence package) → Draft PR → one consolidated independent review (ChatGPT) and one fix pass → **one concise native gameplay session** → owner acceptance → merge only on explicit authorisation. Native testing is **not** required before the independent implementation review. One consolidated art review (§8.7) instead of art rounds, no intermediate gates, no mandatory repeated native gates or soaks.
 
-Models: Sonnet is the primary developer. Opus reviews the simulation-contract work packages (WP1 and WP4 below) and the final independent review, because they touch invariants. No shader work is planned, so Fable 5.2 is not needed (§8.6).
+Models (final): **Sonnet is the primary developer for WP0–WP9**. There are no separate Opus review gates for WP1 or WP4: focused tests and autonomous implementation; Opus is used only if a genuinely difficult technical blocker requires it. The consolidated independent review is performed by ChatGPT. No shader work is planned, so Fable 5.2 is not needed (§8.6).
 
 Sources read: GAME_DESIGN §4.5, §4.6, §5, §8, §9 (Q7, Q8, Q10), §10; TECHNICAL_DESIGN §5, §6, §7, §9, §10; ROADMAP; AGENTS.md; CLAUDE.md; G4_PLAN (§15 contracts, §16–§20); and the code: `src/sim/{sim,world,stage,bullets,hq,ai,move,replay,level,tuning,destruction}.lua`, `src/app/states/arena.lua`, `src/render/{presentation,skin_flash,terrain_view,terrain_plan}.lua`, `src/ui/hud.lua`, the art pipeline and the replay tooling.
 
@@ -59,6 +59,22 @@ Scope decision D7 (approved): the ROADMAP G5 row listed "difficulty curve", whic
 4. *(new)* A **level-validator rule** (§5.6.8) guarantees that closing the enclosure never disconnects the map; both stages are checked in WP4.
 5. *(new)* `src/sim/rules.lua` (a registry) and a frozen **event-stream** digest for the legacy goldens, in addition to the frozen checkpoints (§4.1, §7.2).
 6. *(new, UNV)* A repeated Shovel pickup **repairs** steel a star-3 player shot open (fortify is total and idempotent, §5.6.3); v1 re-fortified only blocks that were not steel. (Only a star-3 player can open steel.)
+
+## 0.2 Final owner approval record (2026-12-10) and clarifications F1–F5
+
+**Decision.** FINAL PLAN REVIEW: APPROVED WITH CLARIFICATIONS. Reviewed: this plan v2, Draft PR #7, HEAD `b46e7b29345d9156cbaae33513cab992959aa5e2`, G4 baseline `00ca8a3bf9bcc48341e756ff69e56f3822be9f32`. D1–D7 are fully APPROVED, **including D3 and D4**. Also approved: repeated Shovel repairs damaged steel; pending steel blocks restore to fresh brick on expiry; fortify before the bullet phase; V-S level validation (corrected by F2); frozen legacy RNG checkpoints and event-stream digests; the stage-scoped capped flag. **The accepted G4 difficulty and tuning are retained; the difficulty curve belongs to G7.**
+
+| # | Subject | Final contract | Applied in |
+|---|---|---|---|
+| F1 | Bullet invariant | Invariant 4b is corrected. A player may legally fire at level 3 and die later in the same tick, resetting their level to 0 while two bullets survive. The active bullet limit is validated **at the moment of firing**, never against the end-of-tick level. Slot ownership, natural draining and the current-life firing limit stay. A regression scenario fires and dies in the same tick. | §5.2.1, §5.9, §10 |
+| F2 | V-S connectivity | A multi-source reachability union does not prove that closing the enclosure preserves connectivity (two disconnected regions may each contain a spawn). V-S validates connectivity **preservation between non-enclosure positions inside the original connected components**. A synthetic counterexample has a spawn on each side of a bridge that becomes blocked. Both existing stages are checked before anything builds on the contract. The free-block conversion guard stays the authoritative runtime overlap guarantee; static validation is not claimed to prove anything about arbitrary dynamic terrain. | §5.6.8, §10, §14 |
+| F3 | Authoritative hash | The immutable `item_kinds` configuration is included in the rules-2 hash because it affects future simulation behaviour. It is validated and copied at world construction. A test shows that identical seeds with different forced kinds hash differently. Rules-1 hashes and all 11 legacy fixtures are unchanged. The independent item stream guarantees that drops never draw from the AI stream; it does **not** guarantee identical AI trajectories after gameplay effects change the world, and nothing claims it. | §4.1, §5.4, §5.9, §10 |
+| F4 | Presentation and event safety | The Shovel warning never shows solid walls over traversable gaps or pending blocks. Carrier flashes, Clock tints and shields respect the forest-concealment contract in the lighting and emissive passes; power-ups themselves may be visible above the canopy. Full, reduced and off flash modes are respected. A grenade-killed enemy ceases at once to take part in AI, movement, collision and firing, while removal and roster accounting stay deterministic. The four frozen atlases and the N2 stamp batching are preserved. | §5.5.3, §5.8, §8.4, §10 |
+| F5 | Restart profiling | Sandbox constructor measurements are not proof of the cause of native stalls. The optional phase instrumentation and the bounded transition-preparation proposal stay. If native measurements are needed, they are collected in the single owner session and an unresolved optimisation is deferred to G8; no further mandatory acceptance cycle. Benchmark restart spikes stay measured and reported, with **no implicit performance waiver or budget exclusion**. | §9, §12 |
+
+**Hardware Independence Policy.** `docs/HARDWARE_INDEPENDENCE.md` records the owner's policy for all milestones and is referenced from AGENTS.md, CLAUDE.md and this plan (§11, §12).
+
+**Workflow (Product First / Fast Track).** Sonnet is the primary developer for WP0–WP9; no separate Opus gates for WP1 or WP4; escalate to Opus only for a genuinely difficult blocker; ChatGPT performs the consolidated independent review. Keep: one simulation engine; rules-1 compatibility with all 11 legacy goldens byte-for-byte unchanged; deterministic rules-2 simulation; original art and the four frozen atlases; all structural performance budgets; the existing G4 release risks open; no G4 reopening and no transfer of its performance exception. Use focused tests during development, then one consolidated final sandbox gate, extended fuzz, mutations and an evidence package. Deliver one consolidated art review sheet and one concise native gameplay checklist, with dev entry arguments to minimise repetitive testing. Stop only for a material contract conflict, a serious unresolved failure or an owner decision outside this authorisation. **Do not merge the implementation. Do not start G6.**
 
 ## 1. Baseline
 
@@ -189,6 +205,7 @@ w.prog = {
   shovel   = { left = 0, blocks = { 8 x "idle"|"steel"|"wait_steel"|"wait_brick" } },
   grenaded = {4},                             -- enemies destroyed by grenades this stage
 }
+item_kinds                 -- immutable copy of the validated forced drop kinds (F3), hashed
 player tank:  shield  (ticks left, 0 = none)
 enemy tank:   carrier (bool), drop_due (bool, transient inside a tick), kill_slot (transient)
 bullet:       cap     (bullet limit at fire time; invariant check only, not hashed)
@@ -240,7 +257,7 @@ Why this order: the pickup runs before AI so a grenade removes enemies before th
 #### 5.2.1 Bullets across a player's death (C4)
 
 - **Ownership is by slot, not by life.** A bullet's `owner` is the shooter's slot (player tank ids are their slots, G4_PLAN §15.5) and never changes. Bullets of a destroyed, respawning or eliminated player keep flying and keep their behaviour: they cancel enemy bullets, hit enemies, terrain and the HQ exactly as before. Bullet ids are never reused and a respawn renumbers nothing, so bullet order, and with it every "first bullet in bullet order" rule, stays deterministic.
-- **The fire limit is the current life's.** `try_fire` (unchanged) refuses while `active_count(slot) ≥ bullet_limit(level of the tank firing now)`. `active_count` counts **every** live bullet of that slot, whichever life fired it. The new life starts at level 0, so its limit is the level-0 limit, and it cannot fire until the number of its slot's live bullets is *below* that limit. Existing excess bullets are never cancelled; they drain naturally.
+- **The fire limit is the current life's, checked at the moment of firing (F1).** `try_fire` (unchanged) refuses while `active_count(slot) ≥ bullet_limit(level of the tank firing now)`; the limit that applied is read at the muzzle phase, never from the level a player has at the end of the tick. `active_count` counts **every** live bullet of that slot, whichever life fired it. The new life starts at level 0, so its limit is the level-0 limit, and it cannot fire until the number of its slot's live bullets is *below* that limit. Existing excess bullets are never cancelled; they drain naturally.
 
   | Situation | Result |
   |---|---|
@@ -250,7 +267,8 @@ Why this order: the pickup runs before AI so a grenade removes enemies before th
   | died at level 0 with 1 bullet in flight; respawn | cannot fire until that bullet ends |
 - **Attribution is unchanged.** Score and kill statistics go to `bullet.owner` (§5.3), whether that player is alive, respawning or **out**. An out player's last bullets still score; the extra-life rule then reports `granted = false` (§5.3).
 - **Elimination does not erase bullets.** After a player's last life is lost, their bullets continue until they end, unless the stage reaches an outcome (the world then freezes). Bullets are never carried into the next stage.
-- **`cap` (check only).** Each bullet records the limit that applied when it was fired. It is not hashed and does not affect the simulation; it exists for invariant 4 (§5.9) and the scenario tests.
+- **Fire and die in one tick (F1).** A player at level 3 may legally fire a second bullet in phase 4 and be hit in phase 5 of the same tick; phase 6.3 then resets the level to 0 while two of the slot's bullets survive. That state is **legal**: the limit was validated when the bullet left the muzzle. Invariants must not compare the count with the end-of-tick level (§5.9). The slot then drains naturally, and the new life cannot fire until the count is below the level-0 limit. A regression scenario (`lives_spec`) reproduces exactly this tick.
+- **`cap` (check only).** Each bullet records the limit that applied when it was fired (`cap = bullet_limit` of the firing tank's level at the muzzle). It is not hashed and does not affect the simulation; it exists for invariant 4 (§5.9) and the scenario tests.
 
 ### 5.3 Scoring
 
@@ -278,7 +296,7 @@ Why this order: the pickup runs before AI so a grenade removes enemies before th
   1. candidates computed first (no draws);
   2. `n = 0`: **no draw**, `powerup_failed { reason = "no_location" }`, the carrier's drop is spent, any existing power-up stays;
   3. `n ≥ 1`: draw 1 = kind `range(1, 6)` over the fixed order `star, grenade, helmet, clock, shovel, tank` (uniform, UNV; overridable by `item_kinds`, §6.5, which still draws and then overrides, so the stream never depends on the script); draw 2 = position `range(1, n)`.
-  So AI behaviour for a given seed does not depend on drop timing, and a drop consumes 0 or 2 draws.
+  So the AI stream is never drawn from by a drop, and a drop consumes 0 or 2 draws. **[F3]** This guarantees *RNG consumption only*: once a gameplay effect (Grenade, Clock, shield, a kill) changes the world, AI trajectories legitimately diverge. No test or document claims identical AI trajectories across worlds whose drops differ.
 - **Placement candidates** (computed at drop time, tiles in row-major order, tile `(tx, ty)` = box `256 × 256` at `(256 tx, 256 ty)`):
   1. the tile's 16 cells contain no tank-blocking terrain **now** (block, brick, steel, water);
   2. the tile does not overlap the HQ box or any of the 8 enclosure blocks (§5.6);
@@ -317,7 +335,7 @@ Why this order: the pickup runs before AI so a grenade removes enemies before th
 | Power-up | Effect |
 |---|---|
 | **Star** | `level ← min(3, level + 1)`; `player_upgraded { level, changed }` |
-| **Grenade** | every enemy that is present and not dead is destroyed at once, in tank order, with `tank_destroyed { by_kind = "powerup", cause = "grenade", by_slot = collector }` and no `tank_hit`; no score; carriers drop nothing; they are removed in phase 6.2 and count toward the roster total (`destroyed`). A pending spawn marker is **not** an enemy: it continues and the enemy is placed later |
+| **Grenade** | every enemy that is present and not dead is destroyed at once, in tank order, with `tank_destroyed { by_kind = "powerup", cause = "grenade", by_slot = collector }` and no `tank_hit`; no score; carriers drop nothing; they are removed in phase 6.2 and count toward the roster total (`destroyed`). **[F4]** From the instant a grenade marks an enemy dead (phase 1) it **ceases to take part** in AI decisions, movement, collision (it no longer blocks tanks or spawns, and no bullet hits it), firing, carrier drops and bullet targeting for the rest of the tick; only its removal and the roster accounting (`destroyed`, `clear_at`) remain, and both stay deterministic (tank order, phase 6.2). Tests assert that no RNG draw, position change, bullet or `tank_hit` involves a grenaded enemy after phase 1. A pending spawn marker is **not** an enemy: it continues and the enemy is placed later |
 | **Helmet** | `shield ← max(shield, helmet_ticks)` (600, UNV) for the collector |
 | **Clock** | `clock ← clock_ticks` (600, UNV) |
 | **Shovel** | fortify the HQ enclosure, `shovel.left ← shovel_ticks` (1200, UNV) (§5.6) |
@@ -444,9 +462,10 @@ Fresh brick means the full brick cell code, not the remains of earlier damage.
 1. **Conversion needs a free block** (§5.6.2), so no tank is ever inside a cell that becomes solid, at fortify, retry or restore, for either direction.
 2. **Nothing is created inside solid terrain.** Respawn already refuses a spawn box blocked by terrain, tanks or the HQ (`move.box_blocked`, deferral plus one `respawn_blocked`), and the spawner reports `spawn_blocked` the same way; both run after the conversions of their tick. The validator asserts that no player or enemy spawn box overlaps an enclosure block.
 3. **Movement and collision are unchanged:** a tank cannot enter a solid cell.
-4. **Connectivity rule (new level-validator check V-S).** The enclosure may not become a bridge of the map. Let `R_open` be the tank positions reachable from the player and enemy spawns with the eight blocks passable and `R_closed` the same with the eight blocks steel (brick passable, steel and water not, as in §5.4). V-S requires: every position in `R_open` that overlaps no enclosure block is in `R_closed`. So closing the ring can never cut a tank off from the rest of the map, including a tank standing beside a gap whose only way out is through it. WP4 runs it on both stages first; a stage that fails is escalated to the owner, not silently adjusted.
-5. **Accepted consequence.** A tank parked in a gap can delay its block indefinitely, so the shovel does not promise a closed ring while a tank occupies a gap. Parked tanks are targets and move on; there is no soft lock.
-6. A star-3 player can shoot a steel block open during the shovel (steel breaks at the steel-break level, G2-D3; enemy bullets never do). The block stays `steel` with empty cells; a later pickup repairs it (§5.6.3) and the expiry restores it to fresh brick.
+4. **Connectivity rule (new level-validator check V-S, corrected by F2).** The enclosure may not become a bridge of the map. A union of reachability from all spawns does **not** prove this: two disconnected regions can each contain a spawn and still look fine. V-S therefore compares **components**. Let `G_open` be the graph of tank positions on the 128 u half-tile grid with the eight blocks passable and `G_closed` the same with the eight blocks steel (brick passable, steel and water not, §5.4); in both graphs the HQ blocks. Call a position a *non-enclosure position* if its tank box overlaps none of the eight blocks. **V-S requires: for every pair of non-enclosure positions that lie in one connected component of `G_open`, they lie in one connected component of `G_closed`.** Equivalently, closing the ring never splits a component of the open map between two non-enclosure positions, so no tank beside a gap can be cut off from the rest of its region, whatever the spawns. A synthetic counterexample (a spawn on each side of a bridge that the closure blocks; the union check passes it, V-S rejects it) is part of the test suite. WP4 runs V-S on both stages **first**, before anything builds on the contract; a stage that fails is escalated to the owner, not silently adjusted.
+5. **Authority of the runtime guard (F2).** The free-block conversion guard of item 1 is the **authoritative** guarantee that no tank overlaps new solid terrain, for any dynamic terrain state. V-S is a static check of the stage files only; it is not claimed to prove anything about arbitrary terrain after bricks are shot away or a shovel runs.
+6. **Accepted consequence.** A tank parked in a gap can delay its block indefinitely, so the shovel does not promise a closed ring while a tank occupies a gap. Parked tanks are targets and move on; there is no soft lock.
+7. A star-3 player can shoot a steel block open during the shovel (steel breaks at the steel-break level, G2-D3; enemy bullets never do). The block stays `steel` with empty cells; a later pickup repairs it (§5.6.3) and the expiry restores it to fresh brick.
 
 #### 5.6.9 Warning, the HQ, and invariant 9
 
@@ -486,6 +505,7 @@ Within a phase, per-entity events follow tank order, slot order or block order a
 | Both players overlap the power-up at the start of a tick | the lower slot collects; the other gets nothing |
 | Pickup in the same tick a hit would kill the collector | the pickup runs first (phase 1), so e.g. a Helmet taken at tick start blocks that tick's hit; Tank adds its life before the loss |
 | Grenade with a pending marker | marker continues; enemy placed later |
+| A grenaded enemy in the rest of the tick | takes no part in AI, movement, collision, firing or hits; removed in 6.2 (F4) |
 | Grenade kills the last enemy of the roster | `destroyed` reaches 20 in 6.2, `clear_at` arms normally, the 180-tick delay applies |
 | Grenade while a carrier is on the field | carrier destroyed, no drop; any uncollected power-up stays |
 | Clock then Grenade | frozen enemies are destroyed like any others |
@@ -511,10 +531,12 @@ Within a phase, per-entity events follow tank order, slot order or block order a
 **Hash (extension rule, TECHNICAL_DESIGN §5).** Appended after the campaign block (tag 201), only when `w.prog` exists, so a `rules = 1` world hashes exactly as G4:
 - per enemy tank, when `carrier`: tag 131; per player tank, when `shield > 0`: tag 141 + `shield`;
 - tag 301, then `rules`; per slot 1..2: `lives, out, score, next_extra, kills[1..4], pickups, stage_kills[1..4], stage_pickups, entry_score, capped` (`capped` is stage-scoped and starts false at every stage entry); the power-up (`present, id, kind, x, y`), `next_powerup_id`, `carriers_spawned`, `drops`, the item RNG state, `clock`, `shovel.left` and the 8 block states, `grenaded[1..4]`.
-- Not hashed, because they are initial conditions or checks: `carry` (it becomes the hashed counters), `item_kinds`, the bullet `cap`. `tests/sim/g5_replay_spec.lua` proves each hashed field changes the hash (as `stage_replay_spec` does for G4).
+- **[F3]** The immutable `item_kinds` copy is hashed in the tag-301 block (its length, then each kind's code 1–6), because it changes future simulation behaviour (which kind a drop yields). A test builds two worlds with the same seed and different forced kinds and requires different hashes. Rules-1 hashes are untouched (a rules-1 world has no `prog` and no `item_kinds`).
+- Not hashed, because they are initial conditions or checks: `carry` (it becomes the hashed counters) and the bullet `cap`. `tests/sim/g5_replay_spec.lua` proves each hashed field changes the hash (as `stage_replay_spec` does for G4).
 
 **Invariants**, asserted every tick in scenarios, fuzz and replays (G4's 3, 4, 5, 6, 7, 8, 10 remain; changes and additions):
-- **4 (amended, C4):** active bullets of an owner slot ≤ `max(limit now, max cap among its active bullets)`; and **4b:** if a slot's active-bullet count rose during a tick, its new count ≤ `bullet_limit` of its current level (an over-limit count can only drain, never grow).
+- **4 (amended, C4/F1):** every bullet is created only while its slot's active count was below the limit of the firing tank's level **at the moment of firing**; equivalently, right after any muzzle phase, the slot's active count ≤ the `cap` of the newest bullet it fired in that phase. The count is never compared with the level at the end of the tick, because a player may fire at level 3 and die later in the same tick (level 0, two bullets alive, F1).
+- **4b (corrected, F1):** a slot's active-bullet count can **rise** only through a firing that satisfied invariant 4 at the muzzle; across a tick in which no bullet of the slot was fired the count never rises. An over-limit count (after a level drop) can only drain.
 - **5:** at most one power-up exists; it lies inside the field.
 - **9 (amended, §5.6)** and: with `shovel.left > 0` every block is `steel` or `wait_steel`; with `left = 0` every block is `idle` or `wait_brick`; a `steel` block's cells are steel or empty; a block changes state only per the §5.6.2 table; a block converts only while no present tank overlaps it; no tank overlaps a solid cell (invariant 3, unchanged).
 - **11 (new):** `0 ≤ lives ≤ max_lives`; `out ⇒ lives = 0 and not present`; a present player has `lives ≥ 1`; at most `lives` future respawns are possible; `0 ≤ shield`, `0 ≤ clock ≤ clock_ticks`, `0 ≤ shovel.left ≤ shovel_ticks`.
@@ -585,7 +607,7 @@ The chain is proved by a test (§10): replay stage 01 under its header, derive `
 |---|---|
 | `rules` | optional; absent means 1 (the one defined default). Validated by `rules.resolve` (§4.1): any other value than 1 or 2, including a future number, is rejected with an error naming it. Arena replays must not carry it. `rules = 2` requires `stage` |
 | `carry` | optional, `rules = 2` only: `{ [slot] = { lives, score, level, kills, pickups } }`. Absent means a fresh session (`start_lives`, score 0, level 0). The keys must be **exactly the participating slots** (`{1}` in 1P, `{1, 2}` in 2P). Validated per slot: `lives` 0–`max_lives`; `score` 0–`score_max`; `level` 0–3 and **0 when `lives = 0`**; `kills` four integers and `pickups` an integer, each 0–`score_max`. At least one participating slot must have `lives ≥ 1`. Unknown fields are rejected. Mutually exclusive with `player_level` (both present is an error) |
-| `item_kinds` | optional, `rules = 2` only: up to three of `star, grenade, helmet, clock, shovel, tank`, the forced kinds of the first drops of this stage (§5.4) |
+| `item_kinds` | optional, `rules = 2` only: up to three of `star, grenade, helmet, clock, shovel, tank`, the forced kinds of the first drops of this stage (§5.4). Validated and **copied at world construction** (F3); the world's copy is immutable and part of the rules-2 hash (§5.9) |
 | `stage_id` | unchanged: it identifies content and player count, not rules |
 
 The replay `format` stays 1: the change is additive. A stage replay with `rules = 1` must not contain `carry` or `item_kinds`. Not part of the header, by design: any session container, the campaign seed, `next_extra`, `entry_score`, `capped` (all derived or stage-scoped, §6.1.1). The runner, `update_goldens` and `new_recording` pass `rules` through; `session_recorder` and F8 snapshots carry the new fields.
@@ -633,10 +655,12 @@ A new `items` atlas (source `art/src/items.lua`, generator `tools/lib/artgen/ite
 
 - **Carrier flash.** Derived at run time from the frozen units atlas by the existing `skin_flash` mechanism with new palette ramps (red ↔ white). Flash modes (ART_DIRECTION §2.6): `full` red/white pulse; `reduced` red ↔ crimson, no white; `off` a steady red accent, because carrier identification is essential gameplay feedback. Phase = sim tick modulo the period. The derived images are built up front at stage load with the existing skin flashes.
 - **Clock tint.** The same mechanism with an `ice` ramp over frozen enemies (`ice2`, `ice3`, steel tones).
-- **Shovel warning.** The enclosure blocks alternate between the steel and brick looks of the existing terrain atlas in the last 180 ticks (an animated overlay in the terrain view's animated layer, not a cache rebuild).
+- **Shovel warning.** In the last 180 ticks the enclosure alternates between the steel and brick looks of the existing terrain atlas (an animated overlay in the terrain view's animated layer, not a cache rebuild). **[F4]** The overlay is drawn **per cell, only over cells that are steel in the authoritative world state at that tick**, and only for blocks in state `steel`. It never paints a solid wall over a traversable gap (a steel block shot open, or a cell that is empty) and never over a pending block (`wait_steel`, `wait_brick`), whose cells are not solid steel; a presentation test asserts every drawn warning cell is steel in the world.
 - **Grenade.** One field-wide flash of at most 6 ticks (`full`), a dimmer one (`reduced`), none (`off`); the explosions come from the per-enemy `tank_destroyed` events.
 - **Fortify / restore** redraw the 32 cells through `terrain_changed` → `terrain_plan.dirty` (steel flag set, since blocks are 2 × 2 aligned) → partial redraw; the stale-cache recovery stays as the safety net and must not fire (a test asserts `recovered = 0`).
-- **Pickup** is drawn above the forest canopy, so a power-up is never hidden; it gets one light stamp and one emissive stamp from the existing stamp atlas.
+- **Pickup** is drawn above the forest canopy, so a power-up is never hidden; it gets one light stamp and one emissive stamp from the existing stamp atlas. **[F4] Forest concealment** (ART_DIRECTION, the existing contract) holds for everything else: a carrier flash, a Clock tint and a shield are part of the tank's own layer, so a tank under forest shows none of them, and the lighting and emissive passes emit **no** stamp for a carrier, a shield or a frozen tank whose box lies under forest (the same test the existing tank stamps use). Only the power-up item is allowed above the canopy.
+- **Flash modes [F4].** Every new flash (carrier, Clock tint, shield, grenade, shovel warning) honours `full`, `reduced` and `off` as in §2.6 of ART_DIRECTION. A test renders each in all three modes. The carrier cue keeps a steady red accent in `off` (essential gameplay feedback) but is still subject to forest concealment.
+- **Atlases and batching [F4].** The four frozen atlases and the N2 stamp batching are preserved (§8.7).
 
 ### 8.5 App state
 
@@ -663,6 +687,8 @@ No new GLSL: tints are palette-pure derived sprites and the flashes are CPU over
 
 ## 9. Stage transitions and the restart hitch
 
+**[F5] Status of the measurements.** The sandbox constructor measurements below describe the *pure-Lua cost in this sandbox only*. They are **not evidence of the cause** of the native stalls and are not to be cited as one. The optional phase instrumentation (`--restart-profile`) and the bounded transition-preparation proposal stay. If native numbers are needed to choose an optimisation, they are collected during the single native session; an optimisation that remains unresolved is deferred to G8 and no further mandatory acceptance cycle is added. Benchmark restart spikes remain measured and reported, with no implicit performance waiver and no budget exclusion.
+
 **Measurement (sandbox, LuaJIT, warm, 50-run means):** `level.load_stage` 0.67 ms, `level.stage_id` 0.03 ms, `sim.new` 0.02 ms, `sim.hash` 0.03 ms, `fx.new` 0.05 ms, `recorder.new` 0.002 ms; a full GC of the small harness heap 0.06 ms (not representative of the in-game heap). The pure-Lua part of `state:start()` is under 1 ms. The native restarts cost 35–57 ms of *update* (G4_PLAN §19.1, §20.1), so the hitch is **not** in the simulation or in the state constructors. Candidates: cold JIT traces after a restart, GC pacing after the old world becomes garbage, first-use LÖVE work (file read, image data), or the presentation's first terrain-cache rebuild if it lands in an update.
 
 **Assessment.** The stage transition does not fix it by itself, but it is the natural place to hide and fix it: every victory, defeat and campaign end now passes through an overlay that lasts at least 90 ticks (1.5 s), during which the successor can be built in slices.
@@ -670,7 +696,7 @@ No new GLSL: tints are palette-pure derived sprites and the flashes are CPU over
 **Proposal (bounded, no infrastructure rewrite):**
 1. **Attribute first.** Split `state:start()` into named phases and add an opt-in timing log (`--restart-profile`, presentation and app only, no gameplay change). Validate the instrumentation in the sandbox; read the real numbers from the single native session's stage restarts (no separate run).
 2. **Prepare the successor behind the overlay.** On the outcome tick, the app state starts building the successor world and presentation across the overlay's ticks (one slice per tick: read and parse, world, presentation state, derived flash images, terrain canvas warm-up draw), and the continue input only swaps the pointer. Only if step 1 shows the cost is divisible; if it shows GC or JIT, the slices instead budget `collectgarbage("step")` during the overlay.
-3. The **benchmark** restart (C6) stays immediate by design, so the soak's restart outliers remain a known artefact of the benchmark and are not counted as a regression; if the owner wants the soak to reflect play, the benchmark can adopt the same prepared restart (about 10 terminal ticks per restart, 0.3 % of ticks, inside the 1 % structural limit).
+3. The **benchmark** restart (C6) stays immediate by design, so the soak's restart outliers stay measured and reported as they are (**[F5]** no waiver, no exclusion from any budget, nothing silently reclassified); if the owner wants the soak to reflect play, the benchmark can adopt the same prepared restart (about 10 terminal ticks per restart, 0.3 % of ticks, inside the 1 % structural limit).
 4. Mid-play F2/F6/F7 restarts (debug keys) are not hidden.
 
 **Expectation.** Player-facing stage changes (victory → next stage, defeat → R) stop showing the hitch if it is divisible; the owner's single session confirms it. No promise beyond that, and no other infrastructure is reopened.
@@ -694,6 +720,8 @@ All sim tests drive `sim.step` with InputFrames and assert observable outcomes, 
 | Fuzz | `tools/g4_fuzz.lua` gains `--rules=2` | gate tier: stages 01 and 02 × 1P and 2P × 2 seeds × 3,000 ticks with all invariants every tick; extended tier (sandbox evidence only): 32 seeds × 18,000 ticks. Liveness by targeted scenarios, never by requiring a bot to win |
 | Mutations | `tools/g5_mutations.sh` (~40 single edits, each must be detected) | e.g. pickup after movement, timer off by one, shield not absorbing, carrier at 3/10/17, drop on grenade, replace vs ignore, item RNG shared with the AI, scoring order, threshold `>` vs `≥`, life cap, level reset at respawn, shovel restoring destroyed bricks only, shovel ignoring tanks, enclosure missing a block, `terrain_violations` accepting everything, defeat reason precedence, per-profile tuning id leaking G5 keys, hash omissions, carry dropping `level`, session seed depending on position |
 
+**Additions from the final review (F1–F5).** `lives_spec`: the fire-and-die-in-one-tick scenario (level 3, second bullet fired in phase 4, hit in phase 5, level 0 in 6.3, two bullets alive) with invariants 4 and 4b asserted at the muzzle moment (F1). `level_spec` / `validate`: V-S on both stages, plus the synthetic bridge counterexample that a union check passes and V-S rejects (F2). `g5_replay_spec` / `world_spec`: identical seeds with different `item_kinds` hash differently; the world's copy is immutable; rules-1 hashes and the 11 goldens unchanged (F3). `powerup_spec`: a grenaded enemy takes part in nothing after phase 1 (no draw, move, shot, hit or block) and removal and accounting are deterministic (F4). Presentation specs: shovel-warning cells are all steel in the world; no carrier, shield or Clock effect or stamp under forest; all flash modes; frozen atlas hashes and N2 batching unchanged (F4). Instrumentation spec: `--restart-profile` is opt-in and changes no simulation state (F5).
+
 **Additions from the owner review (C1–C6).** These extend the specs above; none replaces or weakens one:
 
 | Clarification | Tests |
@@ -715,7 +743,7 @@ Extra mutations (in `tools/g5_mutations.sh`): an unknown rules value defaulting 
 
 ## 11. Native acceptance (one concise gameplay session)
 
-**Hardware Independence Policy (C7).** The owner's global policy applies; its recorded form in this repository is G4_PLAN §19 (the decision of 2026-12-09: a fixed deterministic 60 Hz simulation, rendering independent of it, standard and high-refresh and mixed-refresh displays, no required OS display change; refresh rate, monitor setup and DPI are reported as observed, never imposed). For G5 this means: **no required refresh-rate, monitor, DPI or OS configuration change** for any acceptance step; the actual display facts are recorded as found; nothing is rejected only because of them; and no gameplay speed, AI, collision or replay result may depend on them (the extended `cadence_spec` covers the new goldens). If the global policy contains a requirement this paragraph does not list, the policy text prevails.
+**Hardware Independence Policy (C7).** The owner's policy for all milestones is `docs/HARDWARE_INDEPENDENCE.md` (2026-12-10) and prevails over this paragraph. Its earlier recorded form is G4_PLAN §19 (the decision of 2026-12-09: a fixed deterministic 60 Hz simulation, rendering independent of it, standard and high-refresh and mixed-refresh displays, no required OS display change; refresh rate, monitor setup and DPI are reported as observed, never imposed). For G5 this means: **no required refresh-rate, monitor, DPI or OS configuration change** for any acceptance step; the actual display facts are recorded as found; nothing is rejected only because of them; and no gameplay speed, AI, collision or replay result may depend on them (the extended `cadence_spec` covers the new goldens). Native acceptance uses the owner's normal hardware configuration; a controlled setup is only ever an optional diagnostic; hardware facts are recorded as observed; no untested configuration is claimed as validated.
 
 `docs/acceptance/G5-macos.md`, run once at the reviewed HEAD, about 20 minutes, the owner playing:
 1. **Lives and respawn:** lose a life (shield on respawn, upgrade reset, HUD), lose them all (1P game over, 2P continues with one player).
@@ -735,7 +763,7 @@ Extra mutations (in `tools/g5_mutations.sh`): an unknown rules value defaulting 
 - **Main risk: draw calls.** The native peak was 81 of 100 with the HUD about 30 calls. Added: a power-up (1), shield overlays (≤ 2), carrier-tinted enemies (same call count, different texture: up to 3 extra batches), the HUD (score digits, icons, bars). Mitigations: the new HUD text goes through batched sprites, carrier and clock tints share one derived image per sprite, shield overlays join the items atlas batch, stamps go into the existing stamp atlas.
 - **Structural proof in the sandbox:** the worst-case frame of §10 counts draw calls and canvas switches; a deterministic `stage02-2p` rules-2 workload (the bot also collects power-ups in line of sight) provides coverage counters (pickups, kinds, shield time). Native timing is judged only if the owner chooses to run the optional preflight.
 - Presentation work per tick allocates nothing new (pools and derived images are built at stage load).
-- **Hardware independence:** no budget, test or acceptance step assumes a refresh rate, monitor, DPI or OS setting (§11). Native timing, if the owner chooses to measure it, is reported with the observed display facts and judged against the unchanged structural budgets.
+- **Hardware independence (`docs/HARDWARE_INDEPENDENCE.md`):** no budget, test or acceptance step assumes a refresh rate, monitor, DPI or OS setting (§11). Native timing, if the owner chooses to measure it, is reported with the observed display facts and judged against the unchanged structural budgets.
 
 ## 13. Owner decisions
 
@@ -760,17 +788,17 @@ The restart-hitch approach (§9) is an assessment with a bounded proposal, not a
 | WP | Content | Model | Size |
 |---|---|---|---|
 | 0 | Contract commit (§17) on approval | Sonnet | S |
-| 1 | `rules` registry (`rules.lua`) and profile, tuning keys and per-profile id, replay header and validation, legacy proof (frozen checkpoints, RNG state and event digests, mutation) | Sonnet, **Opus review** | M |
+| 1 | `rules` registry (`rules.lua`) and profile, tuning keys and per-profile id, replay header and validation, legacy proof (frozen checkpoints, RNG state and event digests, mutation) | Sonnet (focused tests; no Opus gate) | M |
 | 2 | Lives, shield, elimination, defeat reasons; scoring, extra lives, tally | Sonnet | L |
 | 3 | Carriers, item stream, placement, drops; the six power-ups and timers; pickup phase | Sonnet | L |
-| 4 | Shovel, invariant 9 amendment, the V-S validator rule (checked on both stages first) | Sonnet, **Opus review** | M |
+| 4 | Shovel, invariant 9 amendment, the V-S validator rule per F2 (checked on both stages first) | Sonnet (focused tests; no Opus gate) | M |
 | 5 | Campaign session, carry, seeds, chain test; app phases and dev entry | Sonnet | M |
 | 6 | `items` art, derived tints, effects, HUD, overlays, items view, the review sheet tool (§8.7) | Sonnet | L |
 | 7 | Goldens, fuzz, mutations, smoke pins, render-check, worst-case frame, workload | Sonnet | M |
 | 8 | Restart-hitch attribution and staged preparation (§9) | Sonnet | S–M |
-| 9 | Gate, evidence, review sheet, Draft PR; independent review (Opus) and one fix pass | Opus review | M |
+| 9 | Gate, evidence, review sheet, Draft PR; consolidated independent review (ChatGPT) and one fix pass | Sonnet; review: ChatGPT | M |
 
-WP1 and WP4 decide the invariants, so they are reviewed by Opus before WP2/WP3 build on them; the others only at the independent review.
+**[Final workflow]** WP1 and WP4 decide the invariants, but the owner's Fast Track removes their separate Opus gates: they are covered by focused tests (the frozen legacy proofs, the F2 counterexample, the transition table) and by the single independent review. Escalate to Opus only for a genuinely difficult technical blocker.
 
 ### 14.2 Complexity estimate
 
@@ -814,7 +842,8 @@ The G4-only exception D-R1 stays historical and does not carry into G5; G4 is no
 - **TECHNICAL_DESIGN:** §5 (the G5 tick order of §5.1, hash tags 131, 141, 301, the item stream, `rules`), §6 (shield and shovel contact rules), §7 (replay header `rules`, `carry`, `item_kinds`, per-profile tuning id), §9 (`config/campaign.lua`, the enclosure single source), §10 (new test rows).
 - **ROADMAP:** the G5 and G7 rows (the "difficulty curve" amendment, D7) are already amended in the plan PR; the rest is committed with the final approval.
 - **New in v2:** `rules.lua` and the profile registry (TECHNICAL_DESIGN §5, §7), the V-S validator rule (§9 and GAME_DESIGN §5), F8 and carry semantics (TECHNICAL_DESIGN §7).
-- **ART_DIRECTION:** §3 power-up spec confirmed; §6 effects list items marked as built.
+- **ART_DIRECTION:** §3 power-up spec confirmed; §6 effects list items marked as built; forest concealment applies to carrier, Clock and shield effects (F4).
+- **Final approval (2026-12-10, committed with the implementation branch before any gameplay code):** the contract changes above, now including F1 (invariants 4 and 4b), F2 (V-S), F3 (`item_kinds` in the hash) and F4 (grenade and presentation rules), and `docs/HARDWARE_INDEPENDENCE.md` referenced from AGENTS.md and CLAUDE.md.
 
 ## Appendix A — Tuning keys (`config/tuning.lua`, all integers; the `rules = 1` key set is frozen)
 
