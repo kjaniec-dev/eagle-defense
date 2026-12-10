@@ -36,6 +36,28 @@ Controls in the test arenas (`g2_terrain`, the default, and `g1_arena`):
 | Scale mode (integer / fit) | F4 |
 | Quit | Esc |
 
+### Campaign stages (G5, development build)
+
+```sh
+love . --stage=1 --players=2      # a campaign session from stage 01 (rules 2, the default)
+love . --rules=2                  # the same, from the first stage of config/campaign.lua
+love . --stage=1 --rules=1        # the frozen G4 stage rules: no lives, tally or session
+love . --stage=1 --lives=1 --score=19800 --level=3 --powerups=helmet,shovel,clock
+```
+
+`--lives=N` (1..9), `--score=N`, `--level=0..3` seed the fresh session's carry; `--powerups=` forces the kinds
+(star, grenade, helmet, clock, shovel, tank) of the 1st, 2nd and 3rd drop of every stage. They need a stage with rules
+2 and are recorded in each stage's replay header. `--restart-profile` logs the named phases of every stage start.
+
+| Action | Keys |
+|---|---|
+| Continue from the stage tally (after 90 ticks) | fire of a player that is not out, or Enter |
+| Restart after `GAME OVER` or `CAMPAIGN COMPLETE` (new session, fresh lives) | R |
+| Retry the current stage from its entry state | F2 |
+| Fresh session at the next stage of the campaign order | F6 |
+| Fresh-session start level 0 → 1 → 2 → 3 (restarts at the current stage) | F7 |
+| Save the current stage's recording (its entry carry; in the tally or an end screen the finished stage in full) | F8 |
+
 ## Develop
 
 ```sh

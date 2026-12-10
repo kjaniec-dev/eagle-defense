@@ -49,6 +49,7 @@ local function new_state(r)
   local ctx = {
     stage = r.stage,
     players = r.players,
+    rules = r.stage and (r.rules or 1) or nil,
     arena = r.arena,
     player_level = r.player_level,
     read_level = levels.read_arena,
@@ -349,6 +350,7 @@ describe("refresh-rate independence: the real App.frame input path", function()
       local ctx = {
         stage = 1,
         players = 2,
+        rules = 1, -- the legacy stage-01 smoke pin
         read_level = levels.read_arena,
         read_stage = levels.read_stage,
         quit = function() end,

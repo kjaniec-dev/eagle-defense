@@ -73,6 +73,7 @@ local function new_state(r)
     arena = r.arena,
     stage = r.stage,
     players = r.players,
+    rules = r.stage and (r.rules or 1) or nil,
     read_level = levels.read_arena,
     read_stage = levels.read_stage,
     quit = function() end,

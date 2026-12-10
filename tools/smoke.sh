@@ -11,7 +11,8 @@
 #   --arena=g2_terrain  the terrain smoke (ice slide, point-blank brick)
 #   --arena=g3_showcase the G3 showcase smoke (skinned dummies, HQ decor;
 #                       steel impact, point-blank brick, the turret's shot)
-#   stage01             G4: --stage=1 --players=2 (a real stage: HQ,
+#   stage01             G4: --stage=1 --rules=1 --players=2 (the frozen G4
+#                       rules, G5_PLAN §7.2; a real stage: HQ,
 #                       spawner, the first enemy and its AI; reported as
 #                       arena=stage01-2p)
 #
@@ -102,7 +103,7 @@ expect_for() {
 # The app arguments and the reported arena label of a smoke target.
 target_args() {
   case "$1" in
-    stage01) echo "--stage=1 --players=2" ;;
+    stage01) echo "--stage=1 --rules=1 --players=2" ;;
     *) echo "--arena=$1" ;;
   esac
 }

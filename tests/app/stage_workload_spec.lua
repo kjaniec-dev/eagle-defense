@@ -25,6 +25,7 @@ local function workload(stage, players, opts)
   local ctx = {
     stage = stage,
     players = players,
+    rules = 1, -- the frozen G4 benchmark workload (the app default for --perf)
     read_level = levels.read_arena,
     read_stage = levels.read_stage,
     quit = function() end,
