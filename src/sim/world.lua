@@ -16,12 +16,20 @@ local stage = require("src.sim.stage")
 local rules_mod = require("src.sim.rules")
 local campaign_mod = require("src.sim.campaign")
 local progress = require("src.sim.progress")
+local hq_mod = require("src.sim.hq")
 
 local M = {}
 
 local FACTION = { player = "player", target = "enemy", turret = "enemy" }
 local FACTION_CODE = { player = 1, enemy = 2 }
 local KIND_CODE = { player = 1, target = 2, turret = 3, enemy = 4 }
+
+-- The 32 HQ-enclosure cells (hq.ENCLOSURE): the only cells terrain invariant
+-- 9 lets the Shovel convert.
+local ENCLOSURE_SET = {}
+for _, c in ipairs(hq_mod.enclosure_cells()) do
+  ENCLOSURE_SET[c] = true
+end
 
 -- opts = {
 --   arena   = built battlefield (src/sim/arena.build or src/sim/level.parse)
@@ -347,23 +355,44 @@ function M.copy_cells(cells)
   return out
 end
 
--- Invariant 9 (G2 plan §10): terrain changes only by destruction, from a
--- destructible type (brick, steel) to empty, and never back. Compares the
--- cells with the previous tick's copy and returns the violations.
-function M.terrain_violations(prev, cells)
+-- Invariant 9 (G2 plan §10; amended by G5_PLAN §5.6.9): terrain changes only
+-- by destruction, from a destructible type (brick, steel) to empty, and
+-- never back, with one exception: a cell of the HQ enclosure (hq.ENCLOSURE)
+-- may become steel or brick when that tick's events (`tick_events`) include a
+-- `terrain_changed` listing the cell (the Shovel, src/sim/shovel.lua).
+-- Compares the cells with the previous tick's copy and returns the
+-- violations. Without `tick_events` (or without a terrain_changed in them, as in
+-- every arena and rules-1 world) the invariant is exactly the G2 text.
+function M.terrain_violations(prev, cells, tick_events)
   local out = {}
   if #prev ~= #cells then
     out[1] = ("terrain: %d cells, expected %d"):format(#cells, #prev)
     return out
   end
+  local announced
   for i = 1, #cells do
     local a, b = prev[i], cells[i]
     if a ~= b and not (terrain.DESTROY[a + 1] and b == terrain.EMPTY) then
-      out[#out + 1] = ("terrain: cell %d changed from %s to %s"):format(
-        i,
-        tostring(terrain.NAME[a + 1]),
-        tostring(terrain.NAME[b + 1])
-      )
+      if announced == nil then
+        announced = {}
+        for _, e in ipairs(tick_events or {}) do
+          if e.type == "terrain_changed" then
+            for _, c in ipairs(e.cells) do
+              announced[c] = true
+            end
+          end
+        end
+      end
+      local legal = ENCLOSURE_SET[i]
+        and (b == terrain.CODE.steel or b == terrain.CODE.brick)
+        and announced[i]
+      if not legal then
+        out[#out + 1] = ("terrain: cell %d changed from %s to %s"):format(
+          i,
+          tostring(terrain.NAME[a + 1]),
+          tostring(terrain.NAME[b + 1])
+        )
+      end
     end
   end
   return out

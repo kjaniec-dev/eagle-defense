@@ -155,11 +155,12 @@ function H.frame(p1, p2)
 end
 
 -- Asserts the tick invariants: no overlap, bullet limits, integer positions,
--- and (with the previous tick's cells) terrain invariant 9.
-function H.assert_invariants(w, prev_cells)
+-- and (with the previous tick's cells) terrain invariant 9, which needs
+-- the tick's events (`tick_events`) to accept a Shovel conversion.
+function H.assert_invariants(w, prev_cells, tick_events)
   local v = sim.violations(w)
   if prev_cells then
-    for _, p in ipairs(world_mod.terrain_violations(prev_cells, w.cells)) do
+    for _, p in ipairs(world_mod.terrain_violations(prev_cells, w.cells, tick_events)) do
       v[#v + 1] = p
     end
   end
@@ -178,8 +179,9 @@ function H.run(w, n, frame_of)
     end
     local prev = world_mod.copy_cells(w.cells)
     sim.step(w, f)
-    H.assert_invariants(w, prev)
-    for _, e in ipairs(w.events:drain()) do
+    local tick_events = w.events:drain()
+    H.assert_invariants(w, prev, tick_events)
+    for _, e in ipairs(tick_events) do
       all[#all + 1] = e
     end
   end

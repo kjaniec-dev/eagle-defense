@@ -330,7 +330,7 @@ function M.run(replay, active, opts)
         bad[#bad + 1] = p
       end
     end
-    for _, p in ipairs(world_mod.terrain_violations(prev, w.cells)) do
+    for _, p in ipairs(world_mod.terrain_violations(prev, w.cells, events)) do
       bad[#bad + 1] = p
     end
     for j = 1, #prev do

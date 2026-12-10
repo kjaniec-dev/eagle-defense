@@ -2,8 +2,7 @@
 -- Clock and spawn-shield boundaries, frozen enemies and the Grenade
 -- (G5_PLAN §5.5, §5.8, §10 C2/F4; GAME_DESIGN §10 invariants 5, 11).
 -- Scenarios drive sim.step with InputFrames and player bullets; S.run asserts
--- every invariant on every tick. (The Shovel's effect is WP4's; here it is
--- only collected, scored and reported.)
+-- every invariant on every tick. (The Shovel's rules are in shovel_spec.)
 
 local powerups = require("src.sim.powerups")
 local tuning = require("src.sim.tuning")
@@ -336,12 +335,14 @@ describe("G5 power-up effects (rules 2, G5_PLAN §5.5.3)", function()
     assert.is_true(index_of(events, "score") < index_of(events, "extra_life"))
   end)
 
-  it("Shovel: collected, scored and reported; its effect is the WP4 seam", function()
+  it("Shovel: collected, scored, then fortified (the effect is in shovel_spec)", function()
     local w = stage()
     drop_on(w, "shovel", S.player(w, 1))
     local events = S.run(w, 1, nil)
-    assert.are.same({ "powerup_taken", "score" }, types(events))
+    assert.are.same({ "powerup_taken", "score" }, { events[1].type, events[2].type })
     assert.are.equal("shovel", events[1].kind)
+    assert.are.equal(8, #of(events, "terrain_changed")) -- the enclosure turned to steel
+    assert.are.equal(TU.shovel_ticks - 1, w.prog.shovel.left)
     assert.is_nil(w.prog.powerup)
     assert.are.equal(500, w.prog.players[1].score)
   end)

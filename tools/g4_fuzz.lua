@@ -152,8 +152,9 @@ function M.cell(stage, players, seed, ticks, active)
       sim.step(w, frame)
       stats.ticks = stats.ticks + 1
       ctx.tick = w.tick
+      local tick_events = w.events:drain()
       local bad = sim.violations(w)
-      for _, p in ipairs(world_mod.terrain_violations(prev, w.cells)) do
+      for _, p in ipairs(world_mod.terrain_violations(prev, w.cells, tick_events)) do
         bad[#bad + 1] = p
       end
       if #bad > 0 then
@@ -162,7 +163,7 @@ function M.cell(stage, players, seed, ticks, active)
       for i = 1, #prev do
         prev[i] = w.cells[i]
       end
-      check_events(ctx, track, w.events:drain())
+      check_events(ctx, track, tick_events)
     end
     if w.outcome then
       -- the outcome event, once, and consistent with the world

@@ -6,11 +6,10 @@
 -- seams (src/sim/sim.lua, bullets.lua, stage.lua, world.lua); a rules-1
 -- world has no `w.prog` and never calls this module.
 --
--- The power-up rules (WP3: item stream, carriers and drops, the pickup
--- phase and the Star, Grenade, Helmet, Clock and Tank effects, the Clock
--- countdown) live here. Functions marked "WP4 seam" are deliberate no-ops
--- that the shovel work package fills in; they are already called at the
--- right point of the tick (G5_PLAN §5.1) so it never touches the tick order.
+-- The power-up rules (item stream, carriers and drops, the pickup phase and
+-- the Star, Grenade, Helmet, Clock and Tank effects, the Clock countdown)
+-- live here; the Shovel's rules are in src/sim/shovel.lua, called from the
+-- pickup (phase 1) and from the timers (6.4).
 --
 -- w.prog = {
 --   players = { [slot] = { lives, out, score, next_extra, kills = {4},
@@ -20,15 +19,17 @@
 --   next_powerup_id, carriers_spawned, drops,        -- bookkeeping
 --   rng,       -- the item RNG stream (own seed, never the AI's)
 --   clock,     -- ticks left, 0 = inactive
---   shovel = { left, blocks = { 8 x "idle" } },      -- WP4
+--   shovel = { left, blocks = { 8 x state } },       -- src/sim/shovel.lua
 --   grenaded = { 4 },                                -- Grenade kills
 -- }
 
 local rng_mod = require("src.core.rng")
 local units = require("src.sim.units")
 local geom = require("src.sim.geom")
+local terrain = require("src.sim.terrain")
 local archetypes = require("src.sim.archetypes")
 local powerups = require("src.sim.powerups")
+local shovel = require("src.sim.shovel")
 
 local M = {}
 
@@ -116,12 +117,12 @@ function M.scores(w)
   return out
 end
 
--- WP4 seam: the Shovel pickup's effect (G5_PLAN §5.6.3): fortify the eight
--- enclosure blocks (unless a tank stands on one), set `shovel.left` to
--- `shovel_ticks` and re-arm the warning. Called from the pickup, after the
--- score, with the collecting tank. A no-op until WP4: the power-up is still
--- collected, scored and reported.
-function M.shovel_fortify(w, t, emit) -- luacheck: ignore 212
+-- The Shovel pickup's effect (G5_PLAN §5.6.3), called from the pickup after
+-- the score: fortify the eight enclosure blocks (unless a tank stands on
+-- one), set `shovel.left` to `shovel_ticks`, re-arm the warning. The rules
+-- live in src/sim/shovel.lua.
+function M.shovel_fortify(w, _, emit)
+  shovel.fortify(w, emit)
 end
 
 -- The effect of each power-up kind for the collecting tank `t` (G5_PLAN
@@ -405,8 +406,9 @@ function M.clock_timer(w, emit)
   end
 end
 
--- WP4 seam: shovel countdown, expiry and block retries (G5_PLAN §5.6.4).
-function M.shovel_upkeep(w, emit) -- luacheck: ignore 212
+-- Shovel countdown, expiry, retries and the warning (G5_PLAN §5.6.4).
+function M.shovel_upkeep(w, emit)
+  shovel.upkeep(w, emit)
 end
 
 -- Folds the progression state into hasher h (tag 301, G5_PLAN §5.9), after
@@ -523,6 +525,19 @@ function M.violations(w, out)
     local running = s == "steel" or s == "wait_steel"
     if (sh.left > 0) ~= running then
       out[#out + 1] = ("shovel block %d is %s with left = %d"):format(i, s, sh.left)
+    end
+    if s == "steel" then -- fortified: steel, or shot open by a star-3 player
+      local _, _, cells = shovel.block(i)
+      for _, c in ipairs(cells) do
+        local code = w.cells[c]
+        if code ~= terrain.CODE.steel and code ~= terrain.EMPTY then
+          out[#out + 1] = ("shovel block %d is steel but cell %d is %s"):format(
+            i,
+            c,
+            tostring(terrain.NAME[code + 1])
+          )
+        end
+      end
     end
   end
   local u = prog.powerup

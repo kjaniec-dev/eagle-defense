@@ -132,7 +132,7 @@ function M.step(w, frame)
   if campaign then
     stage.remove_dead(w)
   end
-  -- 6.4 (rules 2): timers (shields, the Clock; the Shovel upkeep is a seam)
+  -- 6.4 (rules 2): timers (shields, the Clock) and the Shovel upkeep
   if prog then
     progress.timers(w, world.emit)
   end

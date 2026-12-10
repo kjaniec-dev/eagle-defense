@@ -85,6 +85,7 @@ M.SIM_MUTATORS = {
   stage = "init, spawner_phase, remove_dead, outcome_phase mutate the world",
   progress = "G5 progression: pickups, awards, lives, timers and the shovel mutate the world",
   powerups = "G5 power-up placement and effects mutate the world",
+  shovel = "G5 Shovel: fortify, expiry and retries rewrite the HQ-enclosure cells",
   campaign = "G5 session and carry belong to the app",
 }
 

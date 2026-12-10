@@ -252,7 +252,7 @@ function S.run(w, n, frame_of, track)
       t.ai_dir, t.ai_blocked = t.facing, false
     end
     local tick_events = w.events:drain()
-    H.assert_invariants(w, prev)
+    H.assert_invariants(w, prev, tick_events)
     if w.prog then
       local v = world_mod.bullet_rise_violations(w, before, tick_events)
       assert(#v == 0, ("tick %d: %s"):format(w.tick, table.concat(v, "; ")))
