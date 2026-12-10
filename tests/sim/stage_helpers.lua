@@ -73,7 +73,9 @@ end
 -- A stage world. opts: rows (26 half-tile rows, default S.map()), roster,
 -- sequence, id, players (default 1), seed (default 1), tuning (overrides),
 -- player_level, spawner = false (no marker begins: the first one is
--- pushed far beyond any test), stage (a real level id: levels/NN.lua).
+-- pushed far beyond any test), stage (a real level id: levels/NN.lua),
+-- rules (1 | 2), carry and item_kinds (rules 2: the entry state of a G5
+-- stage; carry and player_level are mutually exclusive).
 function S.world(opts)
   opts = opts or {}
   local built
@@ -90,6 +92,9 @@ function S.world(opts)
     seed = opts.seed or 1,
     players = opts.players or 1,
     player_level = opts.player_level,
+    rules = opts.rules,
+    carry = opts.carry,
+    item_kinds = opts.item_kinds,
   })
   if opts.spawner == false then
     w.spawner.cooldown = 1000000000
@@ -130,9 +135,23 @@ function S.tank(w, id)
   end
 end
 
--- Steps n ticks with every invariant asserted after each tick; returns all
--- events. Tracks the roster at event level in `track` (optional table):
--- spawned[id], removed[id] and the error list.
+-- A rules-2 carry entry: lives, score, level, kills ({4}, default zeros),
+-- pickups (default 0).
+function S.carry(lives, score, level_, kills, pickups)
+  return {
+    lives = lives,
+    score = score or 0,
+    level = level_ or 0,
+    kills = kills or { 0, 0, 0, 0 },
+    pickups = pickups or 0,
+  }
+end
+
+-- Steps n ticks with every invariant asserted after each tick (rules 2 adds
+-- the progression invariants 11-13 through world.violations and the bullet
+-- count transition 4b, G5_PLAN §5.9); returns all events. Tracks the roster
+-- at event level in `track` (optional table): spawned[id], removed[id] and
+-- the error list.
 function S.run(w, n, frame_of, track)
   local all = {}
   for _ = 1, n do
@@ -141,6 +160,7 @@ function S.run(w, n, frame_of, track)
       f = frame_of(w.tick + 1)
     end
     local prev = world_mod.copy_cells(w.cells)
+    local before = world_mod.bullet_counts(w)
     local held = {}
     for _, t in ipairs(w.tanks) do
       if t.test_hold then
@@ -152,8 +172,13 @@ function S.run(w, n, frame_of, track)
     for _, t in ipairs(held) do
       t.ai_dir, t.ai_blocked = t.facing, false
     end
+    local tick_events = w.events:drain()
     H.assert_invariants(w, prev)
-    for _, e in ipairs(w.events:drain()) do
+    if w.prog then
+      local v = world_mod.bullet_rise_violations(w, before, tick_events)
+      assert(#v == 0, ("tick %d: %s"):format(w.tick, table.concat(v, "; ")))
+    end
+    for _, e in ipairs(tick_events) do
       all[#all + 1] = e
       if track then
         S.track(track, e)

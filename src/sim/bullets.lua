@@ -76,7 +76,11 @@ end
 local function hit_tank(w, t, b)
   local friendly = b.faction == t.faction
   local enemy = t.kind == "enemy"
-  if not friendly then
+  -- G5 (rules 2): a hostile bullet reaching a shielded player is consumed
+  -- by the caller with no effect: no hit counted, no hit_pending (G5_PLAN
+  -- §5.2). A partner's bullet is still a friendly hit.
+  local shielded = w.prog ~= nil and not friendly and t.kind == "player" and t.shield > 0
+  if not friendly and not shielded then
     t.hits = t.hits + 1
     if t.kind == "player" then
       t.hit_pending = true
@@ -84,11 +88,14 @@ local function hit_tank(w, t, b)
       t.hp = t.hp - 1
       if t.hp <= 0 then
         t.dead = true
+        if w.prog then
+          t.kill_slot = b.owner -- the killing bullet's slot (G5_PLAN §5.3)
+        end
       end
     end
   end
   local cx, cy = center(b)
-  emit(w, {
+  local hit = {
     type = "tank_hit",
     tank = t.id,
     bullet = b.id,
@@ -98,7 +105,11 @@ local function hit_tank(w, t, b)
     y = cy,
     archetype = enemy and t.archetype or nil,
     hp_left = enemy and t.hp or nil,
-  })
+  }
+  if w.prog then
+    hit.shielded = shielded
+  end
+  emit(w, hit)
   if t.dead and not friendly then
     local kind, slot, archetype = hq_mod.attribution(b)
     emit(w, {
@@ -158,7 +169,8 @@ end
 -- batch, the removals are applied at once.
 -- Returns the bullet, or nil when the tank is at its limit.
 function M.try_fire(w, t, batch)
-  if active_count(w, t.id) >= world_mod.bullet_limit(w, t) then
+  local limit = world_mod.bullet_limit(w, t)
+  if active_count(w, t.id) >= limit then
     return nil
   end
   local size = w.tuning.bullet_size
@@ -175,6 +187,9 @@ function M.try_fire(w, t, batch)
     power = M.shot_power(w, t) or nil, -- nil (not false): only set when true
     archetype = t.archetype, -- the shooter's archetype (enemies only, G4 C3)
     alive = true,
+    -- G5 (rules 2): the limit that applied at the muzzle, for invariant 4
+    -- (F1); a check only, never hashed
+    cap = w.prog and limit or nil,
   }
   w.next_bullet_id = w.next_bullet_id + 1
   local cx, cy = center(b)

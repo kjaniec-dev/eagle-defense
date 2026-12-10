@@ -15,6 +15,10 @@ end
 -- Stable integer codes for the state hash (equal to the index).
 M.CODE = M.INDEX
 
+-- Roster positions (1-based entries of the spawn order) whose enemy is a
+-- carrier (DOC, G5_PLAN §5.4). A contract constant, not tuning.
+M.CARRIER_ROSTER = { 4, 11, 18 }
+
 -- A drop script (replay header `item_kinds`, --powerups) forces the kinds
 -- of at most this many drops per stage (three carriers per stage).
 M.MAX_FORCED = 3

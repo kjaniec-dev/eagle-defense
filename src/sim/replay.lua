@@ -321,8 +321,15 @@ function M.run(replay, active, opts)
   local every = replay.checkpoint_every
   local prev = world_mod.copy_cells(w.cells)
   for i, code in ipairs(codes) do
+    local before = w.prog and world_mod.bullet_counts(w) or nil
     sim.step(w, M.decode_frame(code))
+    local events = w.events:drain()
     local bad = sim.violations(w)
+    if before then -- rules 2: invariant 4b needs the tick's shots (F1)
+      for _, p in ipairs(world_mod.bullet_rise_violations(w, before, events)) do
+        bad[#bad + 1] = p
+      end
+    end
     for _, p in ipairs(world_mod.terrain_violations(prev, w.cells)) do
       bad[#bad + 1] = p
     end
@@ -337,7 +344,6 @@ function M.run(replay, active, opts)
           table.concat(bad, "; ")
         )
     end
-    local events = w.events:drain()
     if opts.on_tick then
       opts.on_tick(w, w.tick, events)
     end
