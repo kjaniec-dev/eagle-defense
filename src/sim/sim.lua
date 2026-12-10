@@ -53,20 +53,25 @@ function M.step(w, frame)
   local prog = w.prog
 
   -- Phase 1 (rules 2): power-up pickup, before everything else (G5_PLAN
-  -- §5.1). WP3 seam: a no-op until then.
+  -- §5.1, §5.5.1).
   if prog then
     progress.pickup_phase(w, world.emit)
   end
+  -- While the Clock runs (a pickup of this tick included) the enemies are
+  -- frozen in phases 2-4 (G5_PLAN §5.5.5): no AI decision and no RNG draw,
+  -- no movement (a slide in progress is suspended), no fire. They stay
+  -- targets and blockers, and the spawner (phase 8) is not part of the AI.
+  local frozen = prog ~= nil and prog.clock > 0
 
   -- AI decisions: every present enemy in tank order (C1).
-  if campaign then
+  if campaign and not frozen then
     ai.phase(w)
   end
 
   -- Tank movement in entity order, including ice slides (G2 plan §7).
   -- Enemies drive their AI direction at their archetype speed.
   for _, t in ipairs(w.tanks) do
-    if t.present then
+    if t.present and not (frozen and t.kind == "enemy") then
       if t.kind == "enemy" then
         local x0, y0, sliding = t.x, t.y, t.slide_dir ~= nil
         move.tank_tick(w, t, t.ai_dir, tu.enemy_speed[archetypes.INDEX[t.archetype]])
@@ -90,7 +95,7 @@ function M.step(w, frame)
         end
       elseif t.kind == "turret" and turret_now then
         bullets.try_fire(w, t, batch)
-      elseif t.kind == "enemy" and t.ai_fire then
+      elseif t.kind == "enemy" and t.ai_fire and not frozen then
         bullets.try_fire(w, t, batch)
       end
     end
@@ -127,7 +132,7 @@ function M.step(w, frame)
   if campaign then
     stage.remove_dead(w)
   end
-  -- 6.4 (rules 2): timers (shield now; the Clock and the Shovel are seams)
+  -- 6.4 (rules 2): timers (shields, the Clock; the Shovel upkeep is a seam)
   if prog then
     progress.timers(w, world.emit)
   end

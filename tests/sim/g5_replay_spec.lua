@@ -5,8 +5,8 @@
 -- GAME_DESIGN §10 (11, 12, 13) are live: each one fires on a corrupted
 -- state. WP3 and WP4 extend this spec with the power-up and shovel runs.
 
-local rng_mod = require("src.core.rng")
 local sim = require("src.sim.sim")
+local powerups = require("src.sim.powerups")
 local S = require("tests.sim.stage_helpers")
 
 local function world(opts)
@@ -109,8 +109,9 @@ describe("rules-2 state hash (G5_PLAN §5.9)", function()
     end
   end)
 
-  it("the power-up and the item RNG stream are hashed (WP3 fills them)", function()
+  it("the power-up and the item RNG stream are hashed", function()
     local w = world()
+    assert.are.equal(powerups.item_seed(1), w.prog.rng:get_state()) -- created with the world
     local base = sim.hash(w)
     local seen = { [base] = true }
     local function distinct(label)
@@ -130,10 +131,48 @@ describe("rules-2 state hash (G5_PLAN §5.9)", function()
     distinct("y")
     w.prog.powerup = nil
     assert.are.equal(base, sim.hash(w))
-    w.prog.rng = rng_mod.new(5)
-    distinct("rng present")
     w.prog.rng:next_u32()
     distinct("rng state")
+    w.prog.rng = nil -- (never so in play: the hash still reads it as "no stream")
+    distinct("rng absent")
+  end)
+
+  it("a drop, a pickup, a Clock and a Grenade each move the hash; replays agree", function()
+    local function play(seed, kinds, skip)
+      local w = world({ players = 1, seed = seed, item_kinds = kinds })
+      S.skip_roster(w, 3)
+      local c = S.enemy(w, "basic", 1280, 1024, { hold = true })
+      local trace = { sim.hash(w) }
+      local function step(frame)
+        S.run(w, 1, frame)
+        trace[#trace + 1] = sim.hash(w)
+      end
+      step()
+      S.shoot_enemy(w, 1, c) -- the carrier dies and drops
+      step()
+      local u = w.prog.powerup
+      assert.is_truthy(u)
+      local p1 = S.player(w, 1)
+      if skip ~= "clock" then
+        powerups.place(w, "clock", p1.x, p1.y) -- a Clock: the counter is hashed
+      end
+      step()
+      step()
+      S.enemy(w, "armor", 1280, 1600, { hold = true })
+      if skip ~= "grenade" then
+        powerups.place(w, "grenade", p1.x, p1.y)
+      end
+      step() -- a Grenade: grenaded[] is hashed
+      return trace, w
+    end
+    local a, b = play(17, { "tank" }), play(17, { "tank" })
+    assert.are.same(a, b) -- the same run, the same hash at every tick
+    assert.are.equal(a[3], (play(17, { "tank" }, "clock"))[3])
+    assert.are_not.equal(a[4], (play(17, { "tank" }, "clock"))[4]) -- the Clock pickup
+    assert.are_not.equal(a[6], (play(17, { "tank" }, "grenade"))[6]) -- the Grenade pickup
+    assert.are_not.same(a, (play(18, { "tank" }))) -- another seed: another item stream
+    assert.are_not.same(a, (play(17, { "star" }))) -- F3: another script
+    assert.are_not.same(a, (play(17, {})))
   end)
 
   it("a two-player and a one-player world hash differently; slot 2 is hashed only in 2P", function()
@@ -210,6 +249,29 @@ describe("rules-2 progression invariants 11, 12, 13 are live", function()
     p.capped = true -- the identity is off once the cap was hit
     p.stage_kills[3] = 0
     assert.are.same({}, sim.violations(w))
+  end)
+
+  it("5: at most one power-up, a known kind, inside the field", function()
+    local w = world()
+    w.prog.powerup = { id = 1, kind = "star", x = 3328 - 255, y = 0 }
+    w.prog.next_powerup_id = 2
+    assert.is_true(has(w, "outside the field"))
+    w.prog.powerup.x = 3072
+    assert.are.same({}, sim.violations(w))
+    w.prog.powerup.y = -1
+    assert.is_true(has(w, "outside the field"))
+    w.prog.powerup.y = 0
+    w.prog.powerup.kind = "gun"
+    assert.is_true(has(w, "unknown kind"))
+    w.prog.powerup.kind = "star"
+    w.prog.next_powerup_id = 1
+    assert.is_true(has(w, "next_powerup_id"))
+  end)
+
+  it("11: a shield above both durations is a violation", function()
+    local w = world()
+    w.tanks[1].shield = math.max(w.tuning.helmet_ticks, w.tuning.spawn_shield_ticks) + 1
+    assert.is_true(has(w, "shield"))
   end)
 
   it("13: carriers, drops and the defeat reason", function()

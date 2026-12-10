@@ -6,27 +6,33 @@
 -- seams (src/sim/sim.lua, bullets.lua, stage.lua, world.lua); a rules-1
 -- world has no `w.prog` and never calls this module.
 --
--- Functions marked "WP3 seam" or "WP4 seam" are deliberate no-ops that the
--- power-up (WP3) and shovel (WP4) work packages fill in; they are already
--- called at the right point of the tick (G5_PLAN §5.1) so those packages
--- never touch the tick order again.
+-- The power-up rules (WP3: item stream, carriers and drops, the pickup
+-- phase and the Star, Grenade, Helmet, Clock and Tank effects, the Clock
+-- countdown) live here. Functions marked "WP4 seam" are deliberate no-ops
+-- that the shovel work package fills in; they are already called at the
+-- right point of the tick (G5_PLAN §5.1) so it never touches the tick order.
 --
 -- w.prog = {
 --   players = { [slot] = { lives, out, score, next_extra, kills = {4},
 --                          pickups, stage_kills = {4}, stage_pickups,
 --                          entry_score, capped } }   -- participating slots
---   powerup = nil | { id, kind, x, y },              -- WP3
---   next_powerup_id, carriers_spawned, drops,        -- WP3 bookkeeping
---   rng,       -- WP3: the item RNG stream (nil until WP3 creates it)
---   clock,     -- WP3: ticks left, 0 = inactive
+--   powerup = nil | { id, kind, x, y },              -- at most one
+--   next_powerup_id, carriers_spawned, drops,        -- bookkeeping
+--   rng,       -- the item RNG stream (own seed, never the AI's)
+--   clock,     -- ticks left, 0 = inactive
 --   shovel = { left, blocks = { 8 x "idle" } },      -- WP4
---   grenaded = { 4 },                                -- WP3
+--   grenaded = { 4 },                                -- Grenade kills
 -- }
 
+local rng_mod = require("src.core.rng")
+local units = require("src.sim.units")
+local geom = require("src.sim.geom")
 local archetypes = require("src.sim.archetypes")
 local powerups = require("src.sim.powerups")
 
 local M = {}
+
+local T = units.TANK
 
 local SLOTS = { 1, 2 }
 M.BLOCK_COUNT = 8
@@ -64,9 +70,10 @@ local function new_player(tu, c)
   }
 end
 
--- Builds w.prog. opts = { players = 1 | 2, carry = nil | validated carry }
--- (absent carry: a fresh session). Called by world.new before the tanks are
--- created, so out players (carry lives = 0) get no tank.
+-- Builds w.prog. opts = { players = 1 | 2, carry = nil | validated carry,
+-- seed = the world seed } (absent carry: a fresh session). Called by
+-- world.new before the tanks are created, so out players (carry lives = 0)
+-- get no tank. Creates the item RNG stream, seeded from the world seed.
 function M.init(w, opts)
   local players = {}
   for slot = 1, opts.players do
@@ -82,7 +89,7 @@ function M.init(w, opts)
     next_powerup_id = 1,
     carriers_spawned = 0,
     drops = 0,
-    rng = nil,
+    rng = rng_mod.new(powerups.item_seed(opts.seed or 1)),
     clock = 0,
     shovel = { left = 0, blocks = blocks },
     grenaded = zeros4(),
@@ -109,9 +116,129 @@ function M.scores(w)
   return out
 end
 
--- Phase 1 (G5_PLAN §5.1, §5.5.1). WP3 seam: the pickup runs first in the
--- tick, on the positions the previous tick left behind.
-function M.pickup_phase(w, emit) -- luacheck: ignore 212
+-- WP4 seam: the Shovel pickup's effect (G5_PLAN §5.6.3): fortify the eight
+-- enclosure blocks (unless a tank stands on one), set `shovel.left` to
+-- `shovel_ticks` and re-arm the warning. Called from the pickup, after the
+-- score, with the collecting tank. A no-op until WP4: the power-up is still
+-- collected, scored and reported.
+function M.shovel_fortify(w, t, emit) -- luacheck: ignore 212
+end
+
+-- The effect of each power-up kind for the collecting tank `t` (G5_PLAN
+-- §5.5.3), run after `powerup_taken` and the 500 points.
+local EFFECT = {}
+
+function EFFECT.star(w, t, emit)
+  local before = t.level
+  t.level = before < powerups.STAR_MAX and before + 1 or powerups.STAR_MAX
+  emit(w, { type = "player_upgraded", slot = t.slot, level = t.level, changed = t.level ~= before })
+end
+
+-- Every enemy that is present and not dead is destroyed at once, in tank
+-- order, with no tank_hit, no score and no carrier drop (F4): it is dead and
+-- absent from this instant, so every later phase of the tick (AI, movement,
+-- fire, bullets, collision, spawn blocking) already ignores it exactly as it
+-- ignores an enemy a bullet killed; only its removal and the roster
+-- accounting remain, in phase 6.2. A pending spawn marker is not an enemy.
+function EFFECT.grenade(w, t, emit)
+  for _, e in ipairs(w.tanks) do
+    if e.kind == "enemy" and e.present and not e.dead then
+      e.dead = true
+      e.present = false
+      emit(w, {
+        type = "tank_destroyed",
+        tank = e.id,
+        archetype = e.archetype,
+        x = e.x,
+        y = e.y,
+        by = t.id,
+        by_kind = "powerup",
+        by_slot = t.slot,
+        cause = "grenade",
+        roster = e.roster,
+      })
+    end
+  end
+end
+
+-- Spawn protection and Helmet share one counter: never stacks, never
+-- shortens.
+function EFFECT.helmet(w, t)
+  local ticks = w.tuning.helmet_ticks
+  if t.shield < ticks then
+    t.shield = ticks
+  end
+end
+
+-- Any player's pickup refreshes the one global counter to the full value.
+function EFFECT.clock(w)
+  w.prog.clock = w.tuning.clock_ticks
+end
+
+function EFFECT.shovel(w, t, emit)
+  M.shovel_fortify(w, t, emit)
+end
+
+function EFFECT.tank(w, t, emit)
+  local p = w.prog.players[t.slot]
+  local granted = p.lives < w.tuning.max_lives
+  if granted then
+    p.lives = p.lives + 1
+  end
+  emit(w, {
+    type = "extra_life",
+    slot = t.slot,
+    lives = p.lives,
+    granted = granted,
+    source = "powerup",
+    reason = (not granted) and "max_lives" or nil,
+  })
+end
+
+-- A pickup (G5_PLAN §5.5.2): the power-up leaves the field; powerup_taken;
+-- the 500 points (and the extra life they may cause); the effect and its own
+-- events.
+local function collect(w, t, u, emit)
+  w.prog.powerup = nil
+  emit(w, { type = "powerup_taken", id = u.id, kind = u.kind, slot = t.slot, x = u.x, y = u.y })
+  M.award(w, t.slot, w.tuning.score_powerup, { reason = "powerup", x = u.x, y = u.y }, emit)
+  EFFECT[u.kind](w, t, emit)
+end
+
+-- Phase 1 (G5_PLAN §5.1, §5.5.1): the pickup runs first in the tick, on the
+-- positions the previous tick left behind. The lowest-slot present player
+-- whose box overlaps the power-up (touching edges do not count) collects it;
+-- tanks are listed in slot order, enemies never collect.
+function M.pickup_phase(w, emit)
+  local u = w.prog.powerup
+  if not u then
+    return
+  end
+  for _, t in ipairs(w.tanks) do
+    if t.kind == "player" and t.present and geom.overlaps(t.x, t.y, T, T, u.x, u.y, T, T) then
+      collect(w, t, u, emit)
+      return
+    end
+  end
+end
+
+-- Spawner seam (phase 8): a tank placed for roster position t.roster. The
+-- 4th, 11th and 18th are carriers (G5_PLAN §5.4); a placed carrier removes
+-- the uncollected power-up (powerup_removed, emitted before tank_spawn).
+function M.enemy_placed(w, t, emit)
+  local prog = w.prog
+  for _, r in ipairs(powerups.CARRIER_ROSTER) do
+    if r == t.roster then
+      t.carrier = true
+      prog.carriers_spawned = prog.carriers_spawned + 1
+      local u = prog.powerup
+      if u then
+        prog.powerup = nil
+        emit(w, { type = "powerup_removed", id = u.id, kind = u.kind, reason = "carrier_spawned" })
+      end
+      return
+    end
+  end
 end
 
 -- Adds `points` to a player's score (cap score_max) and grants the extra
@@ -128,6 +255,10 @@ function M.award(w, slot, points, info, emit)
     p.capped = true
   end
   p.score = total
+  if info.reason == "powerup" then
+    p.pickups = p.pickups + 1
+    p.stage_pickups = p.stage_pickups + 1
+  end
   emit(w, {
     type = "score",
     slot = slot,
@@ -154,22 +285,58 @@ function M.award(w, slot, points, info, emit)
       slot = slot,
       lives = p.lives,
       granted = granted,
-      source = info.reason == "powerup" and "powerup" or "score",
+      source = "score", -- the threshold life; the Tank power-up's is "powerup"
       reason = why,
     })
   end
 end
 
--- Phase 6.2 drop processing for one enemy in tank order (G5_PLAN §5.4).
--- WP3 seam: carrier drops (`drop_due`) are processed here, after the
--- enemy's award and before its removal.
-function M.process_drop(w, t, emit) -- luacheck: ignore 212
+-- Phase 6.2 drop processing for one enemy in tank order (G5_PLAN §5.4): a
+-- carrier whose first effective hit set `drop_due` (in the bullet phase or
+-- at the muzzle; a Grenade never sets it) drops a power-up, after its award
+-- and before its removal, also when that hit killed it. Item-stream
+-- consumption: candidates first, without a draw; none -> no draw,
+-- powerup_failed, the drop is spent and any uncollected power-up stays;
+-- otherwise the kind (range 1..6 over powerups.KINDS, overridden by the
+-- world's item_kinds entry of this drop, the draw still happens), then the
+-- position (range 1..n). A new power-up replaces an uncollected one.
+function M.process_drop(w, t, emit)
+  if not t.drop_due then
+    return
+  end
+  t.drop_due = nil
+  local prog = w.prog
+  prog.drops = prog.drops + 1
+  local list = powerups.candidates(w)
+  if #list == 0 then
+    emit(w, { type = "powerup_failed", reason = "no_location", roster = t.roster })
+    return
+  end
+  local kind = powerups.KINDS[prog.rng:range(1, #powerups.KINDS)]
+  local at = list[prog.rng:range(1, #list)]
+  kind = w.item_kinds[prog.drops] or kind
+  local old = prog.powerup
+  if old then
+    emit(w, { type = "powerup_removed", id = old.id, kind = old.kind, reason = "replaced" })
+  end
+  local u = { id = prog.next_powerup_id, kind = kind, x = at.x, y = at.y }
+  prog.next_powerup_id = u.id + 1
+  prog.powerup = u
+  emit(w, {
+    type = "powerup_spawned",
+    id = u.id,
+    kind = kind,
+    x = u.x,
+    y = u.y,
+    by = t.id,
+    roster = t.roster,
+  })
 end
 
 -- Phase 6.2 (G5_PLAN §5.1, §5.3): awards for dead enemies in tank (id)
 -- order, each to the slot of the killing bullet, whether that player is
--- alive, respawning or out. A dead enemy without `kill_slot` (WP3: a
--- Grenade kill) scores nothing.
+-- alive, respawning or out. A dead enemy without `kill_slot` is a Grenade
+-- kill: it scores nothing and counts in `grenaded[archetype]`.
 function M.award_phase(w, emit)
   local tu = w.tuning
   for _, t in ipairs(w.tanks) do
@@ -185,6 +352,9 @@ function M.award_phase(w, emit)
           x = t.x,
           y = t.y,
         }, emit)
+      elseif t.dead then
+        local i = archetypes.INDEX[t.archetype]
+        w.prog.grenaded[i] = w.prog.grenaded[i] + 1
       end
       M.process_drop(w, t, emit)
     end
@@ -223,8 +393,16 @@ function M.timers(w, emit)
   M.shovel_upkeep(w, emit)
 end
 
--- WP3 seam: the Clock countdown and its `effect_expired` event.
-function M.clock_timer(w, emit) -- luacheck: ignore 212
+-- The Clock countdown and its `effect_expired` event; a refresh in the last
+-- frozen tick (phase 1) leaves 600 before this decrement, so no event.
+function M.clock_timer(w, emit)
+  local prog = w.prog
+  if prog.clock > 0 then
+    prog.clock = prog.clock - 1
+    if prog.clock == 0 then
+      emit(w, { type = "effect_expired", effect = "clock" })
+    end
+  end
 end
 
 -- WP4 seam: shovel countdown, expiry and block retries (G5_PLAN §5.6.4).
@@ -306,7 +484,7 @@ function M.violations(w, out)
       if not p.out and not t.present and not t.respawn_tick then
         out[#out + 1] = tag .. ": absent without a respawn and not out"
       end
-      if t.shield < 0 then
+      if t.shield < 0 or t.shield > math.max(tu.helmet_ticks, tu.spawn_shield_ticks) then
         out[#out + 1] = ("%s: shield %d"):format(tag, t.shield)
       end
     elseif not p.out then
@@ -345,6 +523,22 @@ function M.violations(w, out)
     local running = s == "steel" or s == "wait_steel"
     if (sh.left > 0) ~= running then
       out[#out + 1] = ("shovel block %d is %s with left = %d"):format(i, s, sh.left)
+    end
+  end
+  local u = prog.powerup
+  if u then
+    if not powerups.INDEX[u.kind] then
+      out[#out + 1] = ("power-up %d: unknown kind %s"):format(u.id, tostring(u.kind))
+    end
+    if u.x < 0 or u.y < 0 or u.x + T > units.FIELD or u.y + T > units.FIELD then
+      out[#out + 1] = ("power-up %d: outside the field at %d,%d (invariant 5)"):format(
+        u.id,
+        u.x,
+        u.y
+      )
+    end
+    if u.id >= prog.next_powerup_id then
+      out[#out + 1] = ("power-up id %d >= next_powerup_id %d"):format(u.id, prog.next_powerup_id)
     end
   end
   if prog.carriers_spawned > 3 or prog.drops > prog.carriers_spawned then

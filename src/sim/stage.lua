@@ -181,7 +181,11 @@ function M.spawner_phase(w, emit)
       else
         local id = w.next_tank_id
         w.next_tank_id = id + 1
-        w.tanks[#w.tanks + 1] = M.new_enemy(w, id, m.archetype, m.roster, m.x, m.y)
+        local t = M.new_enemy(w, id, m.archetype, m.roster, m.x, m.y)
+        if w.prog then
+          progress.enemy_placed(w, t, emit) -- carrier mark; before tank_spawn
+        end
+        w.tanks[#w.tanks + 1] = t
         sp.spawned = sp.spawned + 1
         sp.marker = nil
         emit(w, {

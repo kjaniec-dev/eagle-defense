@@ -8,6 +8,7 @@ local sim = require("src.sim.sim")
 local level = require("src.sim.level")
 local levels = require("tools.lib.levels")
 local stage = require("src.sim.stage")
+local progress = require("src.sim.progress")
 local world_mod = require("src.sim.world")
 local H = require("tests.sim.helpers")
 
@@ -39,6 +40,25 @@ function S.map(edits)
   put(24, 11, "BBBB")
   put(25, 8, "11.BHHB.22")
   put(26, 8, "11.BHHB.22")
+  return rows
+end
+
+-- Writes `str` into row r (1-based) at column c (0-based) of `rows`.
+function S.put(rows, r, c, str)
+  local row = rows[r]
+  rows[r] = row:sub(1, c) .. str .. row:sub(c + #str + 1)
+end
+
+-- A campaign map in which player 1 (half-tile columns 8-9, rows 24-25) is
+-- walled in by steel: its tank can never leave its own tile (4, 12), so
+-- that tile is the only placement candidate of a power-up.
+function S.walled_p1_map()
+  local rows = S.map()
+  S.put(rows, 24, 8, "SS")
+  S.put(rows, 25, 7, "S")
+  S.put(rows, 26, 7, "S")
+  S.put(rows, 25, 10, "S")
+  S.put(rows, 26, 10, "S")
   return rows
 end
 
@@ -122,8 +142,67 @@ function S.enemy(w, archetype, x, y, opts)
   t.ai_turn = opts.turn or 1000000000
   t.ai_fire_in = opts.fire_in or 1000000000
   t.test_hold = opts.hold or nil
+  if w.prog then
+    -- as the spawner does: roster positions 4, 11 and 18 are carriers (rules 2)
+    progress.enemy_placed(w, t, world_mod.emit)
+  end
   w.tanks[#w.tanks + 1] = t
   return t
+end
+
+-- Advances the roster by n entries as if n enemies had spawned and been
+-- destroyed, so the next S.enemy (or marker) is roster position n + 1
+-- (a way to reach the carrier positions 4, 11 and 18).
+function S.skip_roster(w, n)
+  local sp = w.spawner
+  sp.next = sp.next + n
+  sp.spawned = sp.spawned + n
+  sp.destroyed = sp.destroyed + n
+end
+
+-- The player tank of `slot` (nil when it does not exist).
+function S.player(w, slot)
+  for _, t in ipairs(w.tanks) do
+    if t.kind == "player" and t.slot == slot then
+      return t
+    end
+  end
+end
+
+-- A player bullet inserted directly (the tank may be absent or out).
+function S.player_bullet(w, slot, x, y, dir, speed)
+  local b = {
+    id = w.next_bullet_id,
+    owner = slot,
+    faction = "player",
+    x = x,
+    y = y,
+    size = w.tuning.bullet_size,
+    dir = dir,
+    speed = speed,
+    alive = true,
+  }
+  w.next_bullet_id = w.next_bullet_id + 1
+  w.bullets[#w.bullets + 1] = b
+  return b
+end
+
+-- A player bullet that reaches enemy e from the left in the next tick.
+function S.shoot_enemy(w, slot, e)
+  return S.player_bullet(w, slot, e.x - 37, e.y + 100, "right", 17)
+end
+
+-- A hostile bullet (owned by enemy `shooter`) that reaches tank t from the
+-- left in the next tick.
+function S.shoot_player(w, shooter, t)
+  return H.add_bullet(w, shooter.id, t.x - 37, t.y + 100, "right", 17)
+end
+
+-- Steps until the player's shield is gone.
+function S.unshield(w, t)
+  while t.shield > 0 do
+    S.run(w, 1, nil)
+  end
 end
 
 -- The tank with id `id` (or nil).

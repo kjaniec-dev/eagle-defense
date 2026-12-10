@@ -86,6 +86,12 @@ local function hit_tank(w, t, b)
       t.hit_pending = true
     elseif enemy then
       t.hp = t.hp - 1
+      if w.prog and t.carrier then
+        -- the first effective hit of a carrier drops its power-up, once;
+        -- processed in phase 6.2 (G5_PLAN §5.4)
+        t.carrier = nil
+        t.drop_due = true
+      end
       if t.hp <= 0 then
         t.dead = true
         if w.prog then

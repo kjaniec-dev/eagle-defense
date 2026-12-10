@@ -100,7 +100,11 @@ function M.new(opts)
     for i, k in ipairs(kinds) do
       w.item_kinds[i] = k
     end
-    prog = progress.init(w, { players = opts.players, carry = opts.carry })
+    prog = progress.init(w, {
+      players = opts.players,
+      carry = opts.carry,
+      seed = opts.seed or 1,
+    })
   end
   for i, e in ipairs(entities) do
     local player = e.kind == "player"
