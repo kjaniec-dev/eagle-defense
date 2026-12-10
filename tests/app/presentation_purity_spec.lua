@@ -34,6 +34,7 @@ local gfx_stub = require("tests.render.gfx_stub")
 local fx = require("src.render.fx")
 local arena_view = require("src.render.arena_view")
 local conceal = require("src.render.conceal")
+local progress_fx = require("src.render.progress_fx")
 
 local DIR = "tests/fixtures/replays/"
 local ACTIVE = tuning.load()
@@ -74,6 +75,9 @@ local function new_state(r)
     stage = r.stage,
     players = r.players,
     rules = r.stage and (r.rules or 1) or nil,
+    -- a rules-2 golden is opened at its recorded entry state (as the app and
+    -- render-check do); rules-1 files have none
+    entry = r.rules == 2 and { carry = r.carry, item_kinds = r.item_kinds, seed = r.seed } or nil,
     read_level = levels.read_arena,
     read_stage = levels.read_stage,
     quit = function() end,
@@ -90,6 +94,18 @@ local function new_state(r)
   return st
 end
 
+-- Hit-flash derived images expected this frame (skinned dummies and enemies).
+local function skin_flashes_expected(view, st)
+  local n = 0
+  for _, t in ipairs(view.tanks) do
+    local derived = st.pres.skins[t.id] or t.kind == "enemy"
+    if derived and fx.flashing(st.pres.fx, t.id) then
+      n = n + 1
+    end
+  end
+  return n
+end
+
 local function is_int(v)
   return type(v) == "number" and v == math.floor(v)
 end
@@ -100,15 +116,21 @@ describe("presentation purity (eleven goldens, full presentation attached)", fun
     names[#names + 1] = path:match("([^/]+)%.lua$")
   end
 
-  it("covers all eleven golden replays (G1-G3 and the two G4 stage goldens)", function()
-    assert.are.equal(11, #names)
-    local stages = 0
+  it("covers all eleven legacy golden replays and the three rules-2 G5 goldens", function()
+    local legacy, g5, stages = 0, 0, 0
     for _, name in ipairs(names) do
-      if name:match("^stage") then
-        stages = stages + 1
+      if name:find("_g5_", 1, true) then
+        g5 = g5 + 1
+      else
+        legacy = legacy + 1
+        if name:match("^stage") then
+          stages = stages + 1
+        end
       end
     end
+    assert.are.equal(11, legacy)
     assert.are.equal(2, stages)
+    assert.are.equal(3, g5)
   end)
 
   local stub, restore
@@ -126,8 +148,13 @@ describe("presentation purity (eleven goldens, full presentation attached)", fun
         local r = assert(serialize.decode(assert(fs.read(DIR .. name .. ".lua"))))
         local pure = assert(replay.run(r, ACTIVE, OPTS))
         local st = new_state(r)
-        assert.are.equal(r.seed, arena_state.SEED)
-        assert.are.equal(r.player_level or ACTIVE.values.arena_player_level, st.world.player_level)
+        if r.rules ~= 2 then
+          assert.are.equal(r.seed, arena_state.SEED)
+          assert.are.equal(
+            r.player_level or ACTIVE.values.arena_player_level,
+            st.world.player_level
+          )
+        end
         if r.arena_id then
           assert.are.equal(r.arena_id, st.recording.header.arena_id)
         end
@@ -181,19 +208,40 @@ describe("presentation purity (eleven goldens, full presentation attached)", fun
             end
           end
           -- decor (the showcase HQ emblem) adds one units draw per entry
-          assert(
-            #sd == #view.tanks - flashing + portraits + #st.pres.decor,
-            ("%s tick %d: %d units sprite draws"):format(name, w.tick, #sd)
-          )
-          -- each flashing skinned dummy and G4 enemy draws its derived
-          -- flash (full mode)
-          local skin_flashes = 0
+          -- G5 (rules 2): a carrier's flash and the Clock's ice tint are derived
+          -- images drawn in place of the tank's units sprite; only enemies
+          -- with a ramp can do so, never in a rules-1 world
+          local ramped = 0
           for _, t in ipairs(view.tanks) do
-            local derived = st.pres.skins[t.id] or t.kind == "enemy"
-            if derived and fx.flashing(st.pres.fx, t.id) then
-              skin_flashes = skin_flashes + 1
+            if
+              w.prog
+              and progress_fx.tank_ramp(t, w.tick, st.flash or "full", w.prog.clock or 0)
+            then
+              ramped = ramped + 1
             end
           end
+          local derived_tints = #stub.sprite_draws(nil, "skin_tint")
+          assert(
+            derived_tints >= 0 and derived_tints <= ramped,
+            ("%s tick %d: %d tints"):format(name, w.tick, derived_tints)
+          )
+          local expected_units = #view.tanks - flashing + portraits + #st.pres.decor - derived_tints
+          if st.overlay and st.overlay.kind == "tally" then
+            -- the tally overlay (G5) draws the 24 px unit sprites of its
+            -- archetype rows on top of the frozen field
+            assert(
+              #sd >= expected_units,
+              ("%s tick %d: %d units sprite draws"):format(name, w.tick, #sd)
+            )
+          else
+            assert(
+              #sd == expected_units,
+              ("%s tick %d: %d units sprite draws"):format(name, w.tick, #sd)
+            )
+          end
+          -- each flashing skinned dummy and G4 enemy draws its derived
+          -- flash (full mode)
+          local skin_flashes = skin_flashes_expected(view, st)
           assert.are.equal(skin_flashes, #stub.sprite_draws(nil, "skin_flash"))
           local world_canvas = arena_view.world_canvas()
           local all = {}
