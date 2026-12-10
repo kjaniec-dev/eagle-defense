@@ -292,3 +292,126 @@ describe("presentation purity (eleven goldens, full presentation attached)", fun
     )
   end
 end)
+
+-- G5 (WP6b): rules-2 worlds. The arena state does not host the session yet,
+-- so the real sim and the real presentation are wired here the way the app
+-- wires them (sim.step, drain the events, presentation.update, arena_view
+-- .draw). A rules-2 world carries the progression state, the power-up, the
+-- shovel and the Clock, so the snapshot covers `prog` and `item_kinds` too.
+describe("presentation purity: rules-2 worlds (G5 presentation attached)", function()
+  local G = require("tests.render.g5_helpers")
+  local sim = require("src.sim.sim")
+  local presentation = require("src.render.presentation")
+  local powerups = require("src.sim.powerups")
+  local plan = require("src.render.terrain_plan")
+
+  local function g5_snapshot(w, events)
+    return serialize.encode({
+      keys = keys_of(w),
+      tick = w.tick,
+      rng = w.rng:get_state(),
+      next_bullet_id = w.next_bullet_id,
+      tanks = w.tanks,
+      bullets = w.bullets,
+      tuning = w.tuning,
+      prog = w.prog,
+      item_kinds = w.item_kinds,
+      pending = { count = w.events.count, items = w.events.items },
+      events = events,
+    }) .. "\ncells=" .. table.concat(w.cells, ",")
+  end
+
+  -- The same fixture in every world: a power-up under P1's start tile
+  -- (collected by the sim once WP3 runs, otherwise just drawn), a carrier, the
+  -- Clock and a Shovel in its warning window over a steel enclosure.
+  local function fixture()
+    local w, built = G.world({ players = 2 })
+    local p1 = G.player(w, 1)
+    powerups.place(w, "grenade", p1.x, p1.y)
+    G.enemy(w, "armor", 8 * 256, 3 * 256, { carrier = true })
+    G.enemy(w, "fast", 3 * 256, 3 * 256)
+    w.prog.clock = 90
+    w.prog.shovel.left = 120
+    for i = 1, 8 do
+      w.prog.shovel.blocks[i] = "steel"
+      for _, idx in ipairs(plan.block_cells(i)) do
+        w.cells[idx] = require("src.sim.terrain").CODE.steel
+      end
+    end
+    return w, built
+  end
+
+  local function frame_for(tick)
+    return {
+      [1] = {
+        dir = tick % 40 < 20 and "up" or "left",
+        fire = tick % 7 == 0,
+        fire_pressed = tick % 7 == 0,
+      },
+      [2] = { dir = nil, fire = tick % 11 == 0, fire_pressed = tick % 11 == 0 },
+    }
+  end
+
+  local stub, restore
+  before_each(function()
+    stub, restore = gfx_stub.install()
+  end)
+  after_each(function()
+    restore()
+  end)
+
+  it("never changes the world, the RNG or the events; sim hashes equal the pure run", function()
+    local pure = fixture()
+    local w, built = fixture()
+    local st = G.state(w, { built = built })
+    local TICKS = 240
+    local drawn_ramps, rings, items = {}, 0, 0
+    for tick = 1, TICKS do
+      sim.step(pure, frame_for(tick))
+      sim.step(w, frame_for(tick))
+      local events = w.events:drain()
+      local before = g5_snapshot(w, events)
+      presentation.update(st.pres, events, w)
+      assert(
+        before == g5_snapshot(w, events),
+        ("tick %d: the update changed the world"):format(tick)
+      )
+      stub.clear()
+      arena_view.draw(st)
+      assert(before == g5_snapshot(w, events), ("tick %d: the draw changed the world"):format(tick))
+      pure.events:drain()
+      assert.are.equal(sim.hash(pure), sim.hash(w), "tick " .. tick)
+
+      local world_canvas = arena_view.world_canvas()
+      for _, d in ipairs(stub.sprite_draws()) do
+        if not stub.calls_image_data(d) then
+          assert(d.sprite, "a sprite draw outside the atlas rectangles")
+          assert(d.n == 4, ("tick %d: draw with %d arguments"):format(tick, d.n))
+          assert(is_int(d.x) and is_int(d.y), ("tick %d: sub-pixel sprite"):format(tick))
+          if d.canvas == world_canvas then
+            assert(d.color[1] == 1 and d.color[2] == 1 and d.color[3] == 1 and d.color[4] == 1)
+          end
+          if d.sprite.atlas == "skin_tint" then
+            drawn_ramps[d.sprite.tint] = true
+          elseif d.sprite.atlas == "items" and d.sprite.name == "shield" then
+            rings = rings + 1
+          elseif d.sprite.atlas == "items" and d.sprite.name == "powerup" then
+            items = items + 1
+          end
+        end
+      end
+      for _, b in ipairs(stub.blend_log) do
+        assert.are_not.equal("multiply", b[1])
+      end
+    end
+    assert.are.equal(sim.hash(pure), sim.hash(w))
+    -- the pipeline really looked at the G5 state
+    assert.is_true(drawn_ramps.red and drawn_ramps.white, "the carrier flashed")
+    assert.is_true(rings > 0, "shield rings were drawn")
+    assert.is_true(drawn_ramps.ice or w.prog.clock == 0, "the Clock tint was drawn")
+    -- derived renderer caches never live on the world: the key set is the pure run's
+    assert.are.same(keys_of(pure), keys_of(w))
+    assert.are.equal(0, st.pres.terrain.stats.recovered)
+    local _ = items
+  end)
+end)

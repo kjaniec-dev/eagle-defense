@@ -539,4 +539,81 @@ describe("refresh-rate independence: what a frame draws", function()
     end
     assert.is_true(n >= 5)
   end)
+
+  -- G5 (WP6b): the rules-2 presentation (carrier flash, shield ring, Clock
+  -- tint, power-up pulse, grenade flash, shovel warning, HUD bars) derives
+  -- every phase from the sim tick, so a tick draws the same at any cadence.
+  it("draws a rules-2 world identically per tick at 60, 144 and 240 Hz and under jitter", function()
+    local G = require("tests.render.g5_helpers")
+    local presentation = require("src.render.presentation")
+    local powerups = require("src.sim.powerups")
+    local terrain_plan = require("src.render.terrain_plan")
+    local FROM2, TO2 = 20, 60
+
+    local function g5_draws(cadence)
+      arena_view.reset()
+      local w, built = G.world({ players = 2 })
+      powerups.place(w, "star", 7 * 256, 7 * 256)
+      G.enemy(w, "basic", 8 * 256, 3 * 256, { carrier = true })
+      G.enemy(w, "power", 3 * 256, 3 * 256)
+      w.prog.clock = 200
+      w.prog.shovel.left = 150
+      for i = 1, 8 do
+        w.prog.shovel.blocks[i] = "steel"
+        for _, idx in ipairs(terrain_plan.block_cells(i)) do
+          w.cells[idx] = require("src.sim.terrain").CODE.steel
+        end
+      end
+      local st = G.state(w, { built = built })
+      local loop = loop_mod.new()
+      local by_tick, repeats = {}, 0
+      while loop.tick < TO2 do
+        loop:advance(cadence(), function(tick)
+          sim.step(w, nil)
+          local events = w.events:drain()
+          if tick == 25 then
+            events[#events + 1] = {
+              type = "tank_destroyed",
+              tank = 99,
+              archetype = "basic",
+              x = 100,
+              y = 100,
+              by_kind = "powerup",
+              by_slot = 1,
+              cause = "grenade",
+            }
+          end
+          presentation.update(st.pres, events, w)
+        end)
+        if loop.tick >= FROM2 and loop.tick <= TO2 then
+          stub.clear()
+          arena_view.draw(st)
+          local d = draw_digest()
+          if by_tick[loop.tick] then
+            assert.are.equal(by_tick[loop.tick], d, "redraw of tick " .. loop.tick)
+            repeats = repeats + 1
+          end
+          by_tick[loop.tick] = d
+        end
+      end
+      return by_tick, repeats
+    end
+
+    local ref, ref_repeats = g5_draws(fixed(60))
+    assert.are.equal(0, ref_repeats)
+    for _, c in ipairs({ { "144 Hz", fixed(144) }, { "240 Hz", fixed(240) } }) do
+      local got, repeats = g5_draws(c[2])
+      assert.is_true(repeats > 0, c[1] .. ": some frames ran no tick")
+      for t = FROM2, TO2 do
+        assert.are.equal(ref[t], got[t], c[1] .. " tick " .. t)
+      end
+    end
+    local got = g5_draws(jitter(3))
+    local n = 0
+    for t, d in pairs(got) do
+      assert.are.equal(ref[t], d, "jitter tick " .. t)
+      n = n + 1
+    end
+    assert.is_true(n >= 5)
+  end)
 end)

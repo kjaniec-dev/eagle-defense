@@ -350,8 +350,10 @@ function M.new()
   end
   function rec.sprite_of(quad, image)
     if image and image.data then
-      -- a derived skin hit flash: { atlas = "skin_flash", name, variant, frame }
+      -- a derived skin hit flash: { atlas = "skin_flash", name, variant, frame },
+      -- a G5 tint { atlas = "skin_tint", ... } or a grenade flash pattern
       return require("src.render.skin_flash").describe(image, quad)
+        or require("src.render.items_view").describe(image, quad)
     end
     return lookup(image and image.path)[quad.x .. "," .. quad.y]
   end

@@ -12,6 +12,13 @@
 --   terrain_at_load  terrain type name -> cell count of the arena as loaded
 --            (the HUD derives the environment label from it, R2-06; taken
 --            once, so destruction never changes the label)
+--   grenade_left  G5: ticks of the field-wide grenade flash still to show
+--            (0 = none): set to progress_fx.GRENADE_TICKS by a
+--            tank_destroyed { cause = "grenade" } event, counted down once
+--            per tick; the look at each count and flash mode is
+--            progress_fx.grenade_look
+--   warn     G5: the reusable shovel-warning state the terrain view draws
+--            from (progress_fx.shovel_warning writes it at draw time)
 --   skins    tank id -> { sprite, variant } for skinned target dummies
 --            (config/presentation.lua SKINS; G3 showcase)
 --   decor    decor sprites in canvas pixels, { sprite, variant, x, y, w, h }
@@ -25,6 +32,7 @@ local anim = require("src.render.anim")
 local terrain_view = require("src.render.terrain_view")
 local terrain = require("src.sim.terrain")
 local cfg = require("config.presentation")
+local progress_fx = require("src.render.progress_fx")
 
 local M = {}
 
@@ -117,6 +125,8 @@ function M.new(world, opts)
     stats = {},
     terrain_at_load = M.terrain_census(world.cells),
     owner = {}, -- bullet id -> firing tank id, for the tick's attribution
+    grenade_left = 0,
+    warn = {},
     tick = world.tick,
     skins = M.skins_for(world),
     decor = M.decor_for(world.arena_name),
@@ -136,6 +146,9 @@ end
 -- One presentation tick. `events` and `world` are read only.
 function M.update(p, events, world)
   local stats, owner = p.stats, p.owner
+  if p.grenade_left > 0 then
+    p.grenade_left = p.grenade_left - 1
+  end
   for _, e in ipairs(events) do
     if e.type == "shot" then
       owner[e.bullet] = e.tank
@@ -150,6 +163,8 @@ function M.update(p, events, world)
       if by and target and target.kind ~= "player" then
         by.hits = by.hits + 1
       end
+    elseif e.type == "tank_destroyed" and e.cause == "grenade" then
+      p.grenade_left = progress_fx.GRENADE_TICKS
     elseif e.type == "hq_destroyed" and p.hq then
       p.hq.variant = "destroyed"
     elseif e.type == "terrain_destroyed" then
