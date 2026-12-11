@@ -1,8 +1,8 @@
 # G6 — Local co-op: implementation plan (v1, for owner review)
 
-Status: **v1 (2026-12-11): PROPOSED, awaiting owner review.** Documentation only: no gameplay or input code is changed by the planning PR. Nothing below is a contract until the owner approves it (§13); the amendments of §15 are committed only on approval.
+Status: **v2 (2026-12-11): FINAL PLAN REVIEW APPROVED WITH CLARIFICATIONS** at the reviewed HEAD `5dfb884531421ae261f7c33f6c5eee0e98f3f4d4` (G5 baseline `6bfb3d8704379546cd27891d191a36aaa612b5b9`). D1–D10 are approved (D6 refined by C1) and the clarifications C1–C5 of §17 are authoritative: where §1–§16 and §17 differ, §17 wins. The contract amendments of §15 are committed with the implementation on `g6/local-coop` (WP0). Implementation is authorised for the whole G6 scope; the merge, G7 and the native session are not.
 
-Base: `main` at `6bfb3d8704379546cd27891d191a36aaa612b5b9` (G5 squash-merged from PR #8). Plan branch: `g6/plan` (documentation-only Draft PR). Implementation branch after approval: `g6/local-coop`, created from the reviewed planning tree.
+Base: `main` at `6bfb3d8704379546cd27891d191a36aaa612b5b9` (G5 squash-merged from PR #8). Plan branch: `g6/plan` (documentation-only Draft PR). Implementation branch: `g6/local-coop`, created from the exact reviewed planning tree (history preserved); the documentation-only Draft PR #9 is superseded by the implementation Draft PR, and the plan is not merged separately.
 
 Workflow: **Product First / Fast Track**, as G5: plan → owner review → autonomous implementation by **Sonnet** (no separate Opus gates; Opus only for a genuinely difficult technical blocker) → focused tests while implementing → **one consolidated sandbox gate** → Draft PR → one consolidated independent review and one fix pass (outside this repository) → **one concise native co-op session** → owner acceptance → merge only on explicit authorisation. G7 is not started by anything in this document.
 
@@ -294,7 +294,7 @@ Arbitration inside a slot is the mapper's, unchanged and now documented as the c
 | Third and later pads | unassigned spares; they never drive a player unless they claim a vacated slot |
 | Unsupported controller (`isGamepad() == false`) | ignored with a visible notice; no raw-joystick fallback in G6 |
 
-Known limitation (D6): with one pad in a 1P session, replacing it by another model puts the replacement in the never-owned slot 2; press-to-join does not move an already assigned pad. Re-plugging the original, or restarting, fixes it, and the G8 selection menu removes it. Recorded, not hidden.
+~~Known limitation (D6): with one pad in a 1P session, replacing it by another model puts the replacement in the never-owned slot 2.~~ **Superseded by C1 (§17.2):** slot assignment is aware of the participating player count; in 1P a different controller is never auto-assigned to the inactive P2 and a neutral spare can claim a vacant P1 by pressing fire. No restart is needed.
 
 ### 7.4 Pause and quit (D8)
 
@@ -384,7 +384,7 @@ Each controller is recorded as observed (model, connection type). **If two physi
 
 ## 13. Owner decisions
 
-Each has a recommended default; none is binding until approved.
+**All ten are APPROVED as recommended (2026-12-11), D6 refined by C1 (§17).**
 
 | # | Decision | Recommended default | If not approved |
 |---|---|---|---|
@@ -441,6 +441,82 @@ GAME_DESIGN: §4.2 friendly-bullet row (stun arrives with rules 3, campaign stag
 ## 16. Release risks carried
 
 Unchanged from G5 and still open: final 1440p native performance validation and the frame-pacing investigation (G9 at the latest), N3 benchmark display selection, D-R3 restart hitch, D-R4 presentation interpolation, D-R2 catch-up limit. **New for G6:** physical two-controller validation (G0 #11, G1 #7, G4 B7 and G6 C1/C2 are NOT TESTED or pending) is a **release requirement**: it must be PASS on the owner's hardware, or explicitly waived by the owner, before G9.
+
+## 17. Owner approval and clarifications (2026-12-11; authoritative)
+
+**Decision:** FINAL PLAN REVIEW: APPROVED WITH CLARIFICATIONS. Reviewed plan G6_PLAN.md v1, Draft PR #9, HEAD `5dfb884531421ae261f7c33f6c5eee0e98f3f4d4`.
+
+### 17.1 Decisions D1–D10
+
+D1–D10 are APPROVED, with the D6 refinement of C1.
+
+- Rules 3 becomes the live campaign default. All rules-1 and rules-2 behaviour remains immutable.
+- Stun duration 180 ticks, **UNV until gameplay acceptance**. Repeated friendly hits **refresh** the stun, never stack.
+- Spawn protection and the Helmet **block** a friendly stun.
+- Stun **starts on the next tick**, symmetrically. It cancels ice sliding and prevents movement, rotation and firing. Positional pickups remain allowed. Fire presses during a stun are lost, not buffered.
+- Reuse the `ice` tint and the existing HUD effect row.
+- Stable controller ownership and neutralisation; the pad Start button is unbound until G8; no bundled SDL mapping database; one concise native acceptance session.
+- **No additional mechanics, no anti-griefing system, no life sharing, no tuning changes.**
+
+### 17.2 C1 — Single-player controller replacement (refines D6)
+
+Slot assignment is aware of the **participating player count** (`devices:set_players(n)`, `slots.set_participants(n)`, n = 1 or 2; arenas and 2P stages: 2; a 1P stage: 1).
+
+1P (P1 is the only participating slot):
+- A controller is auto-claimed (R3) only into a participating slot that has never had an owner. A different controller is therefore **never automatically assigned to the inactive P2**.
+- A neutral, unassigned controller **explicitly claims a vacant P1** by pressing fire (R4, the existing press-to-join mechanism). A vacant slot is one whose owner is not currently attached (or that never had one).
+- An **attached P1 owner cannot be displaced**: a spare's fire press does nothing while the owner is attached.
+- No restart of the game is required to replace a disconnected controller with another model.
+
+2P:
+- Sticky slots as proposed: disconnecting P1 never shifts P2; a returning owner restores its reserved slot (quarantined until neutral) unless the slot was explicitly claimed by another controller in the meantime; a replaced former owner returns as a spare.
+
+**Participating-count change** (`set_players`, deterministic and safe; the app never changes it mid-session today, a future menu may):
+- Every pad is put back in quarantine and every queued pad event is dropped (neutralisation).
+- 2 → 1: slot 2 stops participating. Its owner, if any, becomes an unassigned spare and the slot's ownership history is cleared (it is as if it never existed), so a later 1 → 2 starts slot 2 empty.
+- 1 → 2: slot 2 becomes participating and empty. Controllers already attached as spares are **not** moved automatically; each may claim the empty slot by pressing fire (R4). A controller connecting afterwards is auto-claimed (R3) as usual. Slot 1's ownership never changes by a count change.
+- The same count is a no-op.
+
+No controller-selection UI is added; assignment menus remain G8.
+
+### 17.3 C2 — Focus lifecycle
+
+`Devices:focus(flag)` is wired from the real LÖVE `focus` callback through the application entry point (`App.focus`, dispatched by the custom `love.run` event loop; `App.run` hands every event to `App[name]`). The initial state is focused. The lifecycle:
+
+- **Focus lost:** every pending gameplay input event is discarded; every attached pad goes back to quarantine; the keyboard is marked unfocused.
+- **While unfocused:** key, pad-button and `isDown`-polled input contributes nothing. `sample()` returns an empty snapshot (no keys, no pads, no events), so the mapper produces a neutral InputFrame and clears its own direction stack, fire and stick state exactly as for a release. Key and button events arriving while unfocused are **dropped, not accumulated** for later delivery, and the application's keyboard shortcuts are not dispatched either. Joystick add/remove events are still tracked (the slot state must stay true), but never deliver input.
+- **Focus returned:** keyboard state is reconciled against the polled state: every key that is **down at that moment** is held back (`suppressed`) until it has been observed up, so a key held through the focus change causes no phantom fire (no fresh edge) and no phantom quit or movement; a key pressed after the return behaves normally. Pads stay quarantined until a sample finds them neutral.
+- The same rules apply to reconnected or quarantined pads: they contribute nothing until neutral.
+- **No automatic simulation pause** is introduced. The simulation keeps ticking at 60 Hz with neutral input while unfocused. The pause system remains G8.
+
+### 17.4 C3 — Slot handover and neutralisation
+
+- The fire press that claims a vacant slot is **consumed exclusively by slot management**. It is not recorded as an input event, and the claiming pad is quarantined until it reads neutral, so the held fire button cannot become a shot through polled state either.
+- Every recorded pad event carries its pad and the pad's connection **epoch**; the epoch advances on attach, detach, claim, focus loss and count changes. At sampling time an event is delivered only when its pad is still the active owner of the slot and the epoch matches. This covers: attach and detach within one sampling interval; disconnect and reconnect of the same object before the next tick; explicit replacement by a different controller; a returning former owner after replacement; several spare controllers pressing fire for one slot (the first press in event order wins, the rest stay spares); held D-pad, stick and fire during handover; independent keyboard input (never touched by slot logic).
+- Stale pad state cannot cross ownership boundaries: a vacated or quarantined slot has no pad in the snapshot, so the mapper releases its directions, fire, pause, stick hysteresis and action-edge state on the next sample (per-slot state is overwritten by the neutral snapshot, never inherited).
+- `mapper.lua` stays **unchanged**: the contracts are satisfied without a reset seam (the tests prove it: stick hysteresis and the fire edge across every handover case).
+- **Identical-model limitation (recorded truthfully).** LÖVE 11.5 re-uses a disconnected `Joystick` object whose GUID equals the new device's GUID, and `getGUID()` identifies the model, not the unit. After two identical pads are unplugged and re-plugged in the opposite order they may come back swapped and nothing in the API can tell them apart. The game makes **no** physical identity guarantee beyond object identity.
+
+### 17.5 C4 — Rules compatibility and deterministic events
+
+- **Capability predicates** (`rules.has_progression(r)` = r ≥ 2, `rules.has_stun(r)` = r ≥ 3) decide shared progression and stun behaviour. **Exact profile identity** is kept wherever it matters: the profile is folded into the state hash, replay headers, the per-profile tuning id and fixture selection; it is never inferred from a capability.
+- **Frozen references:** all 14 existing golden files byte for byte (sha256 manifest `tests/fixtures/replays.sha256.lua`, taken from the unmodified G5 baseline); rules-1 tuning id `26a231f3`; rules-2 tuning id `15bc6fa1`; rules-2 checkpoints, world and item RNG states, draw counts and event digests (`tests/fixtures/rules2_frozen.lua`, from the unmodified G5 baseline). The three new rules-3 fixtures are new files.
+- **Explicit historical profiles:** the smoke targets, render-check goldens, benchmark and soak configurations and the fuzz and tool entry points that existed before G6 select their original profile explicitly (`--rules=1`, `--rules=2`); none relies on the application default, which is now 3.
+- **`player_stunned` attribution.** When several friendly impacts reach one player in one tick, the stun is attributed to the **first effective friendly impact in resolution order** (muzzle impacts of phase 4 in tank order, then the phase-5 sub-steps in order, within a sub-step the first friendly bullet in bullet order). Later impacts of the same tick are consumed and reported as `tank_hit` but never change `by` or `by_slot`. There is one `player_stunned` per stunned player per tick, even when both players stun each other (two events, in slot order).
+- **Last-tick refresh** (accepted from §5.5): a refresh in tick T+D yields `effect_expired`, then `player_stunned { refreshed = false }`, and a continuous stun.
+- **Hash wording.** The rules profile participates in the state hash (tag 301 folds `w.rules`); a rules-3 world therefore hashes differently from a rules-2 world in the same state. This is a 32-bit hash: nothing here claims that collisions are mathematically impossible.
+- **Unknown rules values are rejected** by every entry point (`world.new`, `replay.check/run`, `tuning.id`, `--rules=`): 0, 4, 2.5, "3", true, NaN and so on.
+
+### 17.6 C5 — Controller evidence and release requirements
+
+- **Mocked joystick tests are sandbox evidence only.** They show the slot logic; they are not controller validation.
+- **Native acceptance:** one concise gameplay session; only the physical controllers the owner already has; no hardware purchase; no display or OS configuration change; no mandatory native benchmark, soak or full gate. Any physical-controller scenario that cannot be tested is recorded **NOT TESTED** and stays a **pre-release requirement** (before G9).
+- **Mapping mechanism, verified (sandbox, 2026-12-11).** Against LÖVE 11.5 (Linux, system SDL 2.32.10) both `SDL_GAMECONTROLLERCONFIG` in the environment and `love.joystick.loadGamepadMappings` register a mapping that `love.joystick.getGamepadMappingString(guid)` then returns (a throw-away probe, recorded in `docs/evidence/G6.md`). This verifies the mechanism **in that runtime only**. The official macOS LÖVE 11.5 build bundles its own SDL2, and a double-clicked app does not inherit a shell environment, so the README promises only the documented mechanism, to be run from a terminal (`SDL_GAMECONTROLLERCONFIG=... love .`), and that a specific external mapping works is **not claimed** until tried on the owner's machine.
+- **Pad Start** is unbound in G6 (`bindings.gamepad.pause = {}`); the mapper's `pause_pressed` contract is untouched.
+
+### 17.7 Deliverables and workflow (unchanged by the review)
+
+Sonnet is the primary developer; one shared simulation engine; rules-1 and rules-2 compatibility; all 14 goldens and all artwork bytes unchanged; no new shader, atlas, canvas or pass; existing structural budgets and the N2 optimisation; the Hardware Independence Policy; every outstanding pre-release risk stays open and **no historical performance exception transfers**. Focused tests during development, **one consolidated final sandbox gate**, targeted mutations, deterministic simulation validation, one small sandbox review sheet (stun cue, HUD, controller notices) and one concise native co-op checklist. The implementation Draft PR is **not merged**, G7 is **not started**, and native acceptance is **not requested** before the independent implementation review.
 
 ## Appendix A — Tuning
 
