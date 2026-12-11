@@ -33,10 +33,10 @@ Play stage 01 once, naturally, to its tally. The 4th, 11th and 18th enemies are 
 
 | # | Check | Expected | Result |
 |---|---|---|---|
-| 1 | Carriers and the first set | A carrier flashes red/white and is easy to tell apart. Its power-up drops readable and pulsing, also above forests. **Helmet**: a shield ring about 10 s with a HUD bar. **Shovel**: base walls turn to steel about 20 s, blink steel/brick in the last 3 s, then fresh brick. **Clock**: enemies stop with a cold tint about 10 s, shots in flight keep going, spawning continues. | |
-| 2 | Scoring and the extra life | Kills add 100 (basic) or 200 (fast) and a power-up 500; the HUD score (six digits) updates at once. Crossing 20,000 gives one extra life. | |
-| 3 | Flash modes | `full`: red/white carrier pulse, shovel and bar blink. `reduced`: no full-bright frames (red/crimson carrier, slower blink). `off`: no transient flashes, the carrier keeps a steady red accent, the power-up stays visible. | |
-| 4 | Tally and carry | `STAGE CLEAR` shows a per-player tally (kills by kind, points, stage and total score); the two player columns are clearly separated. **Fire** or Enter continues to stage 02 with lives, score and level kept. Press **F2** and continue from the tally a few times: does a restart or the stage change hitch? (optionally start with `--restart-profile` and paste the `restart-profile:` lines) | |
+| 1 | Carriers and the first set | A carrier flashes red/white and is easy to tell apart. Its power-up drops readable and pulsing, also above forests. **Helmet**: a shield ring about 10 s with a HUD bar. **Shovel**: base walls turn to steel about 20 s, blink steel/brick in the last 3 s, then fresh brick. **Clock**: enemies stop with a cold tint about 10 s, shots in flight keep going, spawning continues. | **PASS** (owner, native): Helmet, Shovel, Clock. |
+| 2 | Scoring and the extra life | Kills add 100 (basic) or 200 (fast) and a power-up 500; the HUD score (six digits) updates at once. Crossing 20,000 gives one extra life. | **PASS** (owner, native): scoring and extra lives. |
+| 3 | Flash modes | `full`: red/white carrier pulse, shovel and bar blink. `reduced`: no full-bright frames (red/crimson carrier, slower blink). `off`: no transient flashes, the carrier keeps a steady red accent, the power-up stays visible. | **PASS** (owner, native): full, reduced and off flash modes. |
+| 4 | Tally and carry | `STAGE CLEAR` shows a per-player tally (kills by kind, points, stage and total score); the two player columns are clearly separated. **Fire** or Enter continues to stage 02 with lives, score and level kept. Press **F2** and continue from the tally a few times: does a restart or the stage change hitch? (optionally start with `--restart-profile` and paste the `restart-profile:` lines) | **PASS** (owner, native): stage tally and campaign progression. Restart observation: **no noticeable hitch** (subjective, see sign-off). |
 
 ## Run 2: lives, game over, restart (2P, stage 02, about 5 minutes)
 
@@ -46,26 +46,31 @@ You start with one life each. Let an enemy hit you.
 
 | # | Check | Expected | Result |
 |---|---|---|---|
-| 5 | The second set and scoring by kind | **Grenade**: every enemy explodes at once with a short field flash, no kill points. **Star**: the HUD star count rises from 2 to 3. **Tank**: one extra life, so a player that was hit can respawn: the player reappears about 1 s later with a shimmering shield ring for about 3 s and its level back at 0. Kills add 100 / 200 / 300 / 400 by kind (stage 02 has all four). After the Star (level 3) a shot breaks a steel wall; at level 2 it does not. A carrier, frozen enemy or shield under a forest tile is not visible through the canopy (if none happens to hide, mark that part NOT TESTED). | |
-| 6 | One player out, game over, R | A player with no life left shows `OUT` while the other keeps playing. Both out: `GAME OVER` with its reason and both scores. **R** starts a **new campaign**: the HUD shows 3 lives each, score `000000` and level 0 (no stars), back on stage 02, the stage you entered. | |
+| 5 | The second set and scoring by kind | **Grenade**: every enemy explodes at once with a short field flash, no kill points. **Star**: the HUD star count rises from 2 to 3. **Tank**: one extra life, so a player that was hit can respawn: the player reappears about 1 s later with a shimmering shield ring for about 3 s and its level back at 0. Kills add 100 / 200 / 300 / 400 by kind (stage 02 has all four). After the Star (level 3) a shot breaks a steel wall; at level 2 it does not. A carrier, frozen enemy or shield under a forest tile is not visible through the canopy (if none happens to hide, mark that part NOT TESTED). | **PASS** (owner, native): Grenade, Star, Tank. |
+| 6 | One player out, game over, R | A player with no life left shows `OUT` while the other keeps playing. Both out: `GAME OVER` with its reason and both scores. **R** starts a **new campaign**: the HUD shows 3 lives each, score `000000` and level 0 (no stars), back on stage 02, the stage you entered. | **PASS** (owner, native): elimination, Game Over and restart. |
 
 ## Campaign Complete and the art
 
 | # | Check | How | Result |
 |---|---|---|---|
-| 7 | Campaign Complete | Clearing stage 02 naturally is **optional**. If you reach it, `CAMPAIGN COMPLETE` (provisional screen) appears and **R** restarts as in check 6. If you do not, judge the screen from `docs/evidence/G5/art/review_overlays.png`; it is also covered by the deterministic app-flow tests. Record which one you did: reached in game / judged from the sheet only. Final polish of this screen belongs to G8. | |
-| 8 | Art verdict | Open `docs/evidence/G5/art/review_sheet.png` (1x) and `review_sheet-3x.png` (3x), then compare with the live game: the six power-up icons (helmet, grenade and tank icon were redrawn after the review), carrier flash, shield on P1 gold and P2 teal tanks, Clock tint, Shovel look, HUD and overlays. Icons, shield, tint, tally and overlays sharp (pixel-perfect), readable, HUD not colliding with the field. Verdict: approve, or list the changes wanted. | |
+| 7 | Campaign Complete | Clearing stage 02 naturally is **optional**. If you reach it, `CAMPAIGN COMPLETE` (provisional screen) appears and **R** restarts as in check 6. If you do not, judge the screen from `docs/evidence/G5/art/review_overlays.png`; it is also covered by the deterministic app-flow tests. Record which one you did: reached in game / judged from the sheet only. Final polish of this screen belongs to G8. | **APPROVED from the art sheet only** (`review_overlays.png`); native Campaign Complete was **not reached**. |
+| 8 | Art verdict | Open `docs/evidence/G5/art/review_sheet.png` (1x) and `review_sheet-3x.png` (3x), then compare with the live game: the six power-up icons (helmet, grenade and tank icon were redrawn after the review), carrier flash, shield on P1 gold and P2 teal tanks, Clock tint, Shovel look, HUD and overlays. Icons, shield, tint, tally and overlays sharp (pixel-perfect), readable, HUD not colliding with the field. Verdict: approve, or list the changes wanted. | **NOT TESTED** (separate native art assessment not performed). The updated artwork was approved by the independent reviewer from the actual sandbox PNG sheets; that evidence is accepted for G5 (see sign-off). It is not native art validation. |
 
-Anything else that looked wrong (with the F8 file name):
+Anything else that looked wrong (with the F8 file name): none (owner notes: none).
 
 ## Owner sign-off
 
-- Reviewed HEAD (full SHA):
-- Display facts: as recorded in Setup.
-- Results: 1, 2, 3, 4, 5, 6, 7 (reached in game / sheet only), 8.
-- Art review verdict (whole sheet): approve / changes wanted (list):
-- Restart observation (`--restart-profile` lines if used):
-- Tuning changes requested (exact values, if any):
-- Owner acceptance: PENDING
+Recorded 2026-12-11 from the owner's final acceptance message.
+
+- Reviewed HEAD (full SHA): `84726035c3b2dd2c1941106c9efde4d20198e777` (Draft PR #8).
+- Display facts: **not supplied** in the owner's acceptance message, so the Setup table above stays blank. Nothing is assumed or inferred about the display, refresh rate or monitor setup, and no untested hardware configuration is claimed validated (`docs/HARDWARE_INDEPENDENCE.md`).
+- Results (owner, native gameplay): 1 PASS, 2 PASS, 3 PASS, 4 PASS, 5 PASS, 6 PASS; 7 APPROVED **from the art sheet only** (native Campaign Complete not reached); 8 NOT TESTED (separate native art assessment).
+- Art review verdict (whole sheet): no separate native art verdict was given. The independent reviewer previously approved the updated artwork from the actual sandbox PNG sheets (`docs/evidence/G5/art/`); the owner accepts that evidence for G5. This is sandbox composition evidence only, **not** native art validation.
+- Restart observation: **no noticeable hitch**. This is a subjective gameplay observation from one session. It is **not** a measurement and **not** proof that the historical stage-restart hitch (D-R3) is resolved or attributed; no `--restart-profile` lines were supplied.
+- Balance: challenging but fair.
+- Tuning changes requested: none.
+- Owner acceptance: **APPROVED** (gameplay acceptance, 2026-12-11).
+
+Evidence classes, kept separate: **native gameplay** = checks 1–6 above (owner, native session); **sandbox artwork** = the PNG sheets (check 7 sheet-only, check 8 via the independent reviewer); **automated tests** = `make check` in `docs/evidence/G5.md` (sandbox, Linux/Xvfb/llvmpipe). None substitutes for another.
 
 Merge only on a separate, explicit owner authorisation. G6 is not started.

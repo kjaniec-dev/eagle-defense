@@ -1,6 +1,6 @@
 # G5 — Progression and power-ups: implementation plan (v3, FINAL: approved with clarifications F1–F5)
 
-Status: **v3 (2026-12-10): FINAL PLAN REVIEW APPROVED WITH CLARIFICATIONS by the owner at `b46e7b29345d9156cbaae33513cab992959aa5e2` (G4 baseline `00ca8a3bf9bcc48341e756ff69e56f3822be9f32`). Implementation is authorised on `g5/progression-powerups`.** **Implemented 2026-12-10/11 (Draft PR; sandbox evidence `docs/evidence/G5.md`); awaiting the consolidated independent review. Implementation findings are tagged `[implementation finding]` in the sections they affect.** D1–D7 are fully approved (D3 and D4 included); the clarifications F1–F5 and the Hardware Independence Policy are recorded in §0.2 and applied in place in the sections they affect. The contract amendments of §17 are committed to GAME_DESIGN, TECHNICAL_DESIGN and ROADMAP before any gameplay code.
+Status: **v3 (2026-12-10): FINAL PLAN REVIEW APPROVED WITH CLARIFICATIONS by the owner at `b46e7b29345d9156cbaae33513cab992959aa5e2` (G4 baseline `00ca8a3bf9bcc48341e756ff69e56f3822be9f32`). Implementation is authorised on `g5/progression-powerups`.** **Implemented 2026-12-10/11 (Draft PR; sandbox evidence `docs/evidence/G5.md`); independent review and one fix pass done; **owner gameplay acceptance APPROVED 2026-12-11 at `84726035c3b2dd2c1941106c9efde4d20198e777` (result record: `docs/acceptance/G5-macos.md`, `docs/evidence/G5.md` §11); not merged, awaiting a separate explicit owner authorisation; G6 not started.** Implementation findings are tagged `[implementation finding]` in the sections they affect.** D1–D7 are fully approved (D3 and D4 included); the clarifications F1–F5 and the Hardware Independence Policy are recorded in §0.2 and applied in place in the sections they affect. The contract amendments of §17 are committed to GAME_DESIGN, TECHNICAL_DESIGN and ROADMAP before any gameplay code.
 
 History: v1 proposed 2026-12-09 (`ced8024`); v2 adds §0.1 and the clarifications in §3, §4.1, §5.2, §5.5, §5.6, §6, §7, §8, §10–§15; v3 (2026-12-10, final approval) adds §0.2 and applies F1–F5 (marked **[F1]** … **[F5]** where they change a section).
 
@@ -757,6 +757,8 @@ Extra mutations (in `tools/g5_mutations.sh`): an unknown rules value defaulting 
 
 **Not required, and not to be added:** a repeated native gate, a mandatory sequence of long native soaks, a 1440p run, gamepad testing (G6) or any display change. If the owner wants an optional 60-second `--perf` preflight at the end of the session, the runner is unchanged. **G4 is not reopened:** its acceptance stands as recorded (`00ca8a3`), and the G4-only exception D-R1 remains historical and does not carry into G5. The open release risks (§15) stay open, tracked and not gated by G5.
 
+**Result (2026-12-11, owner, at `84726035c3b2dd2c1941106c9efde4d20198e777`).** Native gameplay checks 1–6 PASS; 7 APPROVED from the art sheet only (native Campaign Complete not reached); 8 NOT TESTED (separate native art assessment); balance challenging but fair; no tuning changes; no notes. The updated artwork was approved by the independent reviewer from the sandbox PNG sheets and is accepted for G5 without a claim of native art validation. Restart observation: no noticeable hitch, subjective only, not proof that D-R3 is resolved. Details: `docs/acceptance/G5-macos.md`, `docs/evidence/G5.md` §11.
+
 ## 12. Performance posture
 
 - **Budgets** stay as in G4 (G4's D-R1 exception is historical and does not apply): draw submission p95 ≤ 4 ms, draw calls ≤ 100, canvas switches ≤ 12, no new canvas or pass.
@@ -821,7 +823,7 @@ About 1.3 × G4: roughly 1,800–2,300 lines of new `src` (simulation about 900,
 
 ## 15. Release risks carried from G4 (status)
 
-The G4-only exception D-R1 stays historical and does not carry into G5; G4 is not reopened. The risks below remain open and are tracked, not gated, by G5.
+The G4-only exception D-R1 stays historical and does not carry into G5; G4 is not reopened. The risks below remain open and are tracked, not gated, by G5. **Status after owner acceptance (2026-12-11): all rows below are still open.** The owner's "no noticeable hitch" restart observation is subjective and does not close D-R3.
 
 | Risk | G5 treatment |
 |---|---|
