@@ -17,6 +17,15 @@
 -- or no kills, armor hits, terrain destruction or spawns make the run an
 -- invalid workload (a structural failure), whatever its timings.
 --
+-- Rules 2 (G5_PLAN §12): `--rules=2` runs the same workload under the G5
+-- rules (the default of a benchmark stays the frozen rules-1 workload). The
+-- bot also collects power-ups in line of sight, restarts begin a fresh
+-- session (benchmark only), and the report adds the counters carrier_drops,
+-- pickups by kind, shield_player_ticks, clock_ticks, shovel_ticks and
+-- lives_lost. Its structural criteria need a carrier drop, a pickup and
+-- shielded ticks; none needs the stage to be won. The workload is named
+-- e.g. stage02-2p-r2.
+--
 -- The app runs its normal real-time loop (fixed 60 Hz simulation, one
 -- render per frame) on a stress script: both players drive and fire
 -- continuously, the turret fires on its period, and presentation-only
@@ -374,15 +383,31 @@ function M.stress_events(t, events, world)
   return out, setmetatable({ tanks = tanks }, { __index = world })
 end
 
--- The workload name of a stage benchmark, e.g. "stage02-2p".
-function M.workload_name(stage, players)
-  return ("stage%02d-%dp"):format(stage, players)
+-- The workload name of a stage benchmark, e.g. "stage02-2p" (rules 1, the
+-- frozen G4 workload) or "stage02-2p-r2" (rules 2, G5).
+function M.workload_name(stage, players, rules)
+  return ("stage%02d-%dp%s"):format(stage, players, rules == 2 and "-r2" or "")
 end
 
 -- A new stage-workload coverage record (all fields preallocated: counting
 -- never grows a table).
-function M.coverage_new(name)
+-- `rules` = 2 adds the G5 counters (carrier drops, pickups by kind, shield,
+-- Clock and Shovel time, lives lost) and their structural criteria.
+function M.coverage_new(name, rules)
+  local kinds = {}
+  for _, k in ipairs(require("src.sim.powerups").KINDS) do
+    kinds[k] = 0
+  end
   return {
+    rules = rules or 1,
+    drops = 0,
+    drops_failed = 0,
+    pickups = 0,
+    pickup_kinds = kinds,
+    shield_ticks = 0,
+    clock_ticks = 0,
+    shovel_ticks = 0,
+    lives_lost = 0,
     workload = name,
     ticks = 0,
     active_ticks = 0,
@@ -438,6 +463,20 @@ function M.coverage_tick(cov, world, events, sampling)
   if n >= cov.cap then
     cov.cap_ticks = cov.cap_ticks + 1
   end
+  local prog = world.prog
+  if prog then
+    for _, t in ipairs(world.tanks) do
+      if t.kind == "player" and t.shield > 0 then
+        cov.shield_ticks = cov.shield_ticks + 1
+      end
+    end
+    if prog.clock > 0 then
+      cov.clock_ticks = cov.clock_ticks + 1
+    end
+    if prog.shovel.left > 0 then
+      cov.shovel_ticks = cov.shovel_ticks + 1
+    end
+  end
   for _, e in ipairs(events) do
     local k = e.type
     if k == "shot" then
@@ -460,6 +499,15 @@ function M.coverage_tick(cov, world, events, sampling)
       cov.victories = cov.victories + 1
     elseif k == "game_over" then
       cov.defeats = cov.defeats + 1
+    elseif k == "powerup_spawned" then
+      cov.drops = cov.drops + 1
+    elseif k == "powerup_failed" then
+      cov.drops_failed = cov.drops_failed + 1
+    elseif k == "powerup_taken" then
+      cov.pickups = cov.pickups + 1
+      cov.pickup_kinds[e.kind] = cov.pickup_kinds[e.kind] + 1
+    elseif k == "player_life_lost" then
+      cov.lives_lost = cov.lives_lost + 1
     end
   end
 end
@@ -489,12 +537,20 @@ function M.coverage_problems(cov)
   need(cov.armor_hits > 0, "no armor hit")
   need(cov.cells > 0, "no terrain destroyed")
   need(cov.spawns > 0, "no enemy spawned")
+  if cov.rules == 2 then
+    -- rules 2 (G5): the progression systems really ran. Nothing here needs
+    -- the stage to be won.
+    need(cov.drops > 0, "no carrier dropped a power-up")
+    need(cov.pickups > 0, "no power-up collected")
+    need(cov.shield_ticks > 0, "no shielded player tick")
+  end
   return out
 end
 
 -- The stage bot of the workload (src/app/stage_bot.lua; pure, no love).
-function M.stage_bot_new()
-  return require("src.app.stage_bot").new()
+-- Under rules 2 it also collects power-ups in line of sight.
+function M.stage_bot_new(rules)
+  return require("src.app.stage_bot").new({ collect = rules == 2 })
 end
 
 -- The workload's InputFrame for the next tick of stage world `world`.
@@ -1177,6 +1233,28 @@ function M.report(cap, info)
         cov.defeats
       ),
     }
+    if cov.rules == 2 then
+      local kinds = {}
+      for _, k in ipairs(require("src.sim.powerups").KINDS) do
+        kinds[#kinds + 1] = ("%s=%d"):format(k, cov.pickup_kinds[k])
+      end
+      fields[#fields + 1] = {
+        "rules2",
+        (
+          "carrier_drops=%d drops_failed=%d pickups=%d (%s) shield_player_ticks=%d"
+          .. " clock_ticks=%d shovel_ticks=%d lives_lost=%d"
+        ):format(
+          cov.drops,
+          cov.drops_failed,
+          cov.pickups,
+          table.concat(kinds, " "),
+          cov.shield_ticks,
+          cov.clock_ticks,
+          cov.shovel_ticks,
+          cov.lives_lost
+        ),
+      }
+    end
   end
   return { fields = fields, problems = problems, timing = timing }
 end

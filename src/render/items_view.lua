@@ -73,6 +73,16 @@ function M.draw_shields(d)
   end
 end
 
+-- The erase pass (shade mask, blend subtract): the silhouettes of the shield
+-- rings and of the power-up, back to back so they are one batch. Order does
+-- not matter under subtract, so this replaces their draws inside the tanks
+-- and effects layers (src/render/arena_view.lua), where an `items` run would
+-- be split by the other silhouettes between them.
+function M.draw_erase(d)
+  M.draw_shields(d)
+  M.draw_powerup(d)
+end
+
 -- Dither pattern images of the grenade flash: patterns[look] = { image,
 -- quad }. The texels carry the exact palette colour (white or steel5), so
 -- the draw is at colour (1, 1, 1, 1) like every world-canvas draw.

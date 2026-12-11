@@ -21,3 +21,8 @@ SMOKE_EXPECT_G3_120="p1=1024,2652 p2=2176,2816 hash=615951bb"
 # twice; the spawner places the first enemy (a Basic) at tick 61 and its AI
 # drives it (G4_PLAN §15.8).
 SMOKE_EXPECT_STAGE01_120="p1=744,2816 p2=2328,2816 hash=f6f0f0c0"
+# G5 stage 01 in 2P under rules 2 (--stage=1 --rules=2 --players=2, the app's
+# stage default): the same script. Lives, spawn shields and the carrier and
+# item streams run, so the hash differs from the rules-1 pin above, which stays
+# frozen (G5_PLAN §10).
+SMOKE_EXPECT_STAGE01_R2_120="p1=744,2816 p2=2328,2816 hash=ba390cdb"

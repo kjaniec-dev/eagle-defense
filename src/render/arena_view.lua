@@ -252,7 +252,9 @@ function M.PAINTERS.tanks(d)
       lg.draw(units, atlas.quad(name, variant, dir, frame), x, y)
     end
   end
-  if prog then
+  if prog and not d.silhouette then
+    -- (the erase pass draws every items silhouette in one run, after its
+    -- layers: items_view.draw_erase)
     items_view.draw_shields(d)
   end
 end
@@ -417,7 +419,9 @@ end
 function M.PAINTERS.effects(d)
   if d.w.prog then
     -- G5 (F4): the power-up is the one thing drawn above the canopy
-    items_view.draw_powerup(d)
+    if not d.silhouette then
+      items_view.draw_powerup(d)
+    end
     items_view.draw_grenade_flash(d)
   end
   draw_particles(d, "above")
@@ -608,6 +612,11 @@ function M.PAINTERS.post(d)
       d.silhouette = post_mod.silhouettes(post, lg)
       for _, name in ipairs(M.ERASE_LAYERS) do
         M.PAINTERS[name](d)
+      end
+      if d.w.prog then
+        -- the shield rings and the power-up silhouettes together: one batch
+        -- (blend subtract does not depend on the draw order)
+        items_view.draw_erase(d)
       end
       d.silhouette = nil
     end,

@@ -8,6 +8,8 @@
 
 local levels = require("tools.lib.levels")
 local serialize = require("src.core.serialize")
+local fs = require("tools.lib.fs")
+local args = require("src.app.args")
 local replay = require("src.sim.replay")
 local sim = require("src.sim.sim")
 local tuning = require("src.sim.tuning")
@@ -97,6 +99,25 @@ describe("campaign flow (rules 2)", function()
   end)
 
   describe("the live default", function()
+    it(
+      "ends the 120-tick stage smoke script with the rules-2 outcome tools/smoke.sh pins",
+      function()
+        -- the real default seed: the pin is what the real app reports
+        arena_state.SEED = seed0
+        local st = new_state(1, 2)
+        for tick = 1, 120 do
+          st:tick(args.stage_smoke_frame(tick))
+        end
+        local info = st:smoke_info()
+        local line = ("p1=%s p2=%s hash=%s"):format(info.p1, info.p2, info.hash)
+        local src = fs.read("tools/lib/smoke_expect.sh")
+        assert.are.equal(src:match('SMOKE_EXPECT_STAGE01_R2_120="([^"]+)"'), line)
+        assert.are.equal("stage01-2p", info.arena)
+        -- a different profile: the frozen rules-1 pin differs (hash only)
+        assert.are_not.equal(src:match('SMOKE_EXPECT_STAGE01_120="([^"]+)"'), line)
+      end
+    )
+
     it("runs a stage under rules 2 with a session, a carry header and its own seed", function()
       local st = new_state(1, 2)
       assert.are.equal(2, st.rules)

@@ -15,6 +15,9 @@
 #                       rules, G5_PLAN §7.2; a real stage: HQ,
 #                       spawner, the first enemy and its AI; reported as
 #                       arena=stage01-2p)
+#   stage01r2           G5: the same script under --rules=2 (lives, shield,
+#                       carriers, item stream; the app's stage default),
+#                       reported as arena=stage01-2p, pinned hash ba390cdb
 #
 # Usage: tools/smoke.sh [TICKS] [OUT_PNG] [WINDOW_SIZES]
 #   WINDOW_SIZES: space-separated *logical* WxH list (window points).
@@ -23,7 +26,7 @@
 #                       display; HiDPI makes physical = logical x DPI scale)
 #     Can also be set via the SMOKE_SIZES environment variable.
 #   SMOKE_ARENAS (environment): default "g1_arena g2_terrain g3_showcase
-#     stage01".
+#     stage01 stage01r2".
 #   Outputs: OUT_PNG for the G1 arena at the first size, then
 #     <OUT>-<size>.png; every other arena uses <OUT>-<arena>.png and
 #     <OUT>-<arena>-<size>.png (each with -window.png and .log).
@@ -58,7 +61,7 @@ else
   DEFAULT_SIZES="1280x720 1920x1080 1366x768 800x600"
 fi
 SIZES="${3:-${SMOKE_SIZES:-$DEFAULT_SIZES}}"
-ARENAS="${SMOKE_ARENAS:-g1_arena g2_terrain g3_showcase stage01}"
+ARENAS="${SMOKE_ARENAS:-g1_arena g2_terrain g3_showcase stage01 stage01r2}"
 TIMEOUT_SECS="${SMOKE_TIMEOUT:-60}"
 POST_OFF_SIZE="${SMOKE_POST_OFF_SIZE:-800x600}"
 
@@ -96,6 +99,7 @@ expect_for() {
     g2_terrain) echo "$SMOKE_EXPECT_G2_120" ;;
     g3_showcase) echo "$SMOKE_EXPECT_G3_120" ;;
     stage01) echo "$SMOKE_EXPECT_STAGE01_120" ;;
+    stage01r2) echo "$SMOKE_EXPECT_STAGE01_R2_120" ;;
     *) echo "smoke: unknown arena '$1'" >&2; return 1 ;;
   esac
 }
@@ -104,12 +108,13 @@ expect_for() {
 target_args() {
   case "$1" in
     stage01) echo "--stage=1 --rules=1 --players=2" ;;
+    stage01r2) echo "--stage=1 --rules=2 --players=2" ;;
     *) echo "--arena=$1" ;;
   esac
 }
 target_label() {
   case "$1" in
-    stage01) echo "stage01-2p" ;;
+    stage01 | stage01r2) echo "stage01-2p" ;;
     *) echo "$1" ;;
   esac
 }

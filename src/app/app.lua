@@ -20,6 +20,14 @@ function App.load(argv)
   App.opts = args_mod.parse(argv)
   if App.opts.render_check then
     App.rc = render_check.new(App.opts.render_check, { ticks = App.opts.render_check_ticks })
+    -- one full frame through the real screen and state (the scenarios draw
+    -- and count frames of their own)
+    App.rc.draw_frame = function()
+      App.screen:begin()
+      App.machine:dispatch("draw")
+      App.screen:finish()
+      App.screen:present()
+    end
     if App.rc.replay.stage then
       -- a stage golden opens its campaign stage (G4 review P2-3), under the
       -- rules profile the golden was recorded with (absent: 1)
@@ -131,8 +139,8 @@ function App.load(argv)
       -- the stage workload (G4 C6): the real stage with its bot players,
       -- benchmark-only restarts, coverage counted over the sample; no
       -- presentation-only events are injected
-      App.cov = perf.coverage_new(perf.workload_name(ctx.stage, ctx.players))
-      App.bot = perf.stage_bot_new()
+      App.cov = perf.coverage_new(perf.workload_name(ctx.stage, ctx.players, ctx.rules), ctx.rules)
+      App.bot = perf.stage_bot_new(ctx.rules)
       ctx.auto_restart = true
       ctx.frame_for = function(world)
         return perf.stage_frame(App.bot, world)
