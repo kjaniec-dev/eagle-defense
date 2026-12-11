@@ -35,6 +35,7 @@ local fx = require("src.render.fx")
 local arena_view = require("src.render.arena_view")
 local conceal = require("src.render.conceal")
 local progress_fx = require("src.render.progress_fx")
+local rules_mod = require("src.sim.rules")
 
 local DIR = "tests/fixtures/replays/"
 local ACTIVE = tuning.load()
@@ -75,9 +76,9 @@ local function new_state(r)
     stage = r.stage,
     players = r.players,
     rules = r.stage and (r.rules or 1) or nil,
-    -- a rules-2 golden is opened at its recorded entry state (as the app and
+    -- a rules-2 or rules-3 golden is opened at its recorded entry state (as the app and
     -- render-check do); rules-1 files have none
-    entry = r.rules == 2 and { carry = r.carry, item_kinds = r.item_kinds, seed = r.seed } or nil,
+    entry = rules_mod.has_progression(r.rules) and { carry = r.carry, item_kinds = r.item_kinds, seed = r.seed } or nil,
     read_level = levels.read_arena,
     read_stage = levels.read_stage,
     quit = function() end,
@@ -116,11 +117,13 @@ describe("presentation purity (eleven goldens, full presentation attached)", fun
     names[#names + 1] = path:match("([^/]+)%.lua$")
   end
 
-  it("covers all eleven legacy golden replays and the three rules-2 G5 goldens", function()
-    local legacy, g5, stages = 0, 0, 0
+  it("covers all eleven legacy goldens, the three rules-2 G5 and the three rules-3 G6 goldens", function()
+    local legacy, g5, g6, stages = 0, 0, 0, 0
     for _, name in ipairs(names) do
       if name:find("_g5_", 1, true) then
         g5 = g5 + 1
+      elseif name:find("_g6_", 1, true) then
+        g6 = g6 + 1
       else
         legacy = legacy + 1
         if name:match("^stage") then
@@ -131,6 +134,7 @@ describe("presentation purity (eleven goldens, full presentation attached)", fun
     assert.are.equal(11, legacy)
     assert.are.equal(2, stages)
     assert.are.equal(3, g5)
+    assert.are.equal(3, g6)
   end)
 
   local stub, restore
@@ -148,7 +152,7 @@ describe("presentation purity (eleven goldens, full presentation attached)", fun
         local r = assert(serialize.decode(assert(fs.read(DIR .. name .. ".lua"))))
         local pure = assert(replay.run(r, ACTIVE, OPTS))
         local st = new_state(r)
-        if r.rules ~= 2 then
+        if not rules_mod.has_progression(r.rules) then
           assert.are.equal(r.seed, arena_state.SEED)
           assert.are.equal(
             r.player_level or ACTIVE.values.arena_player_level,

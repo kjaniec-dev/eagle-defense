@@ -12,7 +12,8 @@
 local M = {}
 
 M.SUPPORTED = { 1, 2, 3 }
-M.DEFAULT = 1
+M.DEFAULT = 1 -- a world or replay with no `rules` (the frozen G4 behaviour)
+M.LIVE = 3 -- the live campaign default of the app (G6, D1); old profiles are opt-in
 
 -- True when the profile runs the G5 progression (lives, scoring, power-ups, the
 -- campaign session): rules 2 and every later profile. `r` is a resolved

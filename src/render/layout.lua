@@ -85,6 +85,7 @@ function M.build(world, tile_px, ox, oy)
         hp = t.hp,
         shield = t.shield, -- G5 rules-2 players: ticks left (nil elsewhere)
         carrier = t.carrier, -- G5 rules-2 enemies: power-up carrier
+        stun = t.stun, -- G6 rules-3 players: ticks of friendly-fire stun left (nil elsewhere)
       }
     end
   end

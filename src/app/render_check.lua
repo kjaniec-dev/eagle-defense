@@ -50,6 +50,7 @@
 
 local serialize = require("src.core.serialize")
 local replay = require("src.sim.replay")
+local rules_mod = require("src.sim.rules")
 local sim = require("src.sim.sim")
 local terrain_class = require("src.render.terrain_class")
 local palette = require("src.render.palette")
@@ -545,16 +546,18 @@ function M.report(rc, stats)
     )
   end
   local g5 = ""
-  if rc.replay.rules == 2 then
+  local prog = rules_mod.has_progression(rc.replay.rules)
+  if prog then
     local kinds = {}
     for k in pairs(rc.powerup_kinds or {}) do
       kinds[#kinds + 1] = k
     end
     table.sort(kinds)
     g5 = (
-      " rules=2 powerup_frames=%d powerup_kinds=%s warning_frames=%d warning_cells=%d"
+      " rules=%d powerup_frames=%d powerup_kinds=%s warning_frames=%d warning_cells=%d"
       .. " grenade_flash_frames=%d"
     ):format(
+      rc.replay.rules,
       rc.powerups_drawn or 0,
       #kinds > 0 and table.concat(kinds, "+") or "-",
       rc.warning_frames or 0,
@@ -566,7 +569,7 @@ function M.report(rc, stats)
     end
   end
   local recovered = rc.recovered_total or stats.recovered
-  if recovered > 0 and rc.replay.rules == 2 then
+  if recovered > 0 and prog then
     fail(rc, "the terrain cache needed %d missed-event rebuild(s)", recovered)
   end
   local ok = #rc.problems == 0 and rc.checks > 0 and (rc.identity_checks or 0) >= 2

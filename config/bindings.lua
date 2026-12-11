@@ -27,7 +27,8 @@ return {
     left = { "dpleft" },
     right = { "dpright" },
     fire = { "a", "b" },
-    pause = { "start" },
+    -- Start is unbound until the G8 pause screen (G6_PLAN D8): a pad can not quit the build
+    pause = {},
   },
   -- Left stick to 4-way conversion.
   stick = {

@@ -44,6 +44,7 @@ local terrain_codes = require("src.sim.terrain")
 local skin_flash = require("src.render.skin_flash")
 local items_view = require("src.render.items_view")
 local progress_fx = require("src.render.progress_fx")
+local rules_mod = require("src.sim.rules")
 
 local M = {}
 
@@ -81,6 +82,11 @@ local function tank_sprite(t, skins)
   return "target", "neutral", "up"
 end
 M.tank_sprite = tank_sprite
+
+-- Both player slots' { sprite, variant } (the stun tint is built for each).
+function M.player_sprites()
+  return { { "lancer", "p1" }, { "lancer", "p2" } }
+end
 
 -- Every { sprite, variant } a G4 enemy can be drawn with: the archetype
 -- sprites and every Bastion armor stage, in a fixed order.
@@ -551,6 +557,12 @@ function M.PAINTERS.post(d)
           -- G5: the carrier and Clock tint images, up front as well
           skin_flash.get_tint(sv[1], sv[2])
         end
+      end
+    end
+    if rules_mod.has_stun(d.w.rules) then
+      -- G6: the stun tint of both player slots, up front as well
+      for _, sv in ipairs(M.player_sprites()) do
+        skin_flash.get_tint(sv[1], sv[2])
       end
     end
     if d.w.prog then
