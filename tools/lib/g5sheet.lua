@@ -20,6 +20,7 @@ M.WIDTH = 272
 M.BG = "ink"
 M.LABEL = "white"
 M.PANEL = "steel1"
+M.DIM = "steel5"
 
 local function new_canvas(w, h, bg)
   local px = {}
@@ -182,6 +183,190 @@ function M.rgba(c, pal, zoom)
     end
   end
   return c.w * zoom, c.h * zoom, table.concat(rows)
+end
+
+-- ------------------------------------------------------------------
+-- The consolidated review package (G5_PLAN §8.7): the pure part of the
+-- panel tool (tools/art_review_sheet). The real-presentation panels are
+-- drawn with LÖVE canvases; what is decided here without LÖVE is the file
+-- list, the grid maths, the nearest-neighbour upscale and the README.
+
+-- Every file of the package: id, file (1x; the 3x raster adds "-3x"), the
+-- panel's title and what the owner is asked to judge.
+M.PANELS = {
+  {
+    id = "sheet",
+    file = "review_sheet.png",
+    title = "Atlas sheet (pure composition, no renderer)",
+    judge = "Icon plate and glyph silhouettes, palette, the shield ring frames, the HUD effect "
+      .. "icons, and the derived carrier, Clock and crimson tints of the four enemy archetypes "
+      .. "straight from the atlases.",
+  },
+  {
+    id = "items",
+    file = "review_items.png",
+    title = "Power-up icons on every ground",
+    judge = "All six icons, both pulse frames, on plain ground, forest (the icon is drawn above "
+      .. "the canopy), ice and between steel walls: silhouette, contrast against each ground, "
+      .. "that the red plate reads as an item and not as terrain.",
+  },
+  {
+    id = "cues",
+    file = "review_cues.png",
+    title = "Carrier cue, shield ring and Clock tint",
+    judge = "Carrier cue in the full, reduced and off flash modes (red/white, red/crimson, steady "
+      .. "red) and with the cue concealed under forest; the shield ring on a P1 gold and a P2 "
+      .. "teal tank (a spawn shield and a Helmet are the same ring) and concealed under forest; "
+      .. "the Clock tint on the four enemy archetypes, in every flash mode, on a carrier and "
+      .. "under forest. Lit columns show the lighting and bloom passes emit nothing for a "
+      .. "concealed tank.",
+  },
+  {
+    id = "shovel",
+    file = "review_shovel.png",
+    title = "Shovel: enclosure, warning blink, gaps, restore",
+    judge = "The HQ enclosure as brick, as steel, the warning blink in both looks (full and "
+      .. "reduced) and with the blink off, a shot-open gap and a pending block that the warning "
+      .. "never paints over (F4), and the restored fresh brick. Does steel read as steel next "
+      .. "to the brick look.",
+  },
+  {
+    id = "hud",
+    file = "review_hud.png",
+    title = "HUD states, 1P and 2P, rules 2",
+    judge = "Score, next extra life, lives, OUT, the shield bar, the Clock and Shovel bars "
+      .. "(also the Shovel bar in its warning window in each flash mode) and the four stage "
+      .. "kill counts, with the battlefield cut out (side panels only).",
+  },
+  {
+    id = "overlays",
+    file = "review_overlays.png",
+    title = "Overlays: tally, game over, campaign complete",
+    judge = "The stage tally (2P with Grenade kills, 1P), game over for both reasons and the "
+      .. "provisional campaign-complete screen, drawn by src/ui/overlays.lua from sample data "
+      .. "over the battlefield.",
+  },
+  {
+    id = "worst",
+    file = "review_worst_case.png",
+    title = "Worst-case frame (as played, lit)",
+    judge = "Two shields, a power-up, Shovel steel in its warning window, the Clock tint on the "
+      .. "frozen enemies, three carriers and the full 2P HUD in one frame, with the lighting "
+      .. "and bloom passes on (the default). The same frame as the render-check scenario "
+      .. "worst_case, which also verified it.",
+  },
+  {
+    id = "worst_unlit",
+    file = "review_worst_case_unlit.png",
+    title = "Worst-case frame, post effects off",
+    judge = "The same frame with lighting and bloom off: the palette-pure world canvas, to "
+      .. "judge silhouettes and colours without the post passes.",
+  },
+}
+
+-- The file name of a panel at integer zoom k: review_items.png at 1x,
+-- review_items-3x.png at 3x.
+function M.zoom_name(file, k)
+  if k == 1 then
+    return file
+  end
+  return (file:gsub("%.png$", "")) .. "-" .. k .. "x.png"
+end
+
+-- Positions of `count` cells of cw x ch on a grid of `cols` columns with
+-- `gap` between them, from (x0, y0): { cells = { { x, y } ... }, w, h } where
+-- w and h are the extents from (0, 0) to the far edge of the last cell.
+function M.grid(count, cols, cw, ch, gap, x0, y0)
+  assert(count >= 0 and cols >= 1 and cw >= 1 and ch >= 1 and gap >= 0, "g5sheet: grid")
+  local cells = {}
+  local right, bottom = x0, y0
+  for i = 0, count - 1 do
+    local x = x0 + (i % cols) * (cw + gap)
+    local y = y0 + math.floor(i / cols) * (ch + gap)
+    cells[#cells + 1] = { x, y }
+    right = math.max(right, x + cw)
+    bottom = math.max(bottom, y + ch)
+  end
+  return { cells = cells, w = right, h = bottom }
+end
+
+-- RGBA8 bytes `bytes` of w x h scaled by the integer k (nearest neighbour):
+-- returns bytes, w * k, h * k.
+function M.upscale(bytes, w, h, k)
+  assert(k >= 1 and k == math.floor(k), "g5sheet: integer zoom")
+  assert(#bytes == w * h * 4, "g5sheet: size mismatch")
+  local out = {}
+  for y = 0, h - 1 do
+    local row = {}
+    local base = y * w * 4
+    for x = 0, w - 1 do
+      local o = base + x * 4 + 1
+      row[x + 1] = bytes:sub(o, o + 3):rep(k)
+    end
+    local line = table.concat(row)
+    for _ = 1, k do
+      out[#out + 1] = line
+    end
+  end
+  return table.concat(out), w * k, h * k
+end
+
+-- Width in pixels of a small-face label.
+function M.text_width(s)
+  return pixfont.width(s, "small")
+end
+
+-- The README of the package. `entries` = { { panel = <M.PANELS entry>,
+-- sizes = { [1] = "WxH", [3] = "WxH" }, sha = { [1] = hex, [3] = hex } } },
+-- `checks` = lines the tool verified. Plain deterministic text.
+function M.readme(entries, checks)
+  local out = {
+    "# G5 art review package (sandbox evidence)",
+    "",
+    "One consolidated review of every new G5 visual (G5_PLAN section 8.7). Generated by",
+    "`tools/review_art_sheet.sh` (which runs `love tools/art_review_sheet` twice and compares",
+    "the bytes); do not edit by hand.",
+    "",
+    "**Sandbox evidence only.** Rendered on Linux under Xvfb with software GL (llvmpipe),",
+    "through the real presentation code (`src/render/arena_view.lua`, `src/ui/hud.lua`,",
+    "`src/ui/overlays.lua`) into a real 640 x 360 canvas. It shows composition, silhouette,",
+    "palette and contrast. It is NOT native rendering and says nothing about native colour,",
+    "lighting, bloom or CRT on a real display: the owner's art verdict is given in the single",
+    "native gameplay session (G5_PLAN section 8.7).",
+    "",
+    "Every panel exists at 1x (1 canvas texel = 1 PNG pixel) and 3x (exact nearest-neighbour",
+    "upscale, no smoothing). Scenes are frozen frames of real campaign stages (rules 2): the",
+    "world is arranged between ticks (terrain, positions, shield and carrier flags, Clock and",
+    "Shovel counters, power-up), the simulation is never stepped and the presentation only",
+    "reads it. The PNG bytes are deterministic (two runs, identical SHA-256).",
+    "",
+    "Reading the 3x panels: 1 texel is 3 pixels; view them at 100 percent.",
+    "",
+  }
+  for _, e in ipairs(entries) do
+    out[#out + 1] = "## " .. e.panel.title
+    out[#out + 1] = ""
+    out[#out + 1] = "- Files: `"
+      .. e.panel.file
+      .. "` ("
+      .. e.sizes[1]
+      .. "), `"
+      .. M.zoom_name(e.panel.file, 3)
+      .. "` ("
+      .. e.sizes[3]
+      .. ")"
+    out[#out + 1] = "- SHA-256 1x: `" .. e.sha[1] .. "`"
+    out[#out + 1] = "- SHA-256 3x: `" .. e.sha[3] .. "`"
+    out[#out + 1] = "- Judge: " .. e.panel.judge
+    out[#out + 1] = ""
+  end
+  out[#out + 1] = "## Checks the tool made while rendering"
+  out[#out + 1] = ""
+  for _, c in ipairs(checks) do
+    out[#out + 1] = "- " .. c
+  end
+  out[#out + 1] = ""
+  return table.concat(out, "\n")
 end
 
 return M
