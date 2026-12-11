@@ -7,6 +7,8 @@ local destruction = require("src.sim.destruction")
 local world_mod = require("src.sim.world")
 local hq_mod = require("src.sim.hq")
 local archetypes = require("src.sim.archetypes")
+local rules_mod = require("src.sim.rules")
+local stun_mod = require("src.sim.stun")
 
 local M = {}
 
@@ -67,8 +69,10 @@ function M.spawn_position(t, size)
 end
 
 -- Applies a bullet hit on tank t. A bullet from the tank's own faction is
--- consumed with a friendly hit and no other effect (stun arrives in G6; an
--- enemy bullet reaching an enemy is consumed without damage, G4 C3). An
+-- consumed with a friendly hit and no other effect, except under rules 3 where
+-- a partner's bullet on an unshielded present player marks it for the stun
+-- (G6_PLAN §5; an enemy bullet reaching an enemy is consumed without damage,
+-- G4 C3). An
 -- opposing hit counts; a hit player leaves the field (hit_pending, then the
 -- removal phase schedules its respawn); an enemy loses one hit point and at
 -- 0 is dead: no longer a target, not present after this sub-step (at once
@@ -78,8 +82,17 @@ local function hit_tank(w, t, b)
   local enemy = t.kind == "enemy"
   -- G5 (rules 2): a hostile bullet reaching a shielded player is consumed
   -- by the caller with no effect: no hit counted, no hit_pending (G5_PLAN
-  -- §5.2). A partner's bullet is still a friendly hit.
-  local shielded = w.prog ~= nil and not friendly and t.kind == "player" and t.shield > 0
+  -- §5.2). A partner's bullet is still a friendly hit under rules 2; under
+  -- rules 3 a shield blocks the friendly bullet too and no stun follows
+  -- (G6 D3).
+  local stunning = friendly and rules_mod.has_stun(w.rules)
+  local shielded = w.prog ~= nil
+    and (stunning or not friendly)
+    and t.kind == "player"
+    and t.shield > 0
+  if stunning and t.kind == "player" and not shielded then
+    stun_mod.friendly_hit(w, t, b)
+  end
   if not friendly and not shielded then
     t.hits = t.hits + 1
     if t.kind == "player" then

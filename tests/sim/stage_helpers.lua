@@ -10,6 +10,8 @@ local levels = require("tools.lib.levels")
 local stage = require("src.sim.stage")
 local progress = require("src.sim.progress")
 local world_mod = require("src.sim.world")
+local rules_mod = require("src.sim.rules")
+local stun = require("src.sim.stun")
 local H = require("tests.sim.helpers")
 
 local S = {}
@@ -94,8 +96,8 @@ end
 -- sequence, id, players (default 1), seed (default 1), tuning (overrides),
 -- player_level, spawner = false (no marker begins: the first one is
 -- pushed far beyond any test), stage (a real level id: levels/NN.lua),
--- rules (1 | 2), carry and item_kinds (rules 2: the entry state of a G5
--- stage; carry and player_level are mutually exclusive).
+-- rules (1 | 2 | 3), carry and item_kinds (rules 2 and 3: the entry state of
+-- a stage; carry and player_level are mutually exclusive).
 function S.world(opts)
   opts = opts or {}
   local built
@@ -240,6 +242,7 @@ function S.run(w, n, frame_of, track)
     end
     local prev = world_mod.copy_cells(w.cells)
     local before = world_mod.bullet_counts(w)
+    local stunned = rules_mod.has_stun(w.rules) and stun.snapshot(w) or nil
     local held = {}
     for _, t in ipairs(w.tanks) do
       if t.test_hold then
@@ -257,6 +260,9 @@ function S.run(w, n, frame_of, track)
       local v = world_mod.bullet_rise_violations(w, before, tick_events)
       assert(#v == 0, ("tick %d: %s"):format(w.tick, table.concat(v, "; ")))
     end
+    -- invariant 14b (rules 3): a stunned tank neither moves, turns nor fires
+    local held_bad = stun.hold_violations(w, stunned, tick_events)
+    assert(#held_bad == 0, ("tick %d: %s"):format(w.tick, table.concat(held_bad, "; ")))
     for _, e in ipairs(tick_events) do
       all[#all + 1] = e
       if track then

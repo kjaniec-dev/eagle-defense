@@ -17,6 +17,7 @@ local rules_mod = require("src.sim.rules")
 local campaign_mod = require("src.sim.campaign")
 local progress = require("src.sim.progress")
 local hq_mod = require("src.sim.hq")
+local stun_mod = require("src.sim.stun")
 
 local M = {}
 
@@ -41,11 +42,11 @@ end
 --   players = 1 | 2, campaign battlefields only (required there): the
 --             stage's player count; in 1P the P2 tank does not exist
 --             (G4_PLAN §15.5),
---   rules   = 1 | 2, the rules profile (src/sim/rules.lua; default 1, the
---             frozen G4 behaviour). Campaign battlefields only: arenas
+--   rules   = 1 | 2 | 3, the rules profile (src/sim/rules.lua; default 1, the
+--             frozen G4 behaviour; 3 adds the G6 friendly-fire stun). Campaign battlefields only: arenas
 --             reject any `rules`, 1 included (G5_PLAN §4.1). An unknown
 --             value is an assertion failure, never a fallback.
---   carry, item_kinds = rules 2 only, validated here (src/sim/campaign.lua):
+--   carry, item_kinds = rules 2 and 3, validated here (src/sim/campaign.lua):
 --             the entry state of a campaign stage and the forced drop
 --             kinds. `carry` and `player_level` are mutually exclusive.
 -- }
@@ -84,9 +85,10 @@ function M.new(opts)
   end
   local campaign = arena.meta ~= nil and arena.meta.profile == "campaign"
   assert(campaign or opts.rules == nil, "world: arenas reject rules (campaign battlefields only)")
+  local progressive = rules_mod.has_progression(profile)
   assert(
-    profile == 2 or (opts.carry == nil and opts.item_kinds == nil),
-    "world: carry and item_kinds belong to rules 2"
+    progressive or (opts.carry == nil and opts.item_kinds == nil),
+    "world: carry and item_kinds belong to rules 2 and later"
   )
   w.rules = profile
   local entities = arena.entities
@@ -95,8 +97,8 @@ function M.new(opts)
     entities = { arena.entities[1], opts.players == 2 and arena.entities[2] or nil }
   end
   local prog
-  if profile == 2 then
-    -- Rules 2 (G5_PLAN §4.3): the progression state is built before the
+  if progressive then
+    -- Rules 2 and later (G5_PLAN §4.3): the progression state is built before the
     -- tanks, so a player that is out in the carry gets no tank.
     if opts.carry ~= nil then
       assert(opts.player_level == nil, "world: carry and player_level are mutually exclusive")
@@ -147,6 +149,11 @@ function M.new(opts)
         respawn_reported = false, -- respawn_blocked already emitted
         hit_pending = false, -- hit this tick; removed in the removal phase
         hits = 0, -- times hit by an opposing bullet
+        -- G6 (rules 3, players only; src/sim/stun.lua): stun ticks left and
+        -- the pending mark of this tick's friendly hit. Hashed only under
+        -- rules 3 and only when stun > 0.
+        stun = 0,
+        stun_pending = false,
         -- Ice (G2 plan §7): direction of the last input move that ended on
         -- ice, and the active slide. Defaults are not hashed (§10).
         ice_dir = nil,
@@ -189,6 +196,9 @@ function M.hash(w)
     end
     if w.prog and t.shield and t.shield > 0 then
       h:int(141):int(t.shield) -- G5: spawn or Helmet shield ticks left
+    end
+    if t.stun and t.stun > 0 and rules_mod.has_stun(w.rules) then
+      h:int(142):int(t.stun) -- G6 (rules 3): friendly-fire stun ticks left
     end
     if t.kind == "enemy" then
       -- G4 (C5): archetype, roster entry, hit points and AI state
@@ -303,6 +313,7 @@ function M.violations(w)
   end
   if w.prog then
     progress.violations(w, out)
+    stun_mod.violations(w, out) -- invariant 14a (rules 3 bounds; none otherwise)
   end
   return out
 end

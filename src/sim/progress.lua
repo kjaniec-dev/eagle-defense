@@ -30,6 +30,8 @@ local terrain = require("src.sim.terrain")
 local archetypes = require("src.sim.archetypes")
 local powerups = require("src.sim.powerups")
 local shovel = require("src.sim.shovel")
+local rules_mod = require("src.sim.rules")
+local stun = require("src.sim.stun")
 
 local M = {}
 
@@ -379,8 +381,8 @@ function M.player_lost(w, t, emit)
 end
 
 -- Phase 6.4 (G5_PLAN §5.5.4): timers decrement once per tick, after every
--- phase that reads them. Shields in slot order, then the clock, then the
--- shovel.
+-- phase that reads them. Shields in slot order, then (rules 3) the stun, then
+-- the clock, then the shovel.
 function M.timers(w, emit)
   for _, t in ipairs(w.tanks) do
     if t.kind == "player" and t.shield > 0 then
@@ -389,6 +391,9 @@ function M.timers(w, emit)
         emit(w, { type = "effect_expired", effect = "shield", slot = t.slot })
       end
     end
+  end
+  if rules_mod.has_stun(w.rules) then
+    stun.countdown(w, emit) -- G6 (rules 3): after the shields, in slot order
   end
   M.clock_timer(w, emit)
   M.shovel_upkeep(w, emit)
