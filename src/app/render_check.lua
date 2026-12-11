@@ -353,6 +353,9 @@ function M.check_frame(rc, lg, st, world_canvas, label)
   end
   if st.world.prog then
     M.check_g5(rc, st, wimg, cache, label, flashed)
+    if rules_mod.has_stun(st.world.rules) and not flashed then
+      M.check_stun(rc, st, wimg, label)
+    end
   end
   rc.checks = rc.checks + 1
 end
@@ -406,6 +409,44 @@ function M.check_g5(rc, st, wimg, cache, label, flashed)
           fail(rc, "%s: shovel warning cell %d shows no brick look", label, idx)
         else
           rc.warning_cells_drawn = (rc.warning_cells_drawn or 0) + 1
+        end
+      end
+    end
+  end
+end
+
+-- Rules 3 (G6): a stunned player that is not under the canopy shows the ice
+-- tint, steady in every flash mode: the world canvas holds at least
+-- M.STUN_MIN_PIXELS pixels of the ice ramp (ice2, ice3) inside its box.
+M.STUN_MIN_PIXELS = 12
+
+function M.check_stun(rc, st, wimg, label)
+  local w = st.world
+  local pal = palette.get()
+  local want = {}
+  for _, name in ipairs({ "ice2", "ice3" }) do
+    local c = pal.rgb[name]
+    want[c[1] * 65536 + c[2] * 256 + c[3]] = true
+  end
+  for _, t in ipairs(w.tanks) do
+    if t.kind == "player" and t.present and (t.stun or 0) > 0 then
+      local x0 = math.floor(t.x * pres.TILE_PX / 256)
+      local y0 = math.floor(t.y * pres.TILE_PX / 256)
+      if conceal.classify(w.cells, x0, y0, 24, 24) == "visible" then
+        rc.stun_checked = (rc.stun_checked or 0) + 1
+        local n = 0
+        for y = y0, y0 + 23 do
+          for x = x0, x0 + 23 do
+            local r1, g1, b1 = wimg:getPixel(pres.FIELD_X + x, pres.FIELD_Y + y)
+            if want[byte(r1) * 65536 + byte(g1) * 256 + byte(b1)] then
+              n = n + 1
+            end
+          end
+        end
+        if n >= M.STUN_MIN_PIXELS then
+          rc.stun_drawn = (rc.stun_drawn or 0) + 1
+        else
+          fail(rc, "%s: stunned player %d shows no ice tint (%d px)", label, t.id, n)
         end
       end
     end
@@ -564,6 +605,9 @@ function M.report(rc, stats)
       rc.warning_cells_drawn or 0,
       rc.flash_frames or 0
     )
+    if rules_mod.has_stun(rc.replay.rules) then
+      g5 = g5 .. (" stun_checked=%d stun_drawn=%d"):format(rc.stun_checked or 0, rc.stun_drawn or 0)
+    end
     if rc.scenario then
       g5 = g5 .. scenarios.report_fields(rc)
     end

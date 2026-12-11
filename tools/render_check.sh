@@ -34,15 +34,16 @@
 #                        printed.
 # Linux runs under Xvfb with software GL: SANDBOX evidence only. macOS opens a
 # real window (native automated evidence).
-# Usage: tools/render_check.sh [LOG_DIR] [all|campaign|rules2]
+# Usage: tools/render_check.sh [LOG_DIR] [all|campaign|rules2|rules3]
 #   campaign: only the campaign runs (mutation checks)
 #   rules2:   only the rules-2 runs
+#   rules3:   only the rules-3 (G6 stun) runs
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="${1:-$ROOT/build/render-check}"
 ONLY="${2:-all}"
-[[ "$ONLY" == all || "$ONLY" == campaign || "$ONLY" == rules2 ]] || { echo "render-check: unknown mode '$ONLY'" >&2; exit 1; }
+[[ "$ONLY" == all || "$ONLY" == campaign || "$ONLY" == rules2 || "$ONLY" == rules3 ]] || { echo "render-check: unknown mode '$ONLY'" >&2; exit 1; }
 STAGE_TICKS=360
 OS="$(uname -s)"
 LOVE="${LOVE:-love}"
@@ -153,6 +154,28 @@ rules2() {
   echo "render-check[worst-case]: $(fields "$line" shields carriers frozen_enemies shovel_steel_cells draw_calls canvas_switches draw_calls_without_items items_batches_added items_draws light_stamp_batches emissive_stamp_batches)"
 }
 
+# G6 rules 3: the two stun goldens. The stunned tank must show the ice tint at
+# the checked frames (stun_drawn), and no terrain recovery may be needed.
+rules3() {
+  local line g checked
+  for g in stage01_g6_friendly_fire stage02_g6_stun_hostile; do
+    line="$(run "$g" OK "--render-check=$R/$g.lua" | tail -1)"
+    case "$line" in
+      *" rules=3 "*) ;;
+      *) echo "render-check: $g did not run under rules 3" >&2; exit 1 ;;
+    esac
+    checked="$(printf '%s\n' "$line" | tr ' ' '\n' | grep -E '^stun_checked=' | head -1)"
+    [[ "$checked" != "stun_checked=0" && -n "$checked" ]] || {
+      echo "render-check: $g: no stunned player was checked" >&2; exit 1; }
+    echo "render-check[$g]: $(fields "$line" stun_checked stun_drawn missed_event_rebuilds)"
+  done
+}
+
+if [[ "$ONLY" == "rules3" ]]; then
+  rules3
+  echo "render-check: OK (rules 3: 2 goldens, the stun tint drawn; SANDBOX evidence)"
+  exit 0
+fi
 if [[ "$ONLY" == "rules2" ]]; then
   rules2
   echo "render-check: OK (rules 2: 2 goldens, shovel partial redraw, worst-case frame; SANDBOX evidence)"
@@ -174,4 +197,5 @@ run fault-drop-no-recovery FAIL "--render-check=$R/brick_demolition.lua" \
   --fault=drop-terrain-event,no-terrain-recovery >/dev/null
 campaign
 rules2
-echo "render-check: OK (5 goldens + F6 through 3 arenas; campaign stage01_win first $STAGE_TICKS ticks + F6 through the stages; missed-event recovery proven; stale cache detected; rules 2: 2 goldens, shovel partial redraw, worst-case frame)"
+rules3
+echo "render-check: OK (5 goldens + F6 through 3 arenas; campaign stage01_win first $STAGE_TICKS ticks + F6 through the stages; missed-event recovery proven; stale cache detected; rules 2: 2 goldens, shovel partial redraw, worst-case frame; rules 3: 2 goldens, the stun tint)"

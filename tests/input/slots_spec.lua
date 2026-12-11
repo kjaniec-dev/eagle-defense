@@ -384,6 +384,15 @@ describe("input.devices slot ownership (mocked joysticks)", function()
       end
     end)
 
+    it("an event recorded before a reset is never delivered after the pad is active again", function()
+      local ev = d.slots:button(a, "press", "dpup") -- recorded while active
+      assert.is_truthy(ev)
+      d.slots:reset() -- focus loss, a count change ...
+      d.slots:sample() -- the pad reads neutral: active again, same owner
+      assert.are.equal("ok", d:status()[1])
+      assert.is_false(d.slots:deliverable(ev)) -- the epoch moved on
+    end)
+
     it("several spares pressing fire in one interval: the first wins, the rest stay spares", function()
       d:joystick_removed(a)
       local c, e = pad("C"), pad("E")
@@ -458,6 +467,7 @@ describe("input.devices slot ownership (mocked joysticks)", function()
       d:keyreleased("space")
       d:keypressed("w", "w", false)
       press(nil, a, "dpup")
+      assert.are.equal(0, #d.events) -- nothing is queued for later delivery
       held_keys.w = true
       for _ = 1, 3 do
         local f = tick()
@@ -531,6 +541,25 @@ describe("input.devices slot ownership (mocked joysticks)", function()
       d:focus(true)
       d:focus(true)
       assert.is_nil(tick()[1].dir)
+    end)
+  end)
+
+  describe("bindings (G6 D8)", function()
+    it("a pad's Start is unbound: it can neither pause nor quit", function()
+      assert.are.same({}, bindings.gamepad.pause)
+      local a = pad("A")
+      d:joystick_added(a)
+      settle()
+      press(nil, a, "start")
+      local f = tick()
+      assert.is_false(f[1].pause_pressed)
+      assert.is_false(f[2].pause_pressed)
+    end)
+
+    it("the keyboard pause keys keep their meaning until the G8 pause screen", function()
+      held_keys.escape = true
+      d:keypressed("escape", "escape", false)
+      assert.is_true(tick()[1].pause_pressed)
     end)
   end)
 end)

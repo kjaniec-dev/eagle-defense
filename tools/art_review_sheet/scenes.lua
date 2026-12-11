@@ -46,7 +46,8 @@ function M.capture(st)
   return screen.canvas:newImageData()
 end
 
--- A fresh rules-2 arena state of campaign stage `opts.stage` (1), with
+-- A fresh arena state (rules `opts.rules`, default 2; `opts.debug_hud` shows
+-- the status strip) of campaign stage `opts.stage` (1), with
 -- `opts.players` (1) players, flash mode `opts.flash` (full) and the post
 -- stack `opts.lit` (off: palette-pure world canvas; on: lights and bloom as
 -- the app's default).
@@ -55,9 +56,9 @@ function M.state(opts)
   local ctx = {
     stage = opts.stage or 1,
     players = opts.players or 1,
-    rules = 2,
+    rules = opts.rules or 2,
     flash = opts.flash or "full",
-    debug_hud = false,
+    debug_hud = opts.debug_hud == true,
     post = { lights = opts.lit == true, bloom = opts.lit == true },
     read_stage = function(id)
       return assert(rootfs.read(("levels/%02d.lua"):format(id)))

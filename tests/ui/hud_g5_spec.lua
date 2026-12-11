@@ -488,3 +488,56 @@ describe("rules-2 HUD: purity", function()
     local _ = atlas
   end)
 end)
+
+describe("rules-3 HUD: the stun takes the effect row (G6)", function()
+  -- The effect-row bar of slot 1: its inner fill width and colour.
+  local function row(w)
+    local cap = capture(G.state(w))
+    local p = hud.PANELS[1]
+    local eb = hud.box(hud.LIVE2, "effects")
+    local ex, ey = p.x + eb[2] + 14, p.y + eb[3] + 4
+    local fill, colour = 0, nil
+    for _, r in ipairs(cap.rects) do
+      if r.x == ex + 1 and r.y == ey + 1 and r.h == 6 and r.w > 0 and r.colour ~= "off-palette" then
+        fill, colour = r.w, r.colour
+      end
+    end
+    return cap, fill, colour
+  end
+
+  it("shows STUN, an ice bar of stun/stun_ticks and no helmet while stunned", function()
+    local w = G.world({ players = 1, rules = 3 })
+    local t = G.player(w, 1)
+    t.stun = w.tuning.stun_ticks
+    local cap, full, colour = row(w)
+    assert.is_truthy(find(cap.texts, "STUN"))
+    assert.is_nil(find(cap.texts, "SHIELD"))
+    assert.are.equal(82, full)
+    assert.are.equal("ice2", colour)
+    assert.are.equal(0, #sprites_of(cap, "items", "hud_effect", "helmet"))
+    t.stun = w.tuning.stun_ticks / 2
+    assert.are.equal(41, (select(2, row(w))))
+  end)
+
+  it("a stun outranks a shield in the row; the shield shows again afterwards", function()
+    local w = G.world({ players = 1, rules = 3 })
+    local t = G.player(w, 1)
+    t.shield, t.stun = w.tuning.helmet_ticks, 30
+    local cap = row(w)
+    assert.is_truthy(find(cap.texts, "STUN"))
+    assert.are.equal(0, #sprites_of(cap, "items", "hud_effect", "helmet"))
+    t.stun = 0
+    cap = row(w)
+    assert.is_truthy(find(cap.texts, "SHIELD"))
+    assert.is_nil(find(cap.texts, "STUN"))
+    assert.are.equal(1, #sprites_of(cap, "items", "hud_effect", "helmet"))
+  end)
+
+  it("rules 2 never shows STUN, whatever a stray field says", function()
+    local w = G.world({ players = 1, rules = 2 })
+    G.player(w, 1).stun = 99
+    local cap = row(w)
+    assert.is_nil(find(cap.texts, "STUN"))
+    assert.is_truthy(find(cap.texts, "SHIELD"))
+  end)
+end)
