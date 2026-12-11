@@ -9,6 +9,25 @@
 --   --stage=N          play campaign stage N (levels/NN.lua; G4: 1 or 2)
 --                      instead of an arena
 --   --players=1|2      players in a stage (default 1)
+--   --rules=1|2        rules profile of a stage (src/sim/rules.lua; G5):
+--                      1 = the frozen G4 rules (no session, tally or lives),
+--                      2 = G5 (the app default for a stage). Without --stage
+--                      it starts the campaign at its first stage; arenas have
+--                      no rules profile, so --arena/--script with --rules is
+--                      a usage error, as is any other value. Exposed as
+--                      opts.rules; absent means the app default (2)
+--   --lives=N          dev entry (rules 2): starting lives, 1..max_lives
+--   --score=N          dev entry (rules 2): starting score, 0..score_max
+--   --level=0..3       dev entry (rules 2): starting upgrade level
+--   --powerups=K,K,K   dev entry (rules 2): forced kinds (star, grenade,
+--                      helmet, clock, shovel, tank) of the 1st, 2nd and 3rd
+--                      drop of every stage; the others stay random. The
+--                      dev entry options need a stage (or --rules) and are
+--                      recorded in each stage's replay header
+--   --restart-profile  log the phases of every stage start (read and parse,
+--                      world, presentation state, derived flash images,
+--                      terrain canvas warm-up) with their durations; app and
+--                      presentation only, changes no simulation state (G5 F5)
 --   --flash=MODE       full (default), reduced or off (accessibility, C5, T1)
 --   --debug-hud=on|off show the debug strip (default on)
 --   --hud-preview      labelled HUD preview mode with fixture widgets (G3-D4)
@@ -58,6 +77,9 @@
 local viewport = require("src.render.viewport")
 local pacer = require("src.core.pacer")
 
+local rules = require("src.sim.rules")
+local campaign = require("src.sim.campaign")
+
 local M = {}
 
 -- Arenas the app can open (F6 cycles them in this order). The first is the
@@ -66,9 +88,9 @@ local M = {}
 M.ARENAS = { "g2_terrain", "g1_arena", "g3_showcase" }
 M.DEFAULT_ARENA = M.ARENAS[1]
 
--- Campaign stages the app can open (G4: the two provisional stages; F6
--- cycles them in stage mode).
-M.STAGES = { 1, 2 }
+-- Campaign stages the app can open: the campaign order of
+-- config/campaign.lua (G5; F6 starts a fresh session at the next one).
+M.STAGES = campaign.stages()
 
 -- Debug-only fault injections (never on in play): each makes one
 -- render-check mutation observable (tools/render_check.sh).
@@ -76,6 +98,24 @@ M.FAULTS = { ["drop-terrain-event"] = true, ["no-terrain-recovery"] = true }
 -- Shader passes --fault=bad-shader:<pass> may break (src/render/post.lua).
 M.SHADER_FAULTS = { composite = true, bloom_blur = true, bloom_down = true, bloom_add = true }
 M.PRESETS = { subtle = true, balanced = true, cinematic = true }
+
+-- The integer of a canonical decimal text ("02", "+2", "2.0" are not), or nil.
+local function canonical_int(value)
+  local n = tonumber(value)
+  if n ~= nil and n == math.floor(n) and tostring(n) == value then
+    return n
+  end
+  return nil
+end
+
+-- Dev entry integer option: an integer in lo..hi, or a usage error.
+local function dev_int(key, value, lo, hi)
+  local n = canonical_int(value)
+  if n == nil or n < lo or n > hi then
+    error(("--%s expects an integer %d..%d, got %s"):format(key, lo, hi, value), 0)
+  end
+  return n
+end
 
 local function on_off(key, value)
   if value ~= "on" and value ~= "off" then
@@ -105,6 +145,8 @@ function M.parse(argv)
   for _, a in ipairs(argv or {}) do
     if a == "--hud-preview" then
       opts.hud_preview = true
+    elseif a == "--restart-profile" then
+      opts.restart_profile = true
     elseif a == "--review-crt" then
       opts.review_crt = true
     end
@@ -267,6 +309,39 @@ function M.parse(argv)
         error("--players expects 1 or 2, got " .. value, 0)
       end
       opts.players = tonumber(value)
+    elseif key == "rules" then
+      -- canonical integer text only ("02", "+2", "2.0" are not 2)
+      local n = tonumber(value)
+      local profile, err = rules.resolve(n ~= nil and tostring(n) == value and n or value)
+      if not profile then
+        error("--rules: " .. err, 0)
+      end
+      opts.rules = profile
+    elseif key == "lives" or key == "score" then
+      local values = require("src.sim.tuning").load().values
+      if key == "lives" then
+        opts.lives = dev_int(key, value, 1, values.max_lives)
+      else
+        opts.score = dev_int(key, value, 0, values.score_max)
+      end
+    elseif key == "level" then
+      opts.level = dev_int(key, value, 0, 3)
+    elseif key == "powerups" then
+      local kinds = {}
+      for kind in (value .. ","):gmatch("([^,]*),") do
+        kinds[#kinds + 1] = kind
+      end
+      local ok, err = campaign.check_item_kinds(kinds)
+      if not ok then
+        error(
+          "--powerups expects up to 3 of star, grenade, helmet, clock, shovel, tank "
+            .. "separated by commas ("
+            .. err
+            .. ")",
+          0
+        )
+      end
+      opts.powerups = kinds
     elseif key == "inject-keys" then
       local list, at = value:match("^([%w,]+)@(%d+)$")
       if not list then
@@ -288,8 +363,29 @@ function M.parse(argv)
   if opts.stage and opts.arena then
     error("--stage and --arena (or --script) cannot be combined", 0)
   end
+  if opts.rules and not opts.stage then
+    if opts.arena then
+      error("--rules applies to stages only (arenas have no rules profile)", 0)
+    end
+    -- --rules alone opens the campaign at its first stage
+    opts.stage = M.STAGES[1]
+  end
   if opts.players and not opts.stage then
     error("--players applies to --stage only", 0)
+  end
+  local dev
+  for _, k in ipairs({ "lives", "score", "level", "powerups" }) do
+    if opts[k] ~= nil then
+      dev = dev or k
+    end
+  end
+  if dev then
+    if not opts.stage then
+      error("--" .. dev .. " needs a campaign stage (--stage=N or --rules=2)", 0)
+    end
+    if opts.rules == 1 then
+      error("--" .. dev .. " is a rules 2 option (it cannot be combined with --rules=1)", 0)
+    end
   end
   if opts.stage then
     opts.players = opts.players or 1

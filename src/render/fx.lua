@@ -465,7 +465,9 @@ local function on_event(st, e, world)
     end
   elseif t == "tank_destroyed" then
     st.hitflash[e.tank] = nil
-    explosion(st, e.hit_x, e.hit_y, e.x, e.y)
+    -- a Grenade kill (G5) has no bullet and so no hit point: the explosion
+    -- is centred on the tank (no push)
+    explosion(st, e.hit_x or e.x + 128, e.hit_y or e.y + 128, e.x, e.y)
   elseif t == "hq_destroyed" then
     -- the HQ box: no hit point in the event, so no push
     explosion(st, e.x + 128, e.y + 128, e.x, e.y)

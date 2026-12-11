@@ -29,10 +29,13 @@ local IDLE = {
   { dir = nil, fire = false, fire_pressed = false, pause_pressed = false },
 }
 
+-- The frozen G4 stage behaviour: rules 1 explicitly (the app's stage default is
+-- the G5 rules 2; tests/app/campaign_flow_spec.lua covers that).
 local function new_state(stage, players)
   local ctx = {
     stage = stage,
     players = players,
+    rules = 1,
     saved = {},
     read_level = levels.read_arena,
     read_stage = levels.read_stage,

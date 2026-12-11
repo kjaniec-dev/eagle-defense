@@ -31,6 +31,22 @@
 -- terrain was destroyed and the cache took dirty (partial) updates. F6
 -- then cycles through every stage and back to the golden's stage, which
 -- must have the golden's identity again.
+--
+-- Rules-2 goldens (G5_PLAN §10): the app opens the stage from the golden's
+-- header (ctx.entry: carry, item_kinds, seed) exactly as in play. The
+-- placement check leaves out only what G5 draws over the terrain: the
+-- uncollected power-up's tile, the steel enclosure cells that the Shovel
+-- warning blinks to the brick look, and (without comparing) a frame under
+-- the grenade flash. Every enclosure cell that is NOT steel in the world
+-- stays compared, so the warning cannot paint a wall over a gap (F4). The
+-- uncollected power-up must be drawn (it is the only thing above the
+-- canopy).
+--
+-- Scenarios (src/app/render_check_g5.lua): `--render-check=scenario:NAME`
+-- runs a synthetic rules-2 stage built through public sim functions:
+-- `shovel` (fortify, warning, expiry and a stage restart: the terrain cache
+-- is never rebuilt wholesale, recovered = 0) and `worst_case` (the
+-- worst-case frame counted against the draw-call and canvas budgets).
 
 local serialize = require("src.core.serialize")
 local replay = require("src.sim.replay")
@@ -43,6 +59,10 @@ local pres = require("config.presentation")
 local fx = require("src.render.fx")
 local terrain = require("src.sim.terrain")
 local conceal = require("src.render.conceal")
+local progress_fx = require("src.render.progress_fx")
+local items_view = require("src.render.items_view")
+local shovel = require("src.sim.shovel")
+local scenarios = require("src.app.render_check_g5")
 
 local M = {}
 
@@ -53,10 +73,16 @@ M.ENEMY_MIN_PIXELS = 144
 -- Loads the replay; returns the check state. opts.ticks (optional) bounds
 -- the replay to its first N ticks (checkpoints past them are not reached).
 function M.new(path, opts)
-  local r = assert(
-    serialize.decode(assert(love.filesystem.read(path), "render-check: cannot read " .. path))
-  )
-  local frames = replay.expand(r.frames)
+  local scen = scenarios.parse(path)
+  local r
+  if scen then
+    r = scen.replay
+  else
+    r = assert(
+      serialize.decode(assert(love.filesystem.read(path), "render-check: cannot read " .. path))
+    )
+  end
+  local frames = scen and scen.frames or replay.expand(r.frames)
   local total = #frames
   local limit = opts and opts.ticks
   if limit and limit < total then
@@ -70,6 +96,7 @@ function M.new(path, opts)
   end
   return {
     path = path,
+    scenario = scen,
     replay = r,
     frames = frames,
     total_ticks = total,
@@ -88,6 +115,9 @@ end
 
 -- The InputFrame of tick `tick` (1-based); an idle frame past the end.
 function M.frame(rc, tick)
+  if rc.scenario then
+    return scenarios.frame(rc, tick)
+  end
   local code = rc.frames[tick]
   if code then
     return replay.decode_frame(code)
@@ -125,6 +155,46 @@ end
 
 -- Cells whose world-canvas pixels must equal the terrain cache: no water,
 -- forest or ice (animated or canopy), and nothing drawn nearby.
+local rc_scratch = {}
+
+-- The Shovel warning state the view draws on this tick, or nil.
+function M.warning(out, st)
+  local w = st.world
+  if not w.prog then
+    return nil
+  end
+  return progress_fx.shovel_warning(
+    out,
+    w.prog.shovel,
+    w.tuning.shovel_warning_ticks,
+    w.tick,
+    st.pres.fx.flash
+  )
+end
+
+-- The cell indices a drawn warning covers: the steel cells of `steel`
+-- blocks (F4: never a gap, an empty cell or a pending block).
+function M.warning_cells(w, warn)
+  local list = {}
+  for i = 1, shovel.BLOCK_COUNT do
+    if warn.blocks[i] == "steel" then
+      local _, _, cells = shovel.block(i)
+      for _, idx in ipairs(cells) do
+        if w.cells[idx] == terrain.CODE.steel then
+          list[#list + 1] = idx
+        end
+      end
+    end
+  end
+  return list
+end
+
+-- True while the field-wide grenade flash covers the frame.
+local function flash_covers(st)
+  local left = st.pres.grenade_left
+  return left ~= nil and left > 0 and progress_fx.grenade_look(left, st.pres.fx.flash) ~= nil
+end
+
 local function free_cells(st)
   local w, p = st.world, st.pres
   local N = plan.N
@@ -170,6 +240,20 @@ local function free_cells(st)
   for _, dc in ipairs(p.decor or {}) do
     -- decor (the showcase HQ emblem) covers its box in canvas pixels
     mark_box(dc.x - pres.FIELD_X, dc.y - pres.FIELD_Y, dc.w, dc.h)
+  end
+  if w.prog then
+    -- G5: the uncollected power-up covers its tile; the Shovel warning
+    -- covers exactly the enclosure cells that are steel in a `steel` block
+    local pu = w.prog.powerup
+    if pu then
+      mark_box(u(pu.x), u(pu.y), 24, 24)
+    end
+    local warn = M.warning(rc_scratch, st)
+    if warn then
+      for _, idx in ipairs(M.warning_cells(w, warn)) do
+        busy[idx] = true
+      end
+    end
   end
   local list = {}
   for i = 1, N * N do
@@ -236,7 +320,8 @@ function M.check_frame(rc, lg, st, world_canvas, label)
   -- 4. placement of the cache in the world canvas
   local cache = st.pres.terrain.canvas:newImageData()
   local diff, cells = 0, 0
-  for _, i in ipairs(free_cells(st)) do
+  local flashed = st.world.prog ~= nil and flash_covers(st)
+  for _, i in ipairs(flashed and {} or free_cells(st)) do
     cells = cells + 1
     local c, r = (i - 1) % plan.N, math.floor((i - 1) / plan.N)
     for y = r * 6, r * 6 + 5 do
@@ -249,7 +334,10 @@ function M.check_frame(rc, lg, st, world_canvas, label)
       end
     end
   end
-  if diff > 0 or cells < 100 then
+  if flashed then
+    rc.flash_frames = (rc.flash_frames or 0) + 1
+  end
+  if diff > 0 or (cells < 100 and not flashed) then
     fail(
       rc,
       "%s: terrain cache placement: %d differing pixels over %d free cells",
@@ -262,7 +350,65 @@ function M.check_frame(rc, lg, st, world_canvas, label)
   if rc.stage then
     M.check_enemies(rc, st, wimg, cache, label)
   end
+  if st.world.prog then
+    M.check_g5(rc, st, wimg, cache, label, flashed)
+  end
   rc.checks = rc.checks + 1
+end
+
+-- Pixels of the power-up's 20 x 20 icon that must differ from the terrain
+-- cache for it to count as drawn.
+M.POWERUP_MIN_PIXELS = 144
+
+local function box_differs(cache, wimg, x0, y0, wd, ht)
+  local differ = 0
+  for y = y0, y0 + ht - 1 do
+    for x = x0, x0 + wd - 1 do
+      local r1, g1, b1 = cache:getPixel(x, y)
+      local r2, g2, b2 = wimg:getPixel(pres.FIELD_X + x, pres.FIELD_Y + y)
+      if byte(r1) ~= byte(r2) or byte(g1) ~= byte(g2) or byte(b1) ~= byte(b2) then
+        differ = differ + 1
+      end
+    end
+  end
+  return differ
+end
+
+-- Rules 2 (G5_PLAN §8.4, F4): the uncollected power-up is drawn at its tile
+-- (above the canopy, so always); every cell the Shovel warning covers is
+-- steel in the world and shows the brick look; `flashed` frames (the grenade
+-- flash covers the field) are not compared pixel by pixel.
+function M.check_g5(rc, st, wimg, cache, label, flashed)
+  local w = st.world
+  rc.g5_checks = (rc.g5_checks or 0) + 1
+  local pu = w.prog.powerup
+  if pu and not flashed then
+    local out = {}
+    local pb = items_view.powerup_box(out, w, pres.FIELD_X, pres.FIELD_Y, st.pres.fx.flash)
+    local differ = box_differs(cache, wimg, pb.x - pres.FIELD_X, pb.y - pres.FIELD_Y, 20, 20)
+    if differ < M.POWERUP_MIN_PIXELS then
+      fail(rc, "%s: power-up %s not drawn (%d px differ)", label, pu.kind, differ)
+    else
+      rc.powerups_drawn = (rc.powerups_drawn or 0) + 1
+      rc.powerup_kinds = rc.powerup_kinds or {}
+      rc.powerup_kinds[pu.kind] = true
+    end
+  end
+  local warn = M.warning({}, st)
+  if warn and not flashed then
+    rc.warning_frames = (rc.warning_frames or 0) + 1
+    if warn.on then
+      for _, idx in ipairs(M.warning_cells(w, warn)) do
+        local c, r = (idx - 1) % plan.N, math.floor((idx - 1) / plan.N)
+        local differ = box_differs(cache, wimg, c * 6, r * 6, 6, 6)
+        if differ == 0 then
+          fail(rc, "%s: shovel warning cell %d shows no brick look", label, idx)
+        else
+          rc.warning_cells_drawn = (rc.warning_cells_drawn or 0) + 1
+        end
+      end
+    end
+  end
 end
 
 -- Campaign: every enemy on the field that is not under the canopy is drawn
@@ -303,7 +449,7 @@ function M.check_identity(rc, st, label)
   local r, h = rc.replay, st.recording.header
   local want, got
   if r.stage then
-    want = ("stage %s %sP %s"):format(r.stage, r.players, r.stage_id)
+    want = ("stage %s %sP %s"):format(r.stage, r.players, r.stage_id or h.stage_id)
     got = ("stage %s %sP %s"):format(st.world.stage, st.world.players, h.stage_id)
   else
     want = ("arena %s %s"):format(r.arena, r.arena_id or h.arena_id)
@@ -312,7 +458,7 @@ function M.check_identity(rc, st, label)
   if want ~= got then
     fail(rc, "%s: selection is %s, golden %s", label, got, want)
   end
-  if h.tuning_id ~= r.tuning_id then
+  if r.tuning_id and h.tuning_id ~= r.tuning_id then
     fail(rc, "%s: tuning %s, golden %s", label, tostring(h.tuning_id), tostring(r.tuning_id))
   end
   rc.identity_checks = (rc.identity_checks or 0) + 1
@@ -326,8 +472,24 @@ end
 -- Called after each frame is drawn. Returns true when the run is complete.
 function M.after_draw(rc, lg, st, world_canvas)
   local w = st.world
+  rc.st = st
   local expect = rc.checkpoints[w.tick]
   local last = w.tick == #rc.frames
+  if not last and not rc.scenario and st.stage_frozen and st:stage_frozen() then
+    -- G5 review P2-3: a finished rules-2 stage is frozen at its outcome, so
+    -- the recorded ticks after the outcome (idle ticks in the golden's last
+    -- checkpoint period) are never played by the app: the outcome tick is
+    -- the last one. The sim itself still replays all of them (replay.verify
+    -- in the sim specs); the frozen tick is reported as `frozen_at`.
+    last = true
+    rc.frozen_at = w.tick
+  end
+  if rc.scenario then
+    -- a scenario ends by itself (its own ticks and restarts); `last` is the
+    -- tick the generic checks also run on
+    last = scenarios.step(rc, lg, st, world_canvas, M)
+    w = st.world
+  end
   if expect then
     local got = sim.hash(w)
     if got ~= expect then
@@ -341,7 +503,7 @@ function M.after_draw(rc, lg, st, world_canvas)
   if expect or last or w.tick == 1 then
     M.check_frame(rc, lg, st, world_canvas, "tick " .. w.tick)
   end
-  if last and rc.stage then
+  if last and rc.stage and not rc.scenario then
     rc.enemies_spawned = w.spawner and w.spawner.spawned or 0
     rc.destroyed_cells = st.counts.destroyed
   end
@@ -365,7 +527,7 @@ function M.report(rc, stats)
     if (rc.destroyed_cells or 0) < 1 then
       fail(rc, "campaign: no terrain destroyed")
     end
-    if (stats.partial or 0) < 1 then
+    if (rc.partial_total or stats.partial or 0) < 1 then
       fail(rc, "campaign: no dirty terrain-cache update")
     end
     campaign = (
@@ -381,6 +543,31 @@ function M.report(rc, stats)
       rc.enemies_hidden,
       rc.destroyed_cells or 0
     )
+  end
+  local g5 = ""
+  if rc.replay.rules == 2 then
+    local kinds = {}
+    for k in pairs(rc.powerup_kinds or {}) do
+      kinds[#kinds + 1] = k
+    end
+    table.sort(kinds)
+    g5 = (
+      " rules=2 powerup_frames=%d powerup_kinds=%s warning_frames=%d warning_cells=%d"
+      .. " grenade_flash_frames=%d"
+    ):format(
+      rc.powerups_drawn or 0,
+      #kinds > 0 and table.concat(kinds, "+") or "-",
+      rc.warning_frames or 0,
+      rc.warning_cells_drawn or 0,
+      rc.flash_frames or 0
+    )
+    if rc.scenario then
+      g5 = g5 .. scenarios.report_fields(rc)
+    end
+  end
+  local recovered = rc.recovered_total or stats.recovered
+  if recovered > 0 and rc.replay.rules == 2 then
+    fail(rc, "the terrain cache needed %d missed-event rebuild(s)", recovered)
   end
   local ok = #rc.problems == 0 and rc.checks > 0 and (rc.identity_checks or 0) >= 2
   return (
@@ -399,10 +586,10 @@ function M.report(rc, stats)
     rc.cells_checked,
     rc.pixels_checked,
     rc.free_cells or 0,
-    stats.full,
-    stats.partial,
-    stats.recovered,
-    campaign,
+    rc.full_total or stats.full,
+    rc.partial_total or stats.partial,
+    recovered,
+    campaign .. g5 .. (rc.frozen_at and (" frozen_at=%d"):format(rc.frozen_at) or ""),
     #rc.problems == 0 and "none" or table.concat(rc.problems, "; ")
   ),
     ok

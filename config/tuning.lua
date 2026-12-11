@@ -1,5 +1,5 @@
--- Combat, terrain and enemy tuning (G1, G2, G4). Every value is an integer in simulation units
--- (1 tile = 256 u, see docs/TECHNICAL_DESIGN.md §2) or ticks (60 per second).
+-- Combat, terrain, enemy and progression tuning (G1, G2, G4, G5). Every value is an integer in
+-- simulation units (1 tile = 256 u, see docs/TECHNICAL_DESIGN.md §2) or ticks (60 per second).
 --
 -- Each entry is { value, provenance, note }. Provenance tags:
 --   UNV       a placeholder assumption, not a reference fact
@@ -16,6 +16,10 @@
 -- runner refuses replays recorded with a different tuning. Changing a value
 -- therefore requires regenerating the goldens with tools/update_goldens.lua,
 -- called out in the PR.
+--
+-- The tuning id is per rules profile (docs/plans/G5_PLAN.md §7.2): rules 1
+-- (the frozen G4 behaviour) hashes exactly the G1-G4 keys, so the G5 keys
+-- below can never change a legacy replay's id; rules 2 hashes every key.
 
 return {
   version = 1,
@@ -115,6 +119,31 @@ return {
       60,
       "UNV",
       "campaign: ticks from a player's hit to its respawn (arenas respawn on the next tick)",
+    },
+    -- G5 progression (docs/plans/G5_PLAN.md Appendix A). Read by rules 2 only;
+    -- a rules-1 world never reads them. Durations are ticks (60 per second).
+    start_lives = {
+      3,
+      "UNV",
+      "lives at campaign start, including the one in play (CC; the schema has no CC tag)",
+    },
+    max_lives = { 9, "UNV", "life cap" },
+    spawn_shield_ticks = { 180, "UNV", "shield at stage start and after a respawn (3 s)" },
+    score_kill = {
+      { 100, 200, 300, 400 },
+      "UNV",
+      "points per enemy destroyed by a player bullet: basic, fast, power, armor (CC)",
+    },
+    score_powerup = { 500, "DOC", "points per power-up collected" },
+    extra_life_score = { 20000, "UNV", "an extra life every N points per player (Q8)" },
+    score_max = { 999999, "UNV", "score cap (the six HUD digits)" },
+    helmet_ticks = { 600, "UNV", "Helmet shield duration (10 s)" },
+    clock_ticks = { 600, "UNV", "Clock freeze duration (10 s)" },
+    shovel_ticks = { 1200, "UNV", "Shovel duration (20 s)" },
+    shovel_warning_ticks = {
+      180,
+      "UNV",
+      "final ticks of the Shovel in which the warning blinks (3 s)",
     },
   },
 }

@@ -17,16 +17,32 @@
 # (stage, players, stage_id, tuning_id), real enemy spawns drawn at their
 # boxes, destroyed terrain with dirty cache updates, then F6 through every
 # stage and back; and the stale-cache fault proof on that campaign run.
+# Rules 2 (G5_PLAN §10, §12): the goldens stage01_g5_clear and stage02_g5_carry
+# through the real app state (ctx.entry from the replay header, as in play)
+# with the per-golden checks plus: the uncollected power-up is drawn, and the
+# Shovel warning covers exactly the steel enclosure cells. Then two scenarios
+# (src/app/render_check_g5.lua):
+#   scenario:shovel      a Shovel pickup, the warning blink, the expiry and a
+#                        stage restart: the terrain cache follows as partial
+#                        redraws, never a wholesale rebuild (recovered = 0)
+#   scenario:worst_case  the worst-case frame (two shields, a power-up, Shovel
+#                        steel with the warning blink, the Clock tint, three
+#                        carriers, the full 2P rules-2 HUD): draw calls and
+#                        canvas switches against the budgets (100 / 12), the
+#                        items atlas adds at most four batches (one per layer), and the
+#                        lighting pass is still one batch. The counts are
+#                        printed.
 # Linux runs under Xvfb with software GL: SANDBOX evidence only. macOS opens a
 # real window (native automated evidence).
-# Usage: tools/render_check.sh [LOG_DIR] [all|campaign]
+# Usage: tools/render_check.sh [LOG_DIR] [all|campaign|rules2]
 #   campaign: only the campaign runs (mutation checks)
+#   rules2:   only the rules-2 runs
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="${1:-$ROOT/build/render-check}"
 ONLY="${2:-all}"
-[[ "$ONLY" == all || "$ONLY" == campaign ]] || { echo "render-check: unknown mode '$ONLY'" >&2; exit 1; }
+[[ "$ONLY" == all || "$ONLY" == campaign || "$ONLY" == rules2 ]] || { echo "render-check: unknown mode '$ONLY'" >&2; exit 1; }
 STAGE_TICKS=360
 OS="$(uname -s)"
 LOVE="${LOVE:-love}"
@@ -75,7 +91,10 @@ run() {
     exit 1
   fi
   if [[ "$expect" == "OK" ]]; then
-    [[ $code -eq 0 && "$line" == "RENDER-CHECK OK"* ]] || { echo "render-check[$name]: expected OK" >&2; exit 1; }
+    [[ $code -eq 0 && "$line" == "RENDER-CHECK OK"* ]] || {
+      echo "render-check[$name]: expected OK; full line: $line" >&2
+      exit 1
+    }
   else
     [[ $code -ne 0 && "$line" == "RENDER-CHECK FAIL"* ]] || {
       echo "render-check[$name]: the induced fault was NOT detected (expected FAIL)" >&2
@@ -96,6 +115,49 @@ campaign() {
   run stage01-fault-no-recovery FAIL "--render-check=$R/stage01_win.lua" \
     "--render-check-ticks=$STAGE_TICKS" --fault=drop-terrain-event,no-terrain-recovery >/dev/null
 }
+# Picks the named key=value fields out of a RENDER-CHECK line.
+fields() {
+  local line="$1" f out=""
+  shift
+  for f in "$@"; do
+    out="$out $(printf '%s\n' "$line" | tr ' ' '\n' | grep -E "^$f=" | head -1)"
+  done
+  printf '%s' "${out# }"
+}
+
+# G5 rules 2: two goldens and the two scenarios (all must be OK).
+rules2() {
+  local line g
+  for g in stage01_g5_clear stage02_g5_carry; do
+    line="$(run "$g" OK "--render-check=$R/$g.lua" | tail -1)"
+    case "$line" in
+      *" rules=2 "*) ;;
+      *) echo "render-check: $g did not run under rules 2" >&2; exit 1 ;;
+    esac
+    case "$line" in
+      *" powerup_frames=0 "*) echo "render-check: $g: no power-up was drawn at a check" >&2; exit 1 ;;
+    esac
+    echo "render-check[$g]: $(fields "$line" powerup_frames powerup_kinds warning_frames warning_cells missed_event_rebuilds)"
+  done
+  line="$(run scenario-shovel OK "--render-check=scenario:shovel" | tail -1)"
+  case "$line" in
+    *" missed_event_rebuilds=0 "*" scenario=shovel "*" warning_checks=2 restart_full_builds=1 "*) ;;
+    *) echo "render-check: the shovel scenario did not report recovered=0, both warning looks and one full build per stage" >&2; exit 1 ;;
+  esac
+  echo "render-check[scenario-shovel]: $(fields "$line" steel_cells fortify_partial restore_partial warning_checks terrain_full terrain_partial missed_event_rebuilds)"
+  line="$(run scenario-worst-case OK "--render-check=scenario:worst_case" | tail -1)"
+  case "$line" in
+    *" scenario=worst_case shields=2 carriers=3 "*" light_stamp_batches=1 emissive_stamp_batches=1 "*) ;;
+    *) echo "render-check: the worst-case frame did not report 2 shields, 3 carriers and one stamp batch per pass" >&2; exit 1 ;;
+  esac
+  echo "render-check[worst-case]: $(fields "$line" shields carriers frozen_enemies shovel_steel_cells draw_calls canvas_switches draw_calls_without_items items_batches_added items_draws light_stamp_batches emissive_stamp_batches)"
+}
+
+if [[ "$ONLY" == "rules2" ]]; then
+  rules2
+  echo "render-check: OK (rules 2: 2 goldens, shovel partial redraw, worst-case frame; SANDBOX evidence)"
+  exit 0
+fi
 if [[ "$ONLY" == "campaign" ]]; then
   campaign
   echo "render-check: OK (campaign: stage01_win first $STAGE_TICKS ticks + F6 through the stages; stale cache detected)"
@@ -111,4 +173,5 @@ esac
 run fault-drop-no-recovery FAIL "--render-check=$R/brick_demolition.lua" \
   --fault=drop-terrain-event,no-terrain-recovery >/dev/null
 campaign
-echo "render-check: OK (5 goldens + F6 through 3 arenas; campaign stage01_win first $STAGE_TICKS ticks + F6 through the stages; missed-event recovery proven; stale cache detected)"
+rules2
+echo "render-check: OK (5 goldens + F6 through 3 arenas; campaign stage01_win first $STAGE_TICKS ticks + F6 through the stages; missed-event recovery proven; stale cache detected; rules 2: 2 goldens, shovel partial redraw, worst-case frame)"

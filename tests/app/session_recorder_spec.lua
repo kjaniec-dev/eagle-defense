@@ -255,3 +255,68 @@ describe("session recorder: retained memory (real collectgarbage)", function()
     assert.are.equal(kib * 128, #w2.test_leak)
   end)
 end)
+
+describe("session recorder: G5 header fields (rules, carry, item_kinds)", function()
+  local STAGE_ACTIVE = tuning.load()
+
+  local function stage_meta(extra)
+    local built = level.load_stage(1, levels.read_stage)
+    local m = {
+      name = "stage",
+      stage = 1,
+      players = 2,
+      stage_id = level.stage_id(built, 2),
+      seed = 1,
+      tuning_id = STAGE_ACTIVE.ids[2],
+      tuning_version = STAGE_ACTIVE.version,
+      debug_tuned = false,
+      rules = 2,
+      carry = {
+        { lives = 2, score = 3400, level = 1, kills = { 12, 4, 1, 0 }, pickups = 2 },
+        { lives = 0, score = 2100, level = 0, kills = { 8, 3, 1, 0 }, pickups = 1 },
+      },
+      item_kinds = { "helmet", "shovel" },
+    }
+    for k, v in pairs(extra or {}) do
+      m[k] = v
+    end
+    return m
+  end
+
+  it("saves exactly what replay.record saves, header fields included, and replays", function()
+    local meta2 = stage_meta()
+    local w = sim.new({
+      arena = level.load_stage(1, levels.read_stage),
+      tuning = STAGE_ACTIVE.values,
+      seed = 1,
+      players = 2,
+      rules = 2,
+      carry = meta2.carry,
+      item_kinds = meta2.item_kinds,
+    })
+    local ref, rec = replay.new_recording(meta2), recorder.new(meta2)
+    for i = 1, 130 do
+      local frame = { { dir = i % 50 < 25 and "left" or "right", fire_pressed = i % 20 == 0 }, {} }
+      sim.step(w, frame)
+      replay.record(ref, frame, w)
+      recorder.record(rec, frame, w)
+    end
+    local a, b = replay.snapshot(ref, w), recorder.snapshot(rec, w)
+    assert.are.equal(serialize.encode(a), serialize.encode(b))
+    assert.are.equal(2, b.rules)
+    assert.are.same(meta2.carry, b.carry)
+    assert.are.same({ "helmet", "shovel" }, b.item_kinds)
+    assert.is_true(replay.verify(b, STAGE_ACTIVE, { resolve_stage = levels.read_stage }))
+  end)
+
+  it("a legacy recording carries none of them, so legacy outputs do not change", function()
+    local legacy = stage_meta({ rules = false, carry = false, item_kinds = false })
+    legacy.rules, legacy.carry, legacy.item_kinds = nil, nil, nil
+    legacy.tuning_id = STAGE_ACTIVE.ids[1]
+    local snap = recorder.snapshot(recorder.new(legacy), { tick = 0 })
+    assert.is_nil(snap.rules)
+    assert.is_nil(snap.carry)
+    assert.is_nil(snap.item_kinds)
+    assert.is_nil(serialize.encode(snap):find("rules", 1, true))
+  end)
+end)

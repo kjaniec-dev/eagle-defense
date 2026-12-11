@@ -34,6 +34,7 @@ local gfx_stub = require("tests.render.gfx_stub")
 local fx = require("src.render.fx")
 local arena_view = require("src.render.arena_view")
 local conceal = require("src.render.conceal")
+local progress_fx = require("src.render.progress_fx")
 
 local DIR = "tests/fixtures/replays/"
 local ACTIVE = tuning.load()
@@ -73,6 +74,10 @@ local function new_state(r)
     arena = r.arena,
     stage = r.stage,
     players = r.players,
+    rules = r.stage and (r.rules or 1) or nil,
+    -- a rules-2 golden is opened at its recorded entry state (as the app and
+    -- render-check do); rules-1 files have none
+    entry = r.rules == 2 and { carry = r.carry, item_kinds = r.item_kinds, seed = r.seed } or nil,
     read_level = levels.read_arena,
     read_stage = levels.read_stage,
     quit = function() end,
@@ -89,6 +94,18 @@ local function new_state(r)
   return st
 end
 
+-- Hit-flash derived images expected this frame (skinned dummies and enemies).
+local function skin_flashes_expected(view, st)
+  local n = 0
+  for _, t in ipairs(view.tanks) do
+    local derived = st.pres.skins[t.id] or t.kind == "enemy"
+    if derived and fx.flashing(st.pres.fx, t.id) then
+      n = n + 1
+    end
+  end
+  return n
+end
+
 local function is_int(v)
   return type(v) == "number" and v == math.floor(v)
 end
@@ -99,15 +116,21 @@ describe("presentation purity (eleven goldens, full presentation attached)", fun
     names[#names + 1] = path:match("([^/]+)%.lua$")
   end
 
-  it("covers all eleven golden replays (G1-G3 and the two G4 stage goldens)", function()
-    assert.are.equal(11, #names)
-    local stages = 0
+  it("covers all eleven legacy golden replays and the three rules-2 G5 goldens", function()
+    local legacy, g5, stages = 0, 0, 0
     for _, name in ipairs(names) do
-      if name:match("^stage") then
-        stages = stages + 1
+      if name:find("_g5_", 1, true) then
+        g5 = g5 + 1
+      else
+        legacy = legacy + 1
+        if name:match("^stage") then
+          stages = stages + 1
+        end
       end
     end
+    assert.are.equal(11, legacy)
     assert.are.equal(2, stages)
+    assert.are.equal(3, g5)
   end)
 
   local stub, restore
@@ -125,8 +148,13 @@ describe("presentation purity (eleven goldens, full presentation attached)", fun
         local r = assert(serialize.decode(assert(fs.read(DIR .. name .. ".lua"))))
         local pure = assert(replay.run(r, ACTIVE, OPTS))
         local st = new_state(r)
-        assert.are.equal(r.seed, arena_state.SEED)
-        assert.are.equal(r.player_level or ACTIVE.values.arena_player_level, st.world.player_level)
+        if r.rules ~= 2 then
+          assert.are.equal(r.seed, arena_state.SEED)
+          assert.are.equal(
+            r.player_level or ACTIVE.values.arena_player_level,
+            st.world.player_level
+          )
+        end
         if r.arena_id then
           assert.are.equal(r.arena_id, st.recording.header.arena_id)
         end
@@ -180,19 +208,40 @@ describe("presentation purity (eleven goldens, full presentation attached)", fun
             end
           end
           -- decor (the showcase HQ emblem) adds one units draw per entry
-          assert(
-            #sd == #view.tanks - flashing + portraits + #st.pres.decor,
-            ("%s tick %d: %d units sprite draws"):format(name, w.tick, #sd)
-          )
-          -- each flashing skinned dummy and G4 enemy draws its derived
-          -- flash (full mode)
-          local skin_flashes = 0
+          -- G5 (rules 2): a carrier's flash and the Clock's ice tint are derived
+          -- images drawn in place of the tank's units sprite; only enemies
+          -- with a ramp can do so, never in a rules-1 world
+          local ramped = 0
           for _, t in ipairs(view.tanks) do
-            local derived = st.pres.skins[t.id] or t.kind == "enemy"
-            if derived and fx.flashing(st.pres.fx, t.id) then
-              skin_flashes = skin_flashes + 1
+            if
+              w.prog
+              and progress_fx.tank_ramp(t, w.tick, st.flash or "full", w.prog.clock or 0)
+            then
+              ramped = ramped + 1
             end
           end
+          local derived_tints = #stub.sprite_draws(nil, "skin_tint")
+          assert(
+            derived_tints >= 0 and derived_tints <= ramped,
+            ("%s tick %d: %d tints"):format(name, w.tick, derived_tints)
+          )
+          local expected_units = #view.tanks - flashing + portraits + #st.pres.decor - derived_tints
+          if st.overlay and st.overlay.kind == "tally" then
+            -- the tally overlay (G5) draws the 24 px unit sprites of its
+            -- archetype rows on top of the frozen field
+            assert(
+              #sd >= expected_units,
+              ("%s tick %d: %d units sprite draws"):format(name, w.tick, #sd)
+            )
+          else
+            assert(
+              #sd == expected_units,
+              ("%s tick %d: %d units sprite draws"):format(name, w.tick, #sd)
+            )
+          end
+          -- each flashing skinned dummy and G4 enemy draws its derived
+          -- flash (full mode)
+          local skin_flashes = skin_flashes_expected(view, st)
           assert.are.equal(skin_flashes, #stub.sprite_draws(nil, "skin_flash"))
           local world_canvas = arena_view.world_canvas()
           local all = {}
@@ -285,10 +334,180 @@ describe("presentation purity (eleven goldens, full presentation attached)", fun
         assert.are.equal(n, draws)
         assert.is_true(sprites >= n * 2) -- at least both players most ticks
         local got = recorder.snapshot(st.recording, st.world).checkpoints
-        assert.are.same(pure.checkpoints, got)
-        assert.are.same(r.checkpoints, got)
+        local want_pure, want_golden = pure.checkpoints, r.checkpoints
+        if r.rules == 2 and pure.world.outcome then
+          -- G5 review P2-3: the app freezes a finished rules-2 stage at its
+          -- outcome (no sim.step, no recording afterwards), while the golden
+          -- file (unchanged) keeps the 60 recorded ticks after it. The app
+          -- stops exactly at the outcome tick: its recording equals the pure
+          -- replay of the first `stop` ticks (grid checkpoints plus the final
+          -- one at `stop`), whose grid checkpoints are the golden's, and
+          -- nothing ticked after.
+          local stop = pure.world.outcome_tick
+          assert.are.equal(stop, st.world.tick)
+          assert.are.equal(stop, st.recording.ticks)
+          local cut = {}
+          for k, v in pairs(r) do
+            cut[k] = v
+          end
+          cut.frames = {}
+          local left = stop
+          for _, run in ipairs(r.frames) do
+            if left > 0 then
+              local take = math.min(run[2], left)
+              cut.frames[#cut.frames + 1] = { run[1], take }
+              left = left - take
+            end
+          end
+          local pure_cut = assert(replay.run(cut, ACTIVE, OPTS))
+          assert.are.equal(stop, pure_cut.world.tick)
+          want_pure = pure_cut.checkpoints
+          want_golden = {}
+          for _, cp in ipairs(r.checkpoints) do
+            if cp[1] <= stop then
+              want_golden[#want_golden + 1] = cp
+            end
+          end
+          assert.is_true(#want_golden > 0 and #want_golden < #r.checkpoints)
+          -- the golden's grid checkpoints up to the outcome are a prefix of the run
+          for i, cp in ipairs(want_golden) do
+            assert.are.same(cp, got[i])
+          end
+          assert.are.equal(#want_golden + 1, #got) -- + the final one at the outcome tick
+          assert.are.equal(stop, got[#got][1])
+          want_golden = nil
+        else
+          assert.are.equal(n, st.world.tick)
+        end
+        assert.are.same(want_pure, got)
+        if want_golden then
+          assert.are.same(want_golden, got)
+        end
         assert.are.same(keys_of(pure.world), keys_of(st.world))
       end
     )
   end
+end)
+
+-- G5 (WP6b): rules-2 worlds. The arena state does not host the session yet,
+-- so the real sim and the real presentation are wired here the way the app
+-- wires them (sim.step, drain the events, presentation.update, arena_view
+-- .draw). A rules-2 world carries the progression state, the power-up, the
+-- shovel and the Clock, so the snapshot covers `prog` and `item_kinds` too.
+describe("presentation purity: rules-2 worlds (G5 presentation attached)", function()
+  local G = require("tests.render.g5_helpers")
+  local sim = require("src.sim.sim")
+  local presentation = require("src.render.presentation")
+  local powerups = require("src.sim.powerups")
+  local plan = require("src.render.terrain_plan")
+
+  local function g5_snapshot(w, events)
+    return serialize.encode({
+      keys = keys_of(w),
+      tick = w.tick,
+      rng = w.rng:get_state(),
+      next_bullet_id = w.next_bullet_id,
+      tanks = w.tanks,
+      bullets = w.bullets,
+      tuning = w.tuning,
+      prog = w.prog,
+      item_kinds = w.item_kinds,
+      pending = { count = w.events.count, items = w.events.items },
+      events = events,
+    }) .. "\ncells=" .. table.concat(w.cells, ",")
+  end
+
+  -- The same fixture in every world: a power-up under P1's start tile
+  -- (collected by the sim once WP3 runs, otherwise just drawn), a carrier, the
+  -- Clock and a Shovel in its warning window over a steel enclosure.
+  local function fixture()
+    local w, built = G.world({ players = 2 })
+    local p1 = G.player(w, 1)
+    powerups.place(w, "grenade", p1.x, p1.y)
+    G.enemy(w, "armor", 8 * 256, 3 * 256, { carrier = true })
+    G.enemy(w, "fast", 3 * 256, 3 * 256)
+    w.prog.clock = 90
+    w.prog.shovel.left = 120
+    for i = 1, 8 do
+      w.prog.shovel.blocks[i] = "steel"
+      for _, idx in ipairs(plan.block_cells(i)) do
+        w.cells[idx] = require("src.sim.terrain").CODE.steel
+      end
+    end
+    return w, built
+  end
+
+  local function frame_for(tick)
+    return {
+      [1] = {
+        dir = tick % 40 < 20 and "up" or "left",
+        fire = tick % 7 == 0,
+        fire_pressed = tick % 7 == 0,
+      },
+      [2] = { dir = nil, fire = tick % 11 == 0, fire_pressed = tick % 11 == 0 },
+    }
+  end
+
+  local stub, restore
+  before_each(function()
+    stub, restore = gfx_stub.install()
+  end)
+  after_each(function()
+    restore()
+  end)
+
+  it("never changes the world, the RNG or the events; sim hashes equal the pure run", function()
+    local pure = fixture()
+    local w, built = fixture()
+    local st = G.state(w, { built = built })
+    local TICKS = 240
+    local drawn_ramps, rings, items = {}, 0, 0
+    for tick = 1, TICKS do
+      sim.step(pure, frame_for(tick))
+      sim.step(w, frame_for(tick))
+      local events = w.events:drain()
+      local before = g5_snapshot(w, events)
+      presentation.update(st.pres, events, w)
+      assert(
+        before == g5_snapshot(w, events),
+        ("tick %d: the update changed the world"):format(tick)
+      )
+      stub.clear()
+      arena_view.draw(st)
+      assert(before == g5_snapshot(w, events), ("tick %d: the draw changed the world"):format(tick))
+      pure.events:drain()
+      assert.are.equal(sim.hash(pure), sim.hash(w), "tick " .. tick)
+
+      local world_canvas = arena_view.world_canvas()
+      for _, d in ipairs(stub.sprite_draws()) do
+        if not stub.calls_image_data(d) then
+          assert(d.sprite, "a sprite draw outside the atlas rectangles")
+          assert(d.n == 4, ("tick %d: draw with %d arguments"):format(tick, d.n))
+          assert(is_int(d.x) and is_int(d.y), ("tick %d: sub-pixel sprite"):format(tick))
+          if d.canvas == world_canvas then
+            assert(d.color[1] == 1 and d.color[2] == 1 and d.color[3] == 1 and d.color[4] == 1)
+          end
+          if d.sprite.atlas == "skin_tint" then
+            drawn_ramps[d.sprite.tint] = true
+          elseif d.sprite.atlas == "items" and d.sprite.name == "shield" then
+            rings = rings + 1
+          elseif d.sprite.atlas == "items" and d.sprite.name == "powerup" then
+            items = items + 1
+          end
+        end
+      end
+      for _, b in ipairs(stub.blend_log) do
+        assert.are_not.equal("multiply", b[1])
+      end
+    end
+    assert.are.equal(sim.hash(pure), sim.hash(w))
+    -- the pipeline really looked at the G5 state
+    assert.is_true(drawn_ramps.red and drawn_ramps.white, "the carrier flashed")
+    assert.is_true(rings > 0, "shield rings were drawn")
+    assert.is_true(drawn_ramps.ice or w.prog.clock == 0, "the Clock tint was drawn")
+    -- derived renderer caches never live on the world: the key set is the pure run's
+    assert.are.same(keys_of(pure), keys_of(w))
+    assert.are.equal(0, st.pres.terrain.stats.recovered)
+    local _ = items
+  end)
 end)

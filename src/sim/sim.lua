@@ -1,11 +1,13 @@
 -- The simulation entry points: sim.new, sim.step (the only mutator) and
 -- sim.hash. Pure Lua (TECHNICAL_DESIGN §4, §5).
 --
--- Tick order: input -> AI decisions (campaign) -> tank movement (with ice)
--- -> bullet spawn (muzzle destruction, HQ) -> bullet phase (destruction and
--- HQ hits in (d)) -> removals -> respawns -> enemy spawner (campaign) ->
+-- Tick order: [pickup (rules 2)] -> input -> AI decisions (campaign) -> tank
+-- movement (with ice) -> bullet spawn (muzzle destruction, HQ) -> bullet
+-- phase (destruction and HQ hits in (d)) -> removals [6.2 awards, 6.3 player
+-- lives, 6.4 timers (rules 2)] -> respawns -> enemy spawner (campaign) ->
 -- outcome (campaign) -> events. Arena worlds have no enemies, HQ, spawner
--- or outcome, so for them this is exactly the G1-G3 order (G4_PLAN §15).
+-- or outcome, so for them this is exactly the G1-G3 order (G4_PLAN §15);
+-- rules 1 runs exactly the G4 order (G5_PLAN §5.1, behind `if w.prog`).
 
 local world = require("src.sim.world")
 local move = require("src.sim.move")
@@ -13,6 +15,7 @@ local bullets = require("src.sim.bullets")
 local destruction = require("src.sim.destruction")
 local ai = require("src.sim.ai")
 local stage = require("src.sim.stage")
+local progress = require("src.sim.progress")
 local archetypes = require("src.sim.archetypes")
 
 local M = {}
@@ -47,16 +50,28 @@ function M.step(w, frame)
   end
   local campaign = w.mode == "campaign"
   local tu = w.tuning
+  local prog = w.prog
+
+  -- Phase 1 (rules 2): power-up pickup, before everything else (G5_PLAN
+  -- §5.1, §5.5.1).
+  if prog then
+    progress.pickup_phase(w, world.emit)
+  end
+  -- While the Clock runs (a pickup of this tick included) the enemies are
+  -- frozen in phases 2-4 (G5_PLAN §5.5.5): no AI decision and no RNG draw,
+  -- no movement (a slide in progress is suspended), no fire. They stay
+  -- targets and blockers, and the spawner (phase 8) is not part of the AI.
+  local frozen = prog ~= nil and prog.clock > 0
 
   -- AI decisions: every present enemy in tank order (C1).
-  if campaign then
+  if campaign and not frozen then
     ai.phase(w)
   end
 
   -- Tank movement in entity order, including ice slides (G2 plan §7).
   -- Enemies drive their AI direction at their archetype speed.
   for _, t in ipairs(w.tanks) do
-    if t.present then
+    if t.present and not (frozen and t.kind == "enemy") then
       if t.kind == "enemy" then
         local x0, y0, sliding = t.x, t.y, t.slide_dir ~= nil
         move.tank_tick(w, t, t.ai_dir, tu.enemy_speed[archetypes.INDEX[t.archetype]])
@@ -80,7 +95,7 @@ function M.step(w, frame)
         end
       elseif t.kind == "turret" and turret_now then
         bullets.try_fire(w, t, batch)
-      elseif t.kind == "enemy" and t.ai_fire then
+      elseif t.kind == "enemy" and t.ai_fire and not frozen then
         bullets.try_fire(w, t, batch)
       end
     end
@@ -96,18 +111,30 @@ function M.step(w, frame)
   -- scheduled to respawn (next tick in arenas, after player_respawn_delay
   -- in a stage); dead enemies leave the tank list.
   bullets.remove_dead(w)
+  -- 6.2 (rules 2): awards for dead enemies in tank order, then drops, before
+  -- the player losses of 6.3 (a kill and a death in one tick: kill first).
+  if prog then
+    progress.award_phase(w, world.emit)
+  end
   local delay = campaign and tu.player_respawn_delay or 1
   for _, t in ipairs(w.tanks) do
     if t.hit_pending then
       t.hit_pending = false
       t.present = false
-      t.respawn_tick = w.tick + delay
+      -- 6.3 (rules 2): a life is lost and the level resets; the last life
+      -- eliminates the player for good: no respawn is scheduled
+      local out = prog and progress.player_lost(w, t, world.emit)
+      t.respawn_tick = (not out) and (w.tick + delay) or nil
       t.respawn_reported = false
       move.clear_ice(t)
     end
   end
   if campaign then
     stage.remove_dead(w)
+  end
+  -- 6.4 (rules 2): timers (shields, the Clock) and the Shovel upkeep
+  if prog then
+    progress.timers(w, world.emit)
   end
   local terminal = campaign and stage.terminal(w)
 
@@ -127,9 +154,18 @@ function M.step(w, frame)
           t.present = true
           t.respawn_tick = nil
           t.respawn_reported = false
-          t.level = w.player_level
+          -- rules 2: the level was reset at the hit and the new tank is
+          -- shielded (G5_PLAN §5.2); rules 1 respawns at player_level
+          local event = { type = "tank_respawn", tank = t.id, x = t.x, y = t.y }
+          if prog then
+            t.level = 0
+            t.shield = tu.spawn_shield_ticks
+            event.shield = t.shield
+          else
+            t.level = w.player_level
+          end
           move.clear_ice(t)
-          world.emit(w, { type = "tank_respawn", tank = t.id, x = t.x, y = t.y })
+          world.emit(w, event)
         end
       end
     end

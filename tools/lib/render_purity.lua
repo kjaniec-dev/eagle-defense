@@ -64,6 +64,7 @@ M.SIM_READ_ONLY = {
   terrain = "terrain codes and their read-only property tables",
   geom = "pure integer geometry functions",
   archetypes = "G4 enemy archetype names, codes and constant tables",
+  rules = "G5 rules-profile registry (pure resolve function)",
 }
 
 -- src/sim modules presentation must not require, with the reason. Anything
@@ -82,6 +83,10 @@ M.SIM_MUTATORS = {
   ai = "decide_tank / phase mutate enemies and draw from the sim RNG",
   hq = "resolve consumes bullets and destroys the HQ",
   stage = "init, spawner_phase, remove_dead, outcome_phase mutate the world",
+  progress = "G5 progression: pickups, awards, lives, timers and the shovel mutate the world",
+  powerups = "G5 power-up placement and effects mutate the world",
+  shovel = "G5 Shovel: fortify, expiry and retries rewrite the HQ-enclosure cells",
+  campaign = "G5 session and carry belong to the app",
 }
 
 -- Names that denote the world (or the simulation) in presentation code.

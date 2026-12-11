@@ -320,7 +320,7 @@ function M.shadow_mask(post, lg, fxdata, meta, name, dir)
   return img
 end
 
--- Silhouette copies of the units and fx atlases (same size and layout, so
+-- Silhouette copies of the units, fx and items atlases (same size and layout, so
 -- the same quads apply): R, A = 1 where a texel is opaque, else 0. Built
 -- once per post stack; used to erase the shade mask under the sprites.
 local silhouette_data = {} -- atlas image path .. kind -> ImageData (built once)
@@ -331,6 +331,7 @@ local KINDS = {
   -- R = 1 where opaque: erases the shade mask (blend subtract)
   units = { { 1, 0, 0, 1 }, { 0, 0, 0, 0 } },
   fx = { { 1, 0, 0, 1 }, { 0, 0, 0, 0 } },
+  items = { { 1, 0, 0, 1 }, { 0, 0, 0, 0 } }, -- G5: shield rings, the power-up
   -- neutral light where opaque, no-ops elsewhere: blend darken then
   -- lighten sets the light level under an effect to neutral
   fx_dark = { { N, N, N, 1 }, { 1, 1, 1, 1 } },
@@ -346,6 +347,7 @@ function M.silhouettes(post, lg)
   for key, path in pairs({
     units = atlas.UNITS,
     fx = atlas.FX,
+    items = atlas.ITEMS,
     fx_dark = atlas.FX,
     fx_bright = atlas.FX,
   }) do

@@ -87,6 +87,10 @@ We share game *mechanics* with the reference games, but never their *look*:
 
 Muzzle flash, projectile trail, brick debris chunks, steel sparks, tank explosion (flash, fireball, smoke, scorch decal), HQ destruction sequence, track marks that fade over about 3 s, spawn marker, shield shimmer, freeze tint, the shovel steel transition, light sprites (muzzle, explosions, HQ beacon), capped bloom, optional screen shake (≤ 2 px, off when reduced motion is on), and optional CRT.
 
+*Status (G5 WP6a):* the `items` atlas is built (`art/src/items.lua`, `assets/sprites/items.png`): the six power-up icons (star, grenade, helmet, clock, shovel, tank; 20×20 on a beveled red octagonal plate, two pulse frames), the 24×24 shield overlay (3 cool-neutral shimmer frames) and the 9×9 HUD effect icons (helmet, clock, shovel). They are original procedural art, checked by the `powerup`, `shield` and `hud_icon` art rules (`make art-check`). The four frozen atlases are unchanged.
+
+**Forest concealment (G5 F4).** Carrier flashes, Clock tints and shields obey forest concealment, including in the lighting and emissive passes: a tank under forest shows none of them and emits no stamp for them. Only the power-up item itself may be drawn above the canopy.
+
 ## 7. Asset production and validation approach
 
 **Pipeline A (default): source-defined pixel art in the repo.**

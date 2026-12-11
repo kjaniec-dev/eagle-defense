@@ -5,6 +5,7 @@
 
 local serialize = require("src.core.serialize")
 local hash = require("src.core.hash")
+local rules = require("src.sim.rules")
 
 local M = {}
 
@@ -54,11 +55,42 @@ M.SCHEMA = {
   max_enemies_2p = { min = 1, max = 8 },
   stage_clear_delay = { min = 0, max = 6000 },
   player_respawn_delay = { min = 1, max = 6000 },
+  -- G5 progression (G5_PLAN Appendix A). Read by rules 2 only: a rules-1
+  -- world never reads them and tuning.id(values, version, 1) ignores them.
+  start_lives = { min = 1, max = 9 },
+  max_lives = { min = 1, max = 99 },
+  spawn_shield_ticks = { min = 0, max = 6000 },
+  score_kill = { list = 4, min = 0, max = 100000 },
+  score_powerup = { min = 0, max = 100000 },
+  extra_life_score = { min = 1, max = 1000000 },
+  score_max = { min = 1, max = 999999 },
+  helmet_ticks = { min = 1, max = 36000 },
+  clock_ticks = { min = 1, max = 36000 },
+  shovel_ticks = { min = 1, max = 36000 },
+  shovel_warning_ticks = { min = 0, max = 36000 },
+}
+
+-- The keys added by G5 (rules 2). Every other key of the schema is the
+-- frozen G1-G4 key set, the only one rules 1 reads and hashes.
+M.G5_KEYS = {
+  start_lives = true,
+  max_lives = true,
+  spawn_shield_ticks = true,
+  score_kill = true,
+  score_powerup = true,
+  extra_life_score = true,
+  score_max = true,
+  helmet_ticks = true,
+  clock_ticks = true,
+  shovel_ticks = true,
+  shovel_warning_ticks = true,
 }
 
 -- Rules between keys: { key, other } means values[key] <= values[other].
 M.ORDERED = {
   { "ai_turn_min", "ai_turn_max" },
+  { "start_lives", "max_lives" },
+  { "shovel_warning_ticks", "shovel_ticks" },
 }
 
 local function is_int(v)
@@ -173,17 +205,52 @@ function M.copy(values)
 end
 
 -- Tuning identity: hash of the canonical serialization of the version and
--- the values. Equal tuning always gives the same id.
-function M.id(values, version)
+-- the values the rules profile reads (G5_PLAN §7.2). Equal tuning always
+-- gives the same id.
+--   rules 1 (the default): exactly the G1-G4 key set, the same canonical
+--     bytes as before G5, so every legacy replay keeps its id; the G5 keys
+--     cannot change it;
+--   rules 2: all keys.
+-- An unknown rules value is an error, never a default id.
+function M.id(values, version, profile)
   assert(is_int(version), "tuning id: version required")
-  return hash.string(serialize.encode({ version = version, values = values }))
+  local resolved, err = rules.resolve(profile)
+  assert(resolved, "tuning id: " .. tostring(err))
+  local hashed = values
+  if resolved == 1 then
+    hashed = {}
+    for key, v in pairs(values) do
+      if not M.G5_KEYS[key] then
+        hashed[key] = v
+      end
+    end
+  end
+  return hash.string(serialize.encode({ version = version, values = hashed }))
+end
+
+-- The id an active tuning ({ values, version, id }) has under a profile: for
+-- rules 1 the caller's `id` when present (unchanged G1-G4 behaviour),
+-- otherwise computed from the values. Errors on an unknown profile.
+function M.id_for(active, profile)
+  local resolved, err = rules.resolve(profile)
+  assert(resolved, "tuning id: " .. tostring(err))
+  if resolved == 1 and active.id ~= nil then
+    return active.id
+  end
+  return M.id(active.values, active.version, resolved)
 end
 
 -- The active tuning from config/tuning.lua: values, version and id.
 function M.load()
   local cfg = require("config.tuning")
   local values = M.from_config(cfg)
-  return { values = values, version = cfg.version, id = M.id(values, cfg.version) }
+  local ids = {}
+  for _, r in ipairs(rules.SUPPORTED) do
+    ids[r] = M.id(values, cfg.version, r)
+  end
+  -- `id` is the rules-1 id (the one every legacy replay and caller uses);
+  -- `ids[rules]` is the id of each supported profile.
+  return { values = values, version = cfg.version, id = ids[1], ids = ids }
 end
 
 return M

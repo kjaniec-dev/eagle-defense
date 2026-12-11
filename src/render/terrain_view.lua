@@ -11,8 +11,14 @@
 --     codes it last drew. After the dirty redraw, `sync` compares that copy
 --     with the world's cells; any difference (an event that never arrived)
 --     triggers a full rebuild, so stale pixels cannot survive a frame.
+--   * Shovel (G5 §5.6.7): a terrain_changed event (the enclosure turned to
+--     steel or back to fresh brick) dirties its cells like a destruction
+--     (steel: whole plates) and re-bases the presentation's original-code
+--     copy of those cells, so neighbouring bricks do not read the steel
+--     block as a destroyed wall. The cache is never rebuilt wholesale.
 --   * Animated layer: water (frames, lapping foam) and ice glints, one
---     SpriteBatch per tick, drawn over the cache.
+--     SpriteBatch per tick, drawn over the cache; with a `warn` state the
+--     steel enclosure's brick-look blink joins the same batch (F4).
 --   * Canopy: forest drawn above tanks and bullets from its own canvas
 --     (forest never changes; rebuilt with the cache).
 --
@@ -60,6 +66,12 @@ end
 function M.on_event(view, e)
   if e.type == "terrain_destroyed" then
     plan.dirty(e.cells, e.terrain == "steel", view.dirty)
+  elseif e.type == "terrain_changed" then
+    local code = e.to == "steel" and plan.STEEL or plan.BRICK
+    for _, i in ipairs(e.cells) do
+      view.orig[i] = code
+    end
+    plan.dirty(e.cells, e.to == "steel", view.dirty)
   end
 end
 
@@ -162,12 +174,23 @@ function M.draw_static(view, lg, x, y)
 end
 
 -- Draws the animated layer (water, foam, glints) for `tick` at (x, y).
-function M.draw_animated(view, lg, cells, tick, x, y)
-  if view.anim_tick ~= tick or view.anim_cells ~= view.stats.full + view.stats.partial then
+-- `warn` (optional, src/render/progress_fx.lua shovel_warning): while
+-- `warn.on` the brick look covers the steel enclosure cells.
+function M.draw_animated(view, lg, cells, tick, x, y, warn)
+  local on = warn ~= nil and warn.on
+  if
+    view.anim_tick ~= tick
+    or view.anim_cells ~= view.stats.full + view.stats.partial
+    or view.anim_warn ~= on
+  then
     view.anim:clear()
     add_ops(view.anim, plan.animated_ops(cells, tick))
+    if on then
+      add_ops(view.anim, plan.warning_ops(cells, warn.blocks))
+    end
     view.anim_tick = tick
     view.anim_cells = view.stats.full + view.stats.partial
+    view.anim_warn = on
   end
   lg.draw(view.anim, x, y)
 end

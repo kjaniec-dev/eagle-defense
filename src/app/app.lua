@@ -20,10 +20,20 @@ function App.load(argv)
   App.opts = args_mod.parse(argv)
   if App.opts.render_check then
     App.rc = render_check.new(App.opts.render_check, { ticks = App.opts.render_check_ticks })
+    -- one full frame through the real screen and state (the scenarios draw
+    -- and count frames of their own)
+    App.rc.draw_frame = function()
+      App.screen:begin()
+      App.machine:dispatch("draw")
+      App.screen:finish()
+      App.screen:present()
+    end
     if App.rc.replay.stage then
-      -- a stage golden opens its campaign stage (G4 review P2-3)
+      -- a stage golden opens its campaign stage (G4 review P2-3), under the
+      -- rules profile the golden was recorded with (absent: 1)
       App.opts.stage = App.rc.replay.stage
       App.opts.players = App.rc.replay.players
+      App.opts.rules = App.rc.replay.rules or 1
     else
       App.opts.arena = App.rc.replay.arena
     end
@@ -63,6 +73,42 @@ function App.load(argv)
   local ctx = {}
   ctx.stage = App.opts.stage
   ctx.players = App.opts.players
+  -- the rules profile of a stage: absent means the live default (2, G5);
+  -- the benchmark keeps the frozen G4 workload unless --rules says otherwise
+  ctx.rules = App.opts.rules
+  if App.perf_mode and ctx.stage and ctx.rules == nil then
+    ctx.rules = 1
+  end
+  -- dev entry (G5_PLAN §6.5): the fresh session's carry and the forced drops
+  ctx.lives = App.opts.lives
+  ctx.score = App.opts.score
+  ctx.level = App.opts.level
+  ctx.powerups = App.opts.powerups
+  -- --restart-profile (G5 F5): phase timing of every stage start, app only
+  ctx.restart_profile = App.opts.restart_profile
+  ctx.clock = love.timer.getTime
+  ctx.warm = {
+    -- GL warm-up steps of a stage start, run by the arena state in the draw
+    -- callback (the prepared successor of a tally; --restart-profile)
+    derived = function(_, world)
+      local view = require("src.render.arena_view")
+      local skin_flash = require("src.render.skin_flash")
+      if world.mode == "campaign" then
+        for _, sv in ipairs(view.enemy_sprites()) do
+          skin_flash.get(sv[1], sv[2])
+          if world.prog then
+            skin_flash.get_tint(sv[1], sv[2])
+          end
+        end
+      end
+      if world.prog then
+        require("src.render.items_view").prepare(love.graphics)
+      end
+    end,
+    terrain = function(pres, world)
+      require("src.render.terrain_view").sync(pres.terrain, love.graphics, world.cells)
+    end,
+  }
   ctx.arena = not ctx.stage
       and (App.opts.arena or (App.perf_mode and "g3_showcase") or args_mod.DEFAULT_ARENA)
     or nil
@@ -93,8 +139,8 @@ function App.load(argv)
       -- the stage workload (G4 C6): the real stage with its bot players,
       -- benchmark-only restarts, coverage counted over the sample; no
       -- presentation-only events are injected
-      App.cov = perf.coverage_new(perf.workload_name(ctx.stage, ctx.players))
-      App.bot = perf.stage_bot_new()
+      App.cov = perf.coverage_new(perf.workload_name(ctx.stage, ctx.players, ctx.rules), ctx.rules)
+      App.bot = perf.stage_bot_new(ctx.rules)
       ctx.auto_restart = true
       ctx.frame_for = function(world)
         return perf.stage_frame(App.bot, world)
@@ -110,6 +156,14 @@ function App.load(argv)
   if App.rc then
     ctx.player_level = App.rc.replay.player_level
     ctx.debug_hud = false
+    if App.rc.replay.rules == 2 then
+      -- a rules-2 golden starts from its recorded entry state
+      ctx.entry = {
+        carry = App.rc.replay.carry,
+        item_kinds = App.rc.replay.item_kinds,
+        seed = App.rc.replay.seed,
+      }
+    end
   end
   -- Level-format arenas: levels/arenas/<name>.lua through love.filesystem
   -- (src/sim never reads files).
@@ -598,7 +652,10 @@ function App.keypressed(key, scancode, isrepeat)
     return
   end
   App.devices:keypressed(key, scancode, isrepeat)
-  if not isrepeat then
+  -- Alt+Enter is the fullscreen shortcut, not the tally's Enter
+  local alt_enter = key == "return"
+    and (love.keyboard.isDown("lalt") or love.keyboard.isDown("ralt"))
+  if not isrepeat and not alt_enter then
     App.machine:dispatch("keypressed", key)
   end
   if key == "f3" then

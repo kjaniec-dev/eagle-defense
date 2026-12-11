@@ -21,6 +21,7 @@ local units = require("src.sim.units")
 local archetypes = require("src.sim.archetypes")
 local move = require("src.sim.move")
 local geom = require("src.sim.geom")
+local progress = require("src.sim.progress")
 
 local M = {}
 
@@ -106,9 +107,10 @@ function M.init(w, built, players)
 end
 
 -- True once the stage can no longer change its spawns or respawns: the HQ
--- is destroyed or an outcome is set (C4).
+-- is destroyed or an outcome is set (C4); under rules 2 also when every
+-- participating player is out (G5_PLAN §5.2).
 function M.terminal(w)
-  return w.outcome ~= nil or not w.hq.alive
+  return w.outcome ~= nil or not w.hq.alive or (w.prog ~= nil and progress.all_out(w))
 end
 
 -- Enemies in the tank list (dead ones included until the removals phase).
@@ -179,7 +181,11 @@ function M.spawner_phase(w, emit)
       else
         local id = w.next_tank_id
         w.next_tank_id = id + 1
-        w.tanks[#w.tanks + 1] = M.new_enemy(w, id, m.archetype, m.roster, m.x, m.y)
+        local t = M.new_enemy(w, id, m.archetype, m.roster, m.x, m.y)
+        if w.prog then
+          progress.enemy_placed(w, t, emit) -- carrier mark; before tank_spawn
+        end
+        w.tanks[#w.tanks + 1] = t
         sp.spawned = sp.spawned + 1
         sp.marker = nil
         emit(w, {
@@ -249,23 +255,33 @@ function M.remove_dead(w)
 end
 
 -- The outcome phase (tick order step 9): defeat is tested before victory,
--- so it wins, also on the deadline tick.
+-- so it wins, also on the deadline tick. Under rules 2 defeat is also "every
+-- participating player is out" (reason players_out); the HQ reason wins a
+-- same-tick tie (G5_PLAN §5.2). stage_clear and game_over then carry the
+-- scores.
 function M.outcome_phase(w, emit)
   if w.outcome then
     return
   end
+  local kind, event
   if not w.hq.alive then
-    w.outcome, w.outcome_tick = "defeat", w.tick
-    emit(w, { type = "game_over", stage = w.stage, players = w.players, reason = "hq_destroyed" })
+    kind = "game_over"
+    event = { type = kind, stage = w.stage, players = w.players, reason = "hq_destroyed" }
+  elseif w.prog and progress.all_out(w) then
+    kind = "game_over"
+    event = { type = kind, stage = w.stage, players = w.players, reason = "players_out" }
   elseif w.clear_at and w.tick >= w.clear_at then
-    w.outcome, w.outcome_tick = "victory", w.tick
-    emit(w, {
-      type = "stage_clear",
-      stage = w.stage,
-      players = w.players,
-      reason = "roster_destroyed",
-    })
+    kind = "stage_clear"
+    event = { type = kind, stage = w.stage, players = w.players, reason = "roster_destroyed" }
+  else
+    return
   end
+  w.outcome = kind == "game_over" and "defeat" or "victory"
+  w.outcome_tick = w.tick
+  if w.prog then
+    event.score = progress.scores(w)
+  end
+  emit(w, event)
 end
 
 local OUTCOME_CODE = { victory = 1, defeat = 2 }
@@ -356,8 +372,8 @@ function M.violations(w, out)
   if not hq.alive and w.outcome ~= "defeat" then
     out[#out + 1] = "outcome: HQ destroyed without defeat in the same tick (invariant 7)"
   end
-  if w.outcome == "defeat" and hq.alive then
-    out[#out + 1] = "outcome: defeat with an intact HQ"
+  if w.outcome == "defeat" and hq.alive and not (w.prog and progress.all_out(w)) then
+    out[#out + 1] = "outcome: defeat with an intact HQ and a player left (invariant 13)"
   end
   if (sp.destroyed == M.ROSTER_TOTAL) ~= (w.clear_at ~= nil) then
     out[#out + 1] = "outcome: the clear deadline must be armed exactly by the 20th removal"

@@ -149,3 +149,117 @@ describe("app.args", function()
     )
   end)
 end)
+
+describe("app.args --rules", function()
+  it("parses 1 and 2 for a stage and leaves it unset otherwise", function()
+    assert.is_nil(args.parse({}).rules)
+    assert.is_nil(args.parse({ "--stage=1" }).rules)
+    assert.are.equal(1, args.parse({ "--stage=1", "--rules=1" }).rules)
+    assert.are.equal(2, args.parse({ "--stage=2", "--players=2", "--rules=2" }).rules)
+    assert.are.equal(2, args.parse({ "--rules=2", "--stage=1" }).rules)
+  end)
+
+  it("rejects every other value with a usage error naming it and the supported set", function()
+    local bad =
+      { "0", "3", "-1", "2.5", "02", "+2", "2.0", "1e0", "0x2", "two", "", "99999999999999999999" }
+    for _, value in ipairs(bad) do
+      local ok, err = pcall(args.parse, { "--stage=1", "--rules=" .. value })
+      assert.is_false(ok, value)
+      assert.is_truthy(err:find("--rules: unsupported rules profile", 1, true), err)
+      assert.is_truthy(err:find("(supported: 1, 2)", 1, true), err)
+    end
+  end)
+
+  it("alone opens the campaign at its first stage; arenas have no rules profile", function()
+    local o = args.parse({ "--rules=2" })
+    assert.are.equal(2, o.rules)
+    assert.are.equal(args.STAGES[1], o.stage)
+    assert.are.equal(1, o.players)
+    assert.are.equal(2, args.parse({ "--rules=2", "--players=2" }).players)
+    assert.are.equal(1, args.parse({ "--rules=1" }).rules) -- the legacy stage
+    for _, bad in ipairs({
+      { "--arena=g1_arena", "--rules=1" },
+      { "--arena=g1_arena", "--rules=2" },
+      { "--smoke=10", "--script=showcase", "--rules=2" },
+    }) do
+      local ok, err = pcall(args.parse, bad)
+      assert.is_false(ok, table.concat(bad, " "))
+      assert.matches("arenas have no rules profile", err)
+    end
+  end)
+end)
+
+describe("app.args dev entry (G5_PLAN §6.5)", function()
+  it("parses --lives, --score, --level and --powerups with a stage", function()
+    local o = args.parse({
+      "--stage=2",
+      "--lives=1",
+      "--score=19800",
+      "--level=3",
+      "--powerups=helmet,shovel,clock",
+    })
+    assert.are.equal(1, o.lives)
+    assert.are.equal(19800, o.score)
+    assert.are.equal(3, o.level)
+    assert.are.same({ "helmet", "shovel", "clock" }, o.powerups)
+    assert.are.equal(args.STAGES[1], args.parse({ "--rules=2", "--lives=9" }).stage)
+    local none = args.parse({ "--stage=1" })
+    assert.is_nil(none.lives)
+    assert.is_nil(none.score)
+    assert.is_nil(none.level)
+    assert.is_nil(none.powerups)
+    assert.are.same({ "tank" }, args.parse({ "--stage=1", "--powerups=tank" }).powerups)
+  end)
+
+  it("rejects out-of-range and malformed values with a clear usage error", function()
+    local bad = {
+      { "--lives=0", "--lives expects an integer 1..9" },
+      { "--lives=10", "--lives expects an integer 1..9" },
+      { "--lives=two", "--lives expects" },
+      { "--lives=02", "--lives expects" },
+      { "--score=-1", "--score expects an integer 0..999999" },
+      { "--score=1000000", "--score expects an integer 0..999999" },
+      { "--score=1.5", "--score expects" },
+      { "--level=4", "--level expects an integer 0..3" },
+      { "--level=-1", "--level expects" },
+      { "--powerups=gun", "--powerups expects up to 3 of star" },
+      { "--powerups=star,grenade,helmet,clock", "--powerups expects up to 3 of star" },
+      { "--powerups=", "--powerups expects" },
+      { "--powerups=star,,tank", "--powerups expects" },
+      { "--powerups=Star", "--powerups expects" },
+    }
+    for _, case in ipairs(bad) do
+      local ok, err = pcall(args.parse, { "--stage=1", case[1] })
+      assert.is_false(ok, case[1])
+      assert.is_truthy(err:find(case[2], 1, true), case[1] .. ": " .. tostring(err))
+    end
+  end)
+
+  it("needs a stage (or --rules) and rules 2", function()
+    for _, opt in ipairs({ "--lives=2", "--score=5", "--level=1", "--powerups=star" }) do
+      local ok, err = pcall(args.parse, { opt })
+      assert.is_false(ok, opt)
+      assert.matches("needs a campaign stage", err)
+      assert.is_false(pcall(args.parse, { "--arena=g1_arena", opt }))
+      local ok1, err1 = pcall(args.parse, { "--stage=1", "--rules=1", opt })
+      assert.is_false(ok1, opt)
+      assert.matches("rules 2 option", err1)
+      assert.is_true(pcall(args.parse, { "--stage=1", "--rules=2", opt }))
+      assert.is_true(pcall(args.parse, { "--rules=2", opt }))
+    end
+  end)
+
+  it("takes its stages from config/campaign.lua", function()
+    assert.are.same(require("src.sim.campaign").stages(), args.STAGES)
+    assert.is_false(pcall(args.parse, { "--stage=3" }))
+  end)
+end)
+
+describe("app.args --restart-profile (G5 F5)", function()
+  it("is opt-in", function()
+    assert.is_nil(args.parse({}).restart_profile)
+    assert.is_nil(args.parse({ "--stage=1" }).restart_profile)
+    assert.is_true(args.parse({ "--restart-profile" }).restart_profile)
+    assert.is_true(args.parse({ "--stage=1", "--restart-profile" }).restart_profile)
+  end)
+end)

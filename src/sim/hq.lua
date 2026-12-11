@@ -19,6 +19,42 @@ local M = {}
 local T = units.TANK
 M.SIZE = T
 
+-- The HQ enclosure (G5_PLAN §5.6.1): the single source, identical in every
+-- campaign stage (level.lua requires it brick at load and re-exports it as
+-- HQ_ENCLOSURE; the shovel converts exactly these blocks). Eight half-tile
+-- blocks, (column, row) 0-based, in list order. Each block is 2 x 2 cells,
+-- the box 128 x 128 u at (128 c, 128 r); together 32 cells around the HQ
+-- box (half-tile (12, 24), cells x 24-27, y 48-51).
+M.ENCLOSURE = {
+  { 11, 23 },
+  { 12, 23 },
+  { 13, 23 },
+  { 14, 23 },
+  { 11, 24 },
+  { 14, 24 },
+  { 11, 25 },
+  { 14, 25 },
+}
+
+-- Cells per half-tile block side.
+local BLOCK_CELLS = math.floor(units.SNAP / units.CELL)
+
+-- The 32 enclosure cells as 1-based row-major indices into a cell array
+-- (index = row * units.CELLS + column + 1), in ascending order.
+function M.enclosure_cells()
+  local n = units.CELLS
+  local out = {}
+  for _, b in ipairs(M.ENCLOSURE) do
+    for dr = 0, BLOCK_CELLS - 1 do
+      for dc = 0, BLOCK_CELLS - 1 do
+        out[#out + 1] = (b[2] * BLOCK_CELLS + dr) * n + b[1] * BLOCK_CELLS + dc + 1
+      end
+    end
+  end
+  table.sort(out)
+  return out
+end
+
 -- True when the box overlaps the HQ of world w (false without an HQ).
 function M.overlaps(w, x, y, bw, bh)
   local hq = w.hq

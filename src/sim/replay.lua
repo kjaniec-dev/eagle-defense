@@ -21,11 +21,24 @@
 --     players = 1 | 2,
 --     stage_id = "8 hex",      -- required: src/sim/level.stage_id
 -- A 1P stage replay must not contain any P2 input.
+--
+-- G5 header fields (G5_PLAN §7.1, additive: the format stays 1):
+--     rules = 1 | 2,           -- optional; absent means 1 (the frozen G4
+--                              -- behaviour); validated by src/sim/rules.lua.
+--                              -- Arena replays must not carry it; 2 needs `stage`
+--     carry = { [slot] = { lives, score, level, kills = {4}, pickups } },
+--                              -- optional, rules 2 only; keys exactly the
+--                              -- participating slots; excludes player_level
+--     item_kinds = { "helmet", ... },  -- optional, rules 2 only; <= 3 kinds
+-- A rules-1 stage replay contains neither carry nor item_kinds.
 
 local sim = require("src.sim.sim")
 local arena_mod = require("src.sim.arena")
 local level = require("src.sim.level")
 local world_mod = require("src.sim.world")
+local rules_mod = require("src.sim.rules")
+local tuning_mod = require("src.sim.tuning")
+local campaign = require("src.sim.campaign")
 
 local M = {}
 
@@ -110,15 +123,37 @@ function M.expand(runs)
   return codes
 end
 
--- Structural validation. Returns true, or nil and a message.
-function M.check(replay)
+-- The rules profile of a replay (absent = 1), or nil and an error message
+-- that names the value and the supported set.
+function M.rules_of(replay)
+  local profile, err = rules_mod.resolve(replay.rules)
+  if not profile then
+    return nil, "replay: " .. err
+  end
+  return profile
+end
+
+-- Structural validation. Returns true, or nil and a message. `active` (the
+-- tuning, { values, ... }; default the committed tuning) supplies the bounds
+-- of a rules-2 carry (max_lives, score_max).
+function M.check(replay, active)
   if type(replay) ~= "table" then
     return nil, "replay: table expected"
   end
   if replay.format ~= M.FORMAT then
     return nil, "replay: unsupported format " .. tostring(replay.format)
   end
+  local profile, rules_err = M.rules_of(replay)
+  if not profile then
+    return nil, rules_err
+  end
   local stage = replay.stage ~= nil
+  if not stage and replay.rules ~= nil then
+    return nil, "replay: an arena replay must not carry rules (a rules profile needs a stage)"
+  end
+  if profile ~= 2 and (replay.carry ~= nil or replay.item_kinds ~= nil) then
+    return nil, "replay: carry and item_kinds belong to rules 2 stage replays"
+  end
   local required = stage and { "name", "tuning_id" } or { "name", "arena", "tuning_id" }
   for _, k in ipairs(required) do
     if type(replay[k]) ~= "string" then
@@ -158,6 +193,22 @@ function M.check(replay)
   end
   if replay.arena_id ~= nil and not is_hex8(replay.arena_id) then
     return nil, "replay: arena_id must be 8 hex digits"
+  end
+  if replay.carry ~= nil then
+    if lv ~= nil then
+      return nil, "replay: carry and player_level are mutually exclusive"
+    end
+    local values = (active or tuning_mod.load()).values
+    local ok, carry_err = campaign.check_carry(replay.carry, replay.players, values)
+    if not ok then
+      return nil, "replay: " .. carry_err
+    end
+  end
+  if replay.item_kinds ~= nil then
+    local ok, kinds_err = campaign.check_item_kinds(replay.item_kinds)
+    if not ok then
+      return nil, "replay: " .. kinds_err
+    end
   end
   if type(replay.frames) ~= "table" or type(replay.checkpoints) ~= "table" then
     return nil, "replay: frames and checkpoints required"
@@ -237,22 +288,19 @@ end
 -- or nil and an error message.
 function M.run(replay, active, opts)
   opts = opts or {}
-  local ok, err = M.check(replay)
+  local ok, err = M.check(replay, active)
   if not ok then
     return nil, err
   end
-  if replay.tuning_id ~= active.id or replay.tuning_version ~= active.version then
+  -- The id is per rules profile (G5_PLAN §7.2): rules 1 hashes the G1-G4 key
+  -- set only, so a legacy replay never depends on the G5 keys.
+  local want_id = tuning_mod.id_for(active, M.rules_of(replay))
+  if replay.tuning_id ~= want_id or replay.tuning_version ~= active.version then
     return nil,
       (
         "replay %s: tuning_id mismatch (recorded %s v%d, active %s v%d); regenerate it with "
         .. "tools/update_goldens.lua if the tuning change is intended"
-      ):format(
-        replay.name,
-        replay.tuning_id,
-        replay.tuning_version,
-        active.id,
-        active.version
-      )
+      ):format(replay.name, replay.tuning_id, replay.tuning_version, want_id, active.version)
   end
   local built, arena_err = M.resolve(replay, opts)
   if not built then
@@ -264,15 +312,25 @@ function M.run(replay, active, opts)
     seed = replay.seed,
     player_level = replay.player_level,
     players = replay.players,
+    rules = replay.rules,
+    carry = replay.carry,
+    item_kinds = replay.item_kinds,
   })
   local codes = M.expand(replay.frames)
   local checkpoints = {}
   local every = replay.checkpoint_every
   local prev = world_mod.copy_cells(w.cells)
   for i, code in ipairs(codes) do
+    local before = w.prog and world_mod.bullet_counts(w) or nil
     sim.step(w, M.decode_frame(code))
+    local events = w.events:drain()
     local bad = sim.violations(w)
-    for _, p in ipairs(world_mod.terrain_violations(prev, w.cells)) do
+    if before then -- rules 2: invariant 4b needs the tick's shots (F1)
+      for _, p in ipairs(world_mod.bullet_rise_violations(w, before, events)) do
+        bad[#bad + 1] = p
+      end
+    end
+    for _, p in ipairs(world_mod.terrain_violations(prev, w.cells, events)) do
       bad[#bad + 1] = p
     end
     for j = 1, #prev do
@@ -286,7 +344,6 @@ function M.run(replay, active, opts)
           table.concat(bad, "; ")
         )
     end
-    local events = w.events:drain()
     if opts.on_tick then
       opts.on_tick(w, w.tick, events)
     end
@@ -331,7 +388,20 @@ end
 -- A new recording for live play (src/app). Tagged debug_tuned when the
 -- tuning was modified with the F5 overlay. New recordings always carry the
 -- arena identity and the players' level (clarifications C2, C3); stage
--- recordings carry stage, players and stage_id instead (G4 C5).
+-- recordings carry stage, players and stage_id instead (G4 C5). G5 stage
+-- recordings add rules, the entry carry and item_kinds when present
+-- (independent copies; legacy recordings are unchanged).
+local function copy_plain(v)
+  if type(v) ~= "table" then
+    return v
+  end
+  local out = {}
+  for k, x in pairs(v) do
+    out[k] = copy_plain(x)
+  end
+  return out
+end
+
 function M.new_recording(meta)
   local where = meta.stage and ("stage %02d (%dP)"):format(meta.stage, meta.players)
     or ("the " .. tostring(meta.arena) .. " arena")
@@ -344,6 +414,9 @@ function M.new_recording(meta)
     stage = meta.stage,
     players = meta.players,
     stage_id = meta.stage_id,
+    rules = meta.rules,
+    carry = copy_plain(meta.carry),
+    item_kinds = copy_plain(meta.item_kinds),
     player_level = meta.player_level,
     seed = meta.seed,
     tuning_id = meta.tuning_id,

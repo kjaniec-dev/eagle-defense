@@ -34,9 +34,12 @@
 -- the F5 tuning editor is a debug overlay that may cover the right panel.
 
 local atlas = require("src.render.atlas")
-local palette = require("src.render.palette")
+local progress_fx = require("src.render.progress_fx")
 local anim = require("src.render.anim")
 local text = require("src.ui.text")
+local widgets = require("src.ui.widgets")
+local faction = require("src.ui.faction")
+local overlays = require("src.ui.overlays")
 local terrain = require("src.sim.terrain")
 
 local M = {}
@@ -47,30 +50,7 @@ M.PANELS = {
   { slot = 2, x = 480, y = 4, w = 156, h = 352 },
 }
 
-M.FACTION = {
-  {
-    name = "PLAYER ONE",
-    badge = "p1",
-    star = "p1",
-    hi = "gold5",
-    mid = "gold4",
-    lo = "gold3",
-    dim = "gold2",
-    deep = "gold1",
-    label = "gold3", -- secondary labels in the faction tint (R2-05)
-  },
-  {
-    name = "PLAYER TWO",
-    badge = "p2",
-    star = "p2",
-    hi = "teal5",
-    mid = "teal4",
-    lo = "teal3",
-    dim = "teal2",
-    deep = "teal1",
-    label = "teal3", -- secondary labels in the faction tint (R2-05)
-  },
-}
+M.FACTION = faction
 
 -- Panel-local widget boxes { name, x, y, w, h } (live widgets always;
 -- preview widgets only in preview mode). The layout test measures the
@@ -89,14 +69,21 @@ M.LIVE = {
   { "plate", 6, 230, 144, 70 },
   { "footer", 6, 308, 144, 38 },
 }
+-- Rules-2 player widgets (G5_PLAN §8.1): they replace the arena counters
+-- (shots .. accuracy) below the shell block.
+M.LIVE2 = {
+  { "score", 6, 126, 144, 26 },
+  { "lives", 6, 158, 144, 16 },
+  { "effects", 6, 178, 144, 16 },
+  { "kills", 6, 198, 144, 24 },
+}
 M.PREVIEW = {
   { "score", 6, 230, 144, 40 },
   { "lives", 6, 274, 144, 26 },
   { "reserve", 6, 308, 144, 38 },
 }
 
--- Neutral secondary label tone (R2-05; was metal4, 2.6 : 1 on the panel).
-M.LABEL = "metal5"
+M.LABEL = widgets.LABEL
 
 -- Environment label from the terrain the arena was loaded with (R2-06;
 -- presentation state `terrain_at_load`, so destruction never changes it).
@@ -160,60 +147,16 @@ function M.accuracy(shots, hits)
   return math.max(0, math.min(100, math.floor(hits * 100 / shots + 0.5)))
 end
 
-local function box(list, name)
-  for _, b in ipairs(list) do
-    if b[1] == name then
-      return b
-    end
-  end
-end
+local box = widgets.box
 M.box = box
-
-local function rect(lg, color, x, y, w, h)
-  palette.set(lg, color)
-  lg.rectangle("fill", x, y, w, h)
-end
-
--- Secondary label (small face): a caption, counter name or hint.
-local function label(lg, s, x, y, color)
-  return text.draw(lg, s, x, y, "small", color or M.LABEL, { role = "label" })
-end
-
--- Primary value with the void drop shadow.
-local function value(lg, s, x, y, face, color)
-  return text.draw(lg, s, x, y, face, color, { shadow = "void", role = "value" })
-end
-
-local function value_right(lg, s, x_right, y, face, color)
-  return text.draw_right(lg, s, x_right, y, face, color, { shadow = "void", role = "value" })
-end
-
-local function ui(lg, name, variant, x, y)
-  lg.setColor(1, 1, 1, 1)
-  lg.draw(atlas.image(atlas.UI), atlas.quad(name, variant, "up", 1, atlas.UI), x, y)
-end
-
--- A recessed well: dark fill, shadowed top-left, lit bottom-right.
-local function well(lg, x, y, w, h)
-  rect(lg, "void", x, y, w, h)
-  rect(lg, "ink", x + 1, y + 1, w - 2, h - 2)
-  rect(lg, "asph3", x + 1, y + h - 1, w - 1, 1)
-  rect(lg, "asph3", x + w - 1, y + 1, 1, h - 1)
-end
-
-local function divider(lg, x, y, w, f)
-  rect(lg, "void", x, y, w, 1)
-  rect(lg, "asph3", x, y + 1, w, 1)
-  rect(lg, f.dim, x, y, 12, 1)
-end
-
-local function pad(n, digits)
-  local s = tostring(math.max(0, math.floor(n)))
-  if #s > digits then
-    return string.rep("9", digits)
-  end
-  return string.rep("0", digits - #s) .. s
-end
+local rect = widgets.rect
+local label = widgets.label
+local value = widgets.value
+local value_right = widgets.value_right
+local ui = widgets.ui
+local well = widgets.well
+local divider = widgets.divider
+local pad = widgets.pad
 M.pad = pad
 
 -- The panel frame: a bevelled steel slab with a faction stripe on top.
@@ -257,7 +200,13 @@ local function shell_kind(w, t)
   return "player", "STANDARD"
 end
 
-local function draw_player(lg, st, p, t, f)
+local draw_prog_block
+
+-- `pp` (optional): the player's rules-2 progression entry (world.prog.players
+-- [slot]); with it the arena counters give way to score, lives, the effect
+-- row and the kills (G5_PLAN §8.1). `t` is the player's tank, or a stand-in
+-- for a player that is out and has no tank.
+local function draw_player(lg, st, p, t, f, pp)
   local w, pr = st.world, st.pres
   local x0, y0 = p.x, p.y
   -- header
@@ -289,7 +238,11 @@ local function draw_player(lg, st, p, t, f)
   end
   -- status
   local status, scol = "READY", f.hi
-  if blocked then
+  if pp and pp.out then
+    -- white on a red plate: a primary value stays brighter than the labels
+    rect(lg, "red", x0 + 58, y0 + 36, text.width("OUT", "big") + 4, 11)
+    status, scol = "OUT", "white"
+  elseif blocked then
     status, scol = "BLOCKED", "orange"
   elseif not t.present then
     status, scol = "RESPAWN", "foam"
@@ -326,6 +279,10 @@ local function draw_player(lg, st, p, t, f)
     end
   end
   divider(lg, x0 + 6, y0 + 120, 144, f)
+  if pp then
+    draw_prog_block(lg, st, p, t, f, pp)
+    return
+  end
   -- counters
   local s = pr.stats[t.id] or { shots = 0, hits = 0, cells = 0 }
   local stage = w.mode == "campaign"
@@ -354,9 +311,110 @@ local function draw_player(lg, st, p, t, f)
   divider(lg, x0 + 6, y0 + 224, 144, f)
 end
 
+-- Effect icons (items atlas) are deferred to the end of the HUD and drawn in
+-- one run, so their texture switches cost one batch instead of one each
+-- (G5_PLAN §12: LÖVE batches consecutive draws of one texture; the HUD is
+-- about 30 of the 100 draw calls). A fixed pool: nothing is allocated per
+-- frame.
+local icons = {}
+local icon_count = 0
+
+local function defer_icon(variant, x, y)
+  icon_count = icon_count + 1
+  local e = icons[icon_count]
+  if not e then
+    e = {}
+    icons[icon_count] = e
+  end
+  e.variant, e.x, e.y = variant, x, y
+end
+
+local function flush_icons(lg)
+  for i = 1, icon_count do
+    local e = icons[i]
+    ui(lg, "hud_effect", e.variant, e.x, e.y, atlas.ITEMS)
+  end
+  icon_count = 0
+end
+
+-- Rules-2 player block (G5_PLAN §8.1), panel-local boxes M.LIVE2: score (six
+-- digits, the next extra life), lives (icon and xN, OUT when eliminated),
+-- the effect row (helmet icon and a bar of tank.shield out of helmet_ticks)
+-- and the four stage kill counts by archetype. Drawn in three passes (every
+-- rectangle, then every ui-atlas sprite and glyph, then the deferred items
+-- icons) to keep the batch count low; nothing overlaps, so the order does
+-- not change what is seen.
+draw_prog_block = function(lg, st, p, t, f, pp)
+  local w = st.world
+  local x0, y0 = p.x, p.y
+  local sb, lb = box(M.LIVE2, "score"), box(M.LIVE2, "lives")
+  local eb, kb = box(M.LIVE2, "effects"), box(M.LIVE2, "kills")
+  local sx, sy = x0 + sb[2], y0 + sb[3]
+  local lx, ly = x0 + lb[2], y0 + lb[3]
+  local ex, ey = x0 + eb[2], y0 + eb[3]
+  local kx0, ky = x0 + kb[2], y0 + kb[3]
+  local shield = t.shield or 0
+  -- pass 1: rectangles
+  well(lg, sx, sy, sb[4], sb[5])
+  widgets.bar(lg, ex + 14, ey + 4, 84, 8, shield / w.tuning.helmet_ticks, f.lo, f.hi)
+  well(lg, kx0, ky, kb[4], kb[5])
+  divider(lg, x0 + 6, y0 + 224, 144, f)
+  if pp.out then
+    rect(lg, "red", lx + 44, ly + 2, text.width("OUT", "big") + 4, 11)
+  end
+  -- pass 2: ui atlas
+  label(lg, "SCORE", sx + 6, sy + 4)
+  label(lg, ("1UP AT %d"):format(pp.next_extra), sx + 6, sy + 14, f.label)
+  value_right(lg, pad(pp.score, 6), sx + sb[4] - 6, sy + 8, "num", "white")
+  label(lg, "LIVES", lx, ly + 5)
+  if pp.out then
+    value(lg, "OUT", lx + 46, ly + 4, "big", "white")
+  else
+    ui(lg, "icon", "life_" .. f.badge, lx + 44, ly + 3)
+    value(lg, "x" .. pp.lives, lx + 56, ly + 4, "big", "white")
+  end
+  label(lg, "SHIELD", ex + 102, ey + 6)
+  for i, a in ipairs(overlays.ARCHETYPES) do
+    local kx = kx0 + 4 + (i - 1) * 35
+    label(lg, a.short, kx, ky + 4, f.label)
+    value(lg, pad(pp.stage_kills[i], 2), kx, ky + 12, "big", "white")
+  end
+  -- pass 3: the helmet icon, with the other items icons at the end of the HUD
+  if shield > 0 then
+    defer_icon("helmet", ex, ey + 3)
+  end
+end
+
 local function minutes(ticks)
   local s = math.floor(ticks / 60)
   return ("%02d:%02d"):format(math.floor(s / 60) % 100, s % 60)
+end
+
+-- The global effect bars of a rules-2 stage plate (G5_PLAN §8.1): the Clock
+-- (ice) and the Shovel (steel; it flashes in its last shovel_warning_ticks,
+-- progress_fx.shovel_bar_color, honouring the flash mode: full white/orange,
+-- reduced orange/red, off a steady orange). Fills derive from the sim
+-- counters prog.clock and prog.shovel.left only. The bars (rectangles) are
+-- drawn first so the plate's text and icons follow them in their own runs.
+local function draw_effect_bars(lg, st, bx, by)
+  local w = st.world
+  local prog, tu = w.prog, w.tuning
+  local flash = st.flash or "full"
+  widgets.bar(lg, bx + 18, by + 1, 88, 7, prog.clock / tu.clock_ticks, "ice2", "ice3")
+  local left = prog.shovel.left
+  local color = progress_fx.shovel_bar_color(left, tu.shovel_warning_ticks, w.tick, flash)
+  widgets.bar(lg, bx + 18, by + 13, 88, 7, left / tu.shovel_ticks, color, nil)
+  if prog.clock > 0 then
+    defer_icon("clock", bx + 6, by)
+  end
+  if left > 0 then
+    defer_icon("shovel", bx + 6, by + 12)
+  end
+end
+
+local function draw_effect_labels(lg, bx, by, bw)
+  label(lg, "CLOCK", bx + bw - 6 - text.width("CLOCK", "small"), by + 2)
+  label(lg, "SHOVEL", bx + bw - 6 - text.width("SHOVEL", "small"), by + 14)
 end
 
 -- Left plate: the arena; right plate: the field state. Footers: time and
@@ -367,6 +425,9 @@ local function draw_plates(lg, st, p, slot, f)
   local b = box(M.LIVE, "plate")
   local bx, by = x0 + b[2], y0 + b[3]
   well(lg, bx, by, b[4], b[5])
+  if w.prog and w.mode == "campaign" and slot == 1 then
+    draw_effect_bars(lg, st, bx, by + 42) -- rectangles first (batching)
+  end
   if w.mode == "campaign" and slot == 1 then
     -- the live stage plate (G4)
     ui(lg, "icon", "flag", bx + 6, by + 6)
@@ -374,9 +435,15 @@ local function draw_plates(lg, st, p, slot, f)
     value_right(lg, pad(w.stage, 2), bx + b[4] - 6, by + 5, "num", "white")
     value(lg, st.stage_name or "", bx + 6, by + 20, "big", "white")
     label(lg, M.environment(st.pres.terrain_at_load), bx + 6, by + 32, f.label)
-    label(lg, "TIME", bx + 6, by + 46)
-    value_right(lg, minutes(w.tick), bx + b[4] - 6, by + 43, "num", "white")
-    label(lg, w.players == 2 and "2 PLAYERS" or "1 PLAYER", bx + 6, by + 58)
+    if w.prog then
+      -- G5: the global effect bars (drawn above) replace the time and the
+      -- player count
+      draw_effect_labels(lg, bx, by + 42, b[4])
+    else
+      label(lg, "TIME", bx + 6, by + 46)
+      value_right(lg, minutes(w.tick), bx + b[4] - 6, by + 43, "num", "white")
+      label(lg, w.players == 2 and "2 PLAYERS" or "1 PLAYER", bx + 6, by + 58)
+    end
   elseif w.mode == "campaign" then
     -- the live enemy reserve (G4)
     local n = M.stage_numbers(w)
@@ -504,6 +571,7 @@ local function draw_preview(lg, p, slot, f)
 end
 
 function M.draw(lg, st)
+  local prog = st.world.prog -- rules-2 stage (G5); nil in arenas and rules-1 stages
   for _, p in ipairs(M.PANELS) do
     local f = M.FACTION[p.slot]
     frame(lg, p, f)
@@ -513,20 +581,28 @@ function M.draw(lg, st)
         t = tk
       end
     end
+    local pp = prog and prog.players[p.slot]
+    if not t and pp then
+      -- a player that is out has no tank: a stand-in shows OUT
+      t = { id = p.slot, kind = "player", slot = p.slot, present = false, level = 0, hits = 0 }
+    end
     if t then
-      draw_player(lg, st, p, t, f)
+      draw_player(lg, st, p, t, f, pp)
     end
     draw_plates(lg, st, p, p.slot, f)
-    if st.hud_preview then
+    if st.hud_preview and not prog then
       draw_preview(lg, p, p.slot, f)
     end
   end
-  if st.hud_preview then
+  if st.hud_preview and not prog then
     rect(lg, "orange", 232, 6, 176, 13)
     rect(lg, "void", 233, 7, 174, 11)
     text.draw(lg, "HUD PREVIEW - FIXTURE DATA", 242, 9, "big", "orange", { role = "value" })
   end
-  if st.world.outcome then
+  flush_icons(lg)
+  if st.overlay then
+    overlays.draw(lg, st.overlay) -- G5: tally, game over, campaign complete
+  elseif st.world.outcome then
     M.draw_result(lg, st.world.outcome)
   end
   lg.setColor(1, 1, 1, 1)

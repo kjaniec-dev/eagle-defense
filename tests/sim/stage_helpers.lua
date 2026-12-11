@@ -8,6 +8,7 @@ local sim = require("src.sim.sim")
 local level = require("src.sim.level")
 local levels = require("tools.lib.levels")
 local stage = require("src.sim.stage")
+local progress = require("src.sim.progress")
 local world_mod = require("src.sim.world")
 local H = require("tests.sim.helpers")
 
@@ -42,6 +43,25 @@ function S.map(edits)
   return rows
 end
 
+-- Writes `str` into row r (1-based) at column c (0-based) of `rows`.
+function S.put(rows, r, c, str)
+  local row = rows[r]
+  rows[r] = row:sub(1, c) .. str .. row:sub(c + #str + 1)
+end
+
+-- A campaign map in which player 1 (half-tile columns 8-9, rows 24-25) is
+-- walled in by steel: its tank can never leave its own tile (4, 12), so
+-- that tile is the only placement candidate of a power-up.
+function S.walled_p1_map()
+  local rows = S.map()
+  S.put(rows, 24, 8, "SS")
+  S.put(rows, 25, 7, "S")
+  S.put(rows, 26, 7, "S")
+  S.put(rows, 25, 10, "S")
+  S.put(rows, 26, 10, "S")
+  return rows
+end
+
 -- Level text for `rows` with an optional roster and sequence.
 function S.text(rows, opts)
   opts = opts or {}
@@ -73,7 +93,9 @@ end
 -- A stage world. opts: rows (26 half-tile rows, default S.map()), roster,
 -- sequence, id, players (default 1), seed (default 1), tuning (overrides),
 -- player_level, spawner = false (no marker begins: the first one is
--- pushed far beyond any test), stage (a real level id: levels/NN.lua).
+-- pushed far beyond any test), stage (a real level id: levels/NN.lua),
+-- rules (1 | 2), carry and item_kinds (rules 2: the entry state of a G5
+-- stage; carry and player_level are mutually exclusive).
 function S.world(opts)
   opts = opts or {}
   local built
@@ -90,6 +112,9 @@ function S.world(opts)
     seed = opts.seed or 1,
     players = opts.players or 1,
     player_level = opts.player_level,
+    rules = opts.rules,
+    carry = opts.carry,
+    item_kinds = opts.item_kinds,
   })
   if opts.spawner == false then
     w.spawner.cooldown = 1000000000
@@ -117,8 +142,67 @@ function S.enemy(w, archetype, x, y, opts)
   t.ai_turn = opts.turn or 1000000000
   t.ai_fire_in = opts.fire_in or 1000000000
   t.test_hold = opts.hold or nil
+  if w.prog then
+    -- as the spawner does: roster positions 4, 11 and 18 are carriers (rules 2)
+    progress.enemy_placed(w, t, world_mod.emit)
+  end
   w.tanks[#w.tanks + 1] = t
   return t
+end
+
+-- Advances the roster by n entries as if n enemies had spawned and been
+-- destroyed, so the next S.enemy (or marker) is roster position n + 1
+-- (a way to reach the carrier positions 4, 11 and 18).
+function S.skip_roster(w, n)
+  local sp = w.spawner
+  sp.next = sp.next + n
+  sp.spawned = sp.spawned + n
+  sp.destroyed = sp.destroyed + n
+end
+
+-- The player tank of `slot` (nil when it does not exist).
+function S.player(w, slot)
+  for _, t in ipairs(w.tanks) do
+    if t.kind == "player" and t.slot == slot then
+      return t
+    end
+  end
+end
+
+-- A player bullet inserted directly (the tank may be absent or out).
+function S.player_bullet(w, slot, x, y, dir, speed)
+  local b = {
+    id = w.next_bullet_id,
+    owner = slot,
+    faction = "player",
+    x = x,
+    y = y,
+    size = w.tuning.bullet_size,
+    dir = dir,
+    speed = speed,
+    alive = true,
+  }
+  w.next_bullet_id = w.next_bullet_id + 1
+  w.bullets[#w.bullets + 1] = b
+  return b
+end
+
+-- A player bullet that reaches enemy e from the left in the next tick.
+function S.shoot_enemy(w, slot, e)
+  return S.player_bullet(w, slot, e.x - 37, e.y + 100, "right", 17)
+end
+
+-- A hostile bullet (owned by enemy `shooter`) that reaches tank t from the
+-- left in the next tick.
+function S.shoot_player(w, shooter, t)
+  return H.add_bullet(w, shooter.id, t.x - 37, t.y + 100, "right", 17)
+end
+
+-- Steps until the player's shield is gone.
+function S.unshield(w, t)
+  while t.shield > 0 do
+    S.run(w, 1, nil)
+  end
 end
 
 -- The tank with id `id` (or nil).
@@ -130,9 +214,23 @@ function S.tank(w, id)
   end
 end
 
--- Steps n ticks with every invariant asserted after each tick; returns all
--- events. Tracks the roster at event level in `track` (optional table):
--- spawned[id], removed[id] and the error list.
+-- A rules-2 carry entry: lives, score, level, kills ({4}, default zeros),
+-- pickups (default 0).
+function S.carry(lives, score, level_, kills, pickups)
+  return {
+    lives = lives,
+    score = score or 0,
+    level = level_ or 0,
+    kills = kills or { 0, 0, 0, 0 },
+    pickups = pickups or 0,
+  }
+end
+
+-- Steps n ticks with every invariant asserted after each tick (rules 2 adds
+-- the progression invariants 11-13 through world.violations and the bullet
+-- count transition 4b, G5_PLAN §5.9); returns all events. Tracks the roster
+-- at event level in `track` (optional table): spawned[id], removed[id] and
+-- the error list.
 function S.run(w, n, frame_of, track)
   local all = {}
   for _ = 1, n do
@@ -141,6 +239,7 @@ function S.run(w, n, frame_of, track)
       f = frame_of(w.tick + 1)
     end
     local prev = world_mod.copy_cells(w.cells)
+    local before = world_mod.bullet_counts(w)
     local held = {}
     for _, t in ipairs(w.tanks) do
       if t.test_hold then
@@ -152,8 +251,13 @@ function S.run(w, n, frame_of, track)
     for _, t in ipairs(held) do
       t.ai_dir, t.ai_blocked = t.facing, false
     end
-    H.assert_invariants(w, prev)
-    for _, e in ipairs(w.events:drain()) do
+    local tick_events = w.events:drain()
+    H.assert_invariants(w, prev, tick_events)
+    if w.prog then
+      local v = world_mod.bullet_rise_violations(w, before, tick_events)
+      assert(#v == 0, ("tick %d: %s"):format(w.tick, table.concat(v, "; ")))
+    end
+    for _, e in ipairs(tick_events) do
       all[#all + 1] = e
       if track then
         S.track(track, e)

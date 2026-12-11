@@ -15,6 +15,13 @@
 --               full-bright frame; off: none)
 --   beacon      the showcase HQ emblem's lamp: a slow pulse (steady with
 --               flash reduced or off)
+--   powerup     G5: the uncollected power-up (above the canopy, never
+--               concealed), frame = the icon's pulse frame
+--   carrier     G5: a power-up carrier enemy, frame 1 on its red look and
+--               2 on its white or crimson look (a transient: none with
+--               flash off); concealed like any tank
+--   shield      G5: a shielded player tank (steady cool glow); concealed
+--               like any tank
 -- `emissive` entries are bloom sources (colour 0..1 per channel, radius in
 -- emissive texels of 4 x 4 canvas pixels).
 
@@ -131,6 +138,21 @@ return {
         { 24, 2, 2, 0.6 },
         { 18, 1, 1, 0.3 },
       },
+    },
+    powerup = {
+      transient = false,
+      color = { 1.0, 0.45, 0.3 },
+      frames = { { 20, 1, 1, 0.5 }, { 22, 2, 1, 0.7 } },
+    },
+    carrier = {
+      transient = true,
+      color = { 1.0, 0.3, 0.25 },
+      frames = { { 16, 1, 1, 0.4 }, { 18, 2, 1, 0.6 } },
+    },
+    shield = {
+      transient = false,
+      color = { 0.75, 0.9, 1.0 },
+      frames = { { 16, 1, 1, 0.3 } },
     },
     beacon = {
       transient = false,

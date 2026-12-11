@@ -7,11 +7,14 @@
 --               and the animated layer (water, foam, ice glints)
 --     decals    rubble and scorch marks (own palette group, fading by dither)
 --     shadows   tank drop shadows as a fixed void checkerboard (shader-off, C2)
---     tanks     R1 sprites, track frames, dummy hit flashes
+--     tanks     R1 sprites, track frames, dummy hit flashes; G5: carrier
+--               flash and Clock tint (derived tint images), shield rings
 --     bullets   projectile sprites and trails
 --     fx_below  particles that are not clear of the forest (C3)
 --     forest    the canopy (above tanks and bullets, G2-D5)
---     effects   particles clear of the forest; blocked-respawn markers
+--     effects   particles clear of the forest; blocked-respawn markers;
+--               G5: the uncollected power-up (the only thing above the
+--               forest) and the grenade flash
 --     bullets_over  projectiles again, over the effects, on non-forest
 --               cells only (T3: no effect hides a visible projectile)
 --   post        one plain blit of the world into screen.canvas (`replace`)
@@ -39,6 +42,8 @@ local lights = require("src.render.lights")
 local lighting = require("config.lighting")
 local terrain_codes = require("src.sim.terrain")
 local skin_flash = require("src.render.skin_flash")
+local items_view = require("src.render.items_view")
+local progress_fx = require("src.render.progress_fx")
 
 local M = {}
 
@@ -46,6 +51,8 @@ local world_canvas, post, last_terrain
 local forest_for, forest_mesh -- the forest mesh of one presentation state
 local skins_for -- the presentation state whose skin flashes were built
 local post_opts = {} -- post stack options (fault injection), set by the app
+local pu_box = {} -- reusable canvas box of the power-up (G5)
+local lit_tanks = {} -- reusable view of the tanks that can emit light (G5)
 
 local FX = atlas.FX
 
@@ -128,7 +135,18 @@ function M.PAINTERS.ground(d)
   local tv = d.p.terrain
   terrain_view.sync(tv, lg, d.w.cells)
   terrain_view.draw_static(tv, lg, x0, y0)
-  terrain_view.draw_animated(tv, lg, d.w.cells, d.w.tick, x0, y0)
+  local warn
+  if d.w.prog then
+    -- G5 F4: the shovel warning blink, only over steel enclosure cells
+    warn = progress_fx.shovel_warning(
+      d.p.warn,
+      d.w.prog.shovel,
+      d.w.tuning.shovel_warning_ticks,
+      d.w.tick,
+      d.p.fx.flash
+    )
+  end
+  terrain_view.draw_animated(tv, lg, d.w.cells, d.w.tick, x0, y0, warn)
 end
 
 function M.PAINTERS.decals(d)
@@ -200,6 +218,9 @@ function M.PAINTERS.tanks(d)
   local fimg = fx_img(d)
   draw_decor(d, units)
   local skins = d.p.skins
+  local prog = d.w.prog
+  local clock = prog and prog.clock or 0
+  local flash = d.p.fx.flash
   for _, t in ipairs(d.view.tanks) do
     local name, variant, dir = tank_sprite(t, skins)
     local s = atlas.sprite(name)
@@ -208,6 +229,7 @@ function M.PAINTERS.tanks(d)
     local hf = t.kind ~= "player" and fx.hitflash_frame(d.p.fx, t.id)
     -- skins and G4 enemies have no hit flash in the frozen fx atlas
     local derived = t.kind == "enemy" or (skins and skins[t.id])
+    local ramp = prog and progress_fx.tank_ramp(t, d.w.tick, flash, clock)
     if hf and derived and d.silhouette then
       -- a derived flash has the sprite's own silhouette
       local frame = anim.track_frame(d.p.anim, t.id, s.frames)
@@ -218,10 +240,22 @@ function M.PAINTERS.tanks(d)
       lg.draw(img, q, x, y)
     elseif hf then
       lg.draw(fimg, fxquad("hitflash_" .. name, dir, hf), x, y)
+    elseif ramp and not d.silhouette then
+      -- G5: a carrier's flash or the Clock's ice tint, derived from the
+      -- frozen units sprite, with the live track frame. It is part of the
+      -- tank's own layer: under the forest canopy it shows nothing.
+      local frame = anim.track_frame(d.p.anim, t.id, s.frames)
+      local img, q = skin_flash.tint_quad(name, variant, dir, ramp, frame)
+      lg.draw(img, q, x, y)
     else
       local frame = anim.track_frame(d.p.anim, t.id, s.frames)
       lg.draw(units, atlas.quad(name, variant, dir, frame), x, y)
     end
+  end
+  if prog and not d.silhouette then
+    -- (the erase pass draws every items silhouette in one run, after its
+    -- layers: items_view.draw_erase)
+    items_view.draw_shields(d)
   end
 end
 
@@ -383,6 +417,13 @@ function M.PAINTERS.forest(d)
 end
 
 function M.PAINTERS.effects(d)
+  if d.w.prog then
+    -- G5 (F4): the power-up is the one thing drawn above the canopy
+    if not d.silhouette then
+      items_view.draw_powerup(d)
+    end
+    items_view.draw_grenade_flash(d)
+  end
   draw_particles(d, "above")
   draw_markers(d, "above")
 end
@@ -421,7 +462,26 @@ local function collect_lights(d)
     bullets[i] = nil
   end
   local s = d.settings
+  local tanks, pu = nil, nil
+  if d.w.prog then
+    -- G5: carriers and shielded tanks (concealed by their own box) and the
+    -- power-up (never concealed)
+    local m = 0
+    for _, t in ipairs(d.view.tanks) do
+      if t.carrier or (t.shield and t.shield > 0) then
+        m = m + 1
+        lit_tanks[m] = t
+      end
+    end
+    for i = #lit_tanks, m + 1, -1 do
+      lit_tanks[i] = nil
+    end
+    tanks = lit_tanks
+    pu = items_view.powerup_box(d.pu_box, d.w, d.fx0, d.fy0, d.p.fx.flash)
+  end
   return lights.collect(post.ls, {
+    tanks = tanks,
+    powerup = pu,
     cells = d.w.cells,
     fx0 = d.fx0,
     fy0 = d.fy0,
@@ -487,7 +547,14 @@ function M.PAINTERS.post(d)
     if d.w.mode == "campaign" then
       for _, sv in ipairs(M.enemy_sprites()) do
         skin_flash.get(sv[1], sv[2])
+        if d.w.prog then
+          -- G5: the carrier and Clock tint images, up front as well
+          skin_flash.get_tint(sv[1], sv[2])
+        end
       end
+    end
+    if d.w.prog then
+      items_view.prepare(d.lg)
     end
   end
   if not s.lights and not s.bloom then
@@ -546,6 +613,11 @@ function M.PAINTERS.post(d)
       for _, name in ipairs(M.ERASE_LAYERS) do
         M.PAINTERS[name](d)
       end
+      if d.w.prog then
+        -- the shield rings and the power-up silhouettes together: one batch
+        -- (blend subtract does not depend on the draw order)
+        items_view.draw_erase(d)
+      end
       d.silhouette = nil
     end,
     -- effects that emit light keep their own colours: the light under them
@@ -595,6 +667,7 @@ function M.context(st)
     fx0 = pres.FIELD_X,
     fy0 = pres.FIELD_Y,
     fs = pres.FIELD_PX,
+    pu_box = pu_box,
     screen_canvas = lg.getCanvas(),
   }
 end
@@ -668,6 +741,7 @@ function M.reset()
   forest_for, forest_mesh, fx_imagedata, skins_for = nil, nil, nil, nil
   atlas.reset()
   skin_flash.reset()
+  items_view.reset()
   palette.reset()
   hud.reset()
 end

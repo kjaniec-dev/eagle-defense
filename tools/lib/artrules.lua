@@ -18,6 +18,15 @@
 --              luminance of body pixels correlates positively with -(x + y)
 --   hues       terrain atlases only: no colour in a reserved faction hue band
 --              with HSV saturation >= 0.45 (ART_DIRECTION §2.2)
+--   powerup    (G5 items atlas, classes powerup / shield / hud_icon; see
+--              M.check_items) power-up icons: 20 x 20, 1 px dark outline, the
+--              plate colour keeps value contrast against the ground ramp, the
+--              glyph keeps value contrast against the plate, the red band is
+--              allowed (and required) but no other reserved hue is, two pulse
+--              frames share one silhouette and differ in pixels, and the six
+--              glyph silhouettes are pairwise distinct. shield: 24 x 24, three
+--              distinct frames in a cool neutral colour set (no P1 gold, P2
+--              teal or power-up red). hud_icon: 9 x 9 with a 1 px outline.
 
 local M = {}
 
@@ -36,6 +45,37 @@ M.RESERVED_HUES = {
   { "armor_violet", 255, 285 },
 }
 M.GAMEPLAY_CLASSES = { tank = true, dummy = true, hq = true, projectile = true }
+-- Items atlas classes (G5 WP6a) that also obey the 1 px outline rule.
+M.ITEM_OUTLINE_CLASSES = { powerup = true, hud_icon = true }
+
+-- Power-up readability rules (ART_DIRECTION §2.2 and §3: power-ups have the
+-- highest value contrast on screen; red is reserved for power-ups).
+M.POWERUP = {
+  size = 20,
+  frames = 2,
+  -- ground ramp the plate must stand out from: the dark asphalt ramp and
+  -- the lightest ice tone (the dominant tones of the `ground` and `ice`
+  -- terrain sprites)
+  ground = { "asph1", "asph2", "asph3", "asph4", "ice3" },
+  plate_min_contrast = 2.5, -- plate body vs every ground tone
+  -- the glyph against the plate body
+  glyph_min_contrast = 3.0,
+  glyph_min_fraction = 0.5, -- of the glyph pixels
+  -- value range of the whole icon (lightest vs darkest body colour)
+  range_min_contrast = 8.0,
+  red_min_fraction = 0.3, -- of the body pixels in the power-up red band
+  glyph_iou_max = 0.8, -- pairwise glyph silhouette overlap
+  -- colours that make up the plate itself (the rest of the body is glyph)
+  plate_colors = { "red", "crimson", "orange" },
+  plate_body = "red",
+}
+-- Shield overlay: cool neutral colours only.
+M.SHIELD = {
+  size = 24,
+  frames = 3,
+  colors = { "steel4", "steel5", "ice2", "ice3", "foam", "white", "water5" },
+}
+M.HUD_ICON = { size = 9 }
 
 local function srgb_lin(c)
   c = c / 255
@@ -289,6 +329,232 @@ function M.hue_exception(decl, sprite, cname, band)
   return nil
 end
 
+-- Items atlas rules (G5 WP6a, classes powerup / shield / hud_icon). Appends
+-- problems through `fail` and report lines to `lines`. A no-op for atlases
+-- without these classes.
+function M.check_items(out, aname, atlas, fail, lines)
+  local pal, mats = out.palette, out.materials
+  local by = {}
+  for _, im in ipairs(atlas.images) do
+    by[im.name .. "/" .. im.variant .. "/" .. im.frame] = im.grid
+  end
+  local names = {}
+  for name in pairs(atlas.meta.sprites) do
+    names[#names + 1] = name
+  end
+  table.sort(names)
+  local function lum_of(name)
+    return M.luminance(pal.colors[pal.index[name]])
+  end
+  local function set_of(list)
+    local t = {}
+    for _, n in ipairs(list) do
+      t[pal.index[n]] = true
+    end
+    return t
+  end
+  local function same_pixels(a, b)
+    for i = 1, a.w * a.h do
+      if a.px[i] ~= b.px[i] then
+        return false
+      end
+    end
+    return true
+  end
+  -- body pixels: opaque and not an outline colour
+  local function body_pixels(grid)
+    local list = {}
+    for i = 1, grid.w * grid.h do
+      local v = grid.px[i]
+      if v ~= 0 and not mats.outline[v] then
+        list[#list + 1] = v
+      end
+    end
+    return list
+  end
+  for _, name in ipairs(names) do
+    local info = atlas.meta.sprites[name]
+    if info.class == "powerup" then
+      local R = M.POWERUP
+      if info.w ~= R.size or info.h ~= R.size then
+        fail("%s: power-up size %dx%d (must be %dx%d)", name, info.w, info.h, R.size, R.size)
+      end
+      if info.frames ~= R.frames then
+        fail("%s: %d pulse frames (must be %d)", name, info.frames, R.frames)
+      end
+      local plate_lum = lum_of(R.plate_body)
+      for _, g in ipairs(R.ground) do
+        local c = M.contrast(plate_lum, lum_of(g))
+        if c < R.plate_min_contrast then
+          fail(
+            "%s: plate %s vs ground %s contrast %.2f < %.2f",
+            name,
+            R.plate_body,
+            g,
+            c,
+            R.plate_min_contrast
+          )
+        end
+      end
+      local plate_set = set_of(R.plate_colors)
+      local glyphs, worst_frac, worst_range = {}, 1, math.huge
+      for _, v in ipairs(info.variants) do
+        local f1, f2 = by[name .. "/" .. v .. "/0"], by[name .. "/" .. v .. "/1"]
+        if not (f1 and f2) then
+          fail("%s/%s: missing a pulse frame", name, v)
+        else
+          if M.mask_diff(f1, f2) ~= 0 then
+            fail("%s/%s: the pulse frames have different silhouettes", name, v)
+          end
+          if same_pixels(f1, f2) then
+            fail("%s/%s: pulse frame 2 equals frame 1 (the plate highlight must differ)", name, v)
+          end
+          for f, g in ipairs({ f1, f2 }) do
+            local body = body_pixels(g)
+            local red, lo, hi, seen = 0, math.huge, 0, {}
+            for _, px in ipairs(body) do
+              local col = pal.colors[px]
+              local band = M.reserved_hue(col)
+              if band == "powerup_red" then
+                red = red + 1
+              elseif band and not seen[col.name] then
+                seen[col.name] = true
+                fail("%s/%s/%d: uses reserved hue %s (%s)", name, v, f - 1, band, col.name)
+              end
+              local l = M.luminance(col)
+              lo, hi = math.min(lo, l), math.max(hi, l)
+            end
+            if #body == 0 or red / #body < R.red_min_fraction then
+              fail(
+                "%s/%s/%d: only %d of %d body pixels in the power-up red band (min %.2f)",
+                name,
+                v,
+                f - 1,
+                red,
+                #body,
+                R.red_min_fraction
+              )
+            end
+            local range = #body > 0 and M.contrast(hi, lo) or 0
+            worst_range = math.min(worst_range, range)
+            if range < R.range_min_contrast then
+              fail("%s/%s/%d: value range %.2f < %.2f", name, v, f - 1, range, R.range_min_contrast)
+            end
+          end
+          -- glyph = body pixels that are not plate colours (first frame)
+          local mask, n, good = {}, 0, 0
+          for i = 1, f1.w * f1.h do
+            local px = f1.px[i]
+            if px ~= 0 and not mats.outline[px] and not plate_set[px] then
+              mask[i] = true
+              n = n + 1
+              if M.contrast(M.luminance(pal.colors[px]), plate_lum) >= R.glyph_min_contrast then
+                good = good + 1
+              end
+            end
+          end
+          if n == 0 then
+            fail("%s/%s: no glyph pixels", name, v)
+          else
+            worst_frac = math.min(worst_frac, good / n)
+            if good / n < R.glyph_min_fraction then
+              fail(
+                "%s/%s: only %.0f%% of the glyph has contrast >= %.1f vs the plate (min %.0f%%)",
+                name,
+                v,
+                100 * good / n,
+                R.glyph_min_contrast,
+                100 * R.glyph_min_fraction
+              )
+            end
+          end
+          glyphs[#glyphs + 1] = { variant = v, mask = mask, size = f1.w * f1.h }
+        end
+      end
+      local worst_iou = 0
+      for i = 1, #glyphs do
+        for j = i + 1, #glyphs do
+          local inter, union = 0, 0
+          for k = 1, glyphs[i].size do
+            local a, b = glyphs[i].mask[k], glyphs[j].mask[k]
+            if a and b then
+              inter = inter + 1
+            end
+            if a or b then
+              union = union + 1
+            end
+          end
+          local v = union == 0 and 1 or inter / union
+          worst_iou = math.max(worst_iou, v)
+          if v > R.glyph_iou_max then
+            fail(
+              "%s: glyph silhouettes %s vs %s overlap %.3f > %.2f",
+              name,
+              glyphs[i].variant,
+              glyphs[j].variant,
+              v,
+              R.glyph_iou_max
+            )
+          end
+        end
+      end
+      lines[#lines + 1] = (
+        "%s %s: %d icons, glyph IoU worst %.3f (max %.2f), glyph/plate contrast share min %.2f,"
+        .. " value range min %.1f"
+      ):format(aname, name, #glyphs, worst_iou, R.glyph_iou_max, worst_frac, worst_range)
+    elseif info.class == "shield" then
+      local R = M.SHIELD
+      if info.w ~= R.size or info.h ~= R.size then
+        fail("%s: shield size %dx%d (must be %dx%d)", name, info.w, info.h, R.size, R.size)
+      end
+      if info.frames ~= R.frames then
+        fail("%s: %d frames (must be %d)", name, info.frames, R.frames)
+      end
+      local allowed = set_of(R.colors)
+      for _, v in ipairs(info.variants) do
+        local seen = {}
+        for f = 0, info.frames - 1 do
+          local g = by[name .. "/" .. v .. "/" .. f]
+          if g then
+            for i = 1, g.w * g.h do
+              local px = g.px[i]
+              if px ~= 0 and not allowed[px] and not seen[px] then
+                seen[px] = true
+                fail(
+                  "%s/%s/%d: colour %s is not in the cool shield set",
+                  name,
+                  v,
+                  f,
+                  pal.colors[px].name
+                )
+              end
+              if px ~= 0 and M.reserved_hue(pal.colors[px]) and not seen[-px] then
+                seen[-px] = true
+                fail(
+                  "%s/%s/%d: shield uses reserved hue %s (%s)",
+                  name,
+                  v,
+                  f,
+                  M.reserved_hue(pal.colors[px]),
+                  pal.colors[px].name
+                )
+              end
+            end
+            local prev = f > 0 and by[name .. "/" .. v .. "/" .. (f - 1)]
+            if prev and same_pixels(prev, g) then
+              fail("%s/%s: frame %d equals frame %d", name, v, f, f - 1)
+            end
+          end
+        end
+      end
+    elseif info.class == "hud_icon" then
+      if info.w ~= M.HUD_ICON.size or info.h ~= M.HUD_ICON.size then
+        fail("%s: HUD icon size %dx%d (must be %d)", name, info.w, info.h, M.HUD_ICON.size)
+      end
+    end
+  end
+end
+
 -- Runs every rule over a build result. Returns { problems = {...}, lines = {...} }.
 function M.check(out)
   local problems, lines = {}, {}
@@ -321,7 +587,7 @@ function M.check(out)
           break
         end
       end
-      if M.GAMEPLAY_CLASSES[info.class] then
+      if M.GAMEPLAY_CLASSES[info.class] or M.ITEM_OUTLINE_CLASSES[info.class] then
         local bad = M.outline_violations(im.grid, mats.outline)
         if #bad > 0 then
           fail(
@@ -356,6 +622,7 @@ function M.check(out)
       end
       idx[im.name .. "/" .. im.variant .. "/" .. im.dir .. "/" .. im.frame] = im
     end
+    M.check_items(out, aname, atlas, fail, lines)
     -- sizes, frames, directions, light
     for name, info in pairs(atlas.meta.sprites) do
       if info.class == "tank" then

@@ -17,6 +17,11 @@
 --   * Flash modes (C5, T1): full -> every source; reduced -> transient
 --     impulses at most one step, emissive halved; off -> no transient
 --     impulse at all. Steady sources stay (the beacon without its pulse).
+--   * G5 sources: the uncollected power-up (above the canopy, so never
+--     concealed), power-up carriers (their flash frame) and shielded player
+--     tanks; the last two are classified at the tank's own box like every
+--     tank, so a carrier or shield under the forest emits no light and no
+--     bloom, and a flash mode that hides the flash hides its light.
 --   * Pools: CAP_LIGHTS and CAP_EMISSIVE entries allocated once and reused;
 --     a source beyond the cap is dropped and counted.
 --
@@ -25,6 +30,7 @@
 
 local conceal = require("src.render.conceal")
 local fx = require("src.render.fx")
+local progress_fx = require("src.render.progress_fx")
 
 local M = {}
 
@@ -142,6 +148,9 @@ M.LIT_SPRITES = LIT
 --   preset     a config/lighting preset
 --   sources    config/lighting sources
 --   bloom      true when emissive sources are wanted
+--   G5 (all optional): tanks = the view's tanks (x, y, size, kind, carrier,
+--   shield; canvas pixels), powerup = { x, y, w, h, frame } (canvas pixels),
+--   tick drives the carrier ramp
 function M.collect(ls, q)
   ls.n, ls.ne = 0, 0
   ls.stats.dropped, ls.stats.masked, ls.stats.hidden = 0, 0, 0
@@ -157,6 +166,31 @@ function M.collect(ls, q)
     local spec = ls.spec
     spec[1], spec[2], spec[3], spec[4] = pj.light.radius, pj.light.steps, pj.emissive.radius, ec[4]
     emit(ls, "projectile", cls, false, cx, cy, spec, ec, q, pj.fixed_steps)
+  end
+
+  -- G5: the power-up (above the forest: never concealed), then carriers and
+  -- shielded tanks (concealed by their own box)
+  local pu = q.powerup
+  if pu and src.powerup then
+    local def = src.powerup
+    local cx, cy = pu.x + math.floor(pu.w / 2), pu.y + math.floor(pu.h / 2)
+    emit(ls, "powerup", "visible", def.transient, cx, cy, def.frames[pu.frame], def.color, q)
+  end
+  for _, t in ipairs(q.tanks or {}) do
+    local shield = t.shield and t.shield > 0
+    if t.carrier or shield then
+      local cls = conceal.classify(cells, t.x - fx0, t.y - fy0, t.size, t.size)
+      local cx, cy = t.x + math.floor(t.size / 2), t.y + math.floor(t.size / 2)
+      if t.carrier and src.carrier then
+        local def = src.carrier
+        local frame = progress_fx.carrier_light_frame(progress_fx.carrier_ramp(q.tick, q.flash))
+        emit(ls, "carrier", cls, def.transient, cx, cy, def.frames[frame], def.color, q)
+      end
+      if shield and src.shield then
+        local def = src.shield
+        emit(ls, "shield", cls, def.transient, cx, cy, def.frames[1], def.color, q)
+      end
+    end
   end
 
   -- effects: keyed by the frame actually drawn under the flash mode

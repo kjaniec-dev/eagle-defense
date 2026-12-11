@@ -421,6 +421,57 @@ function M.canopy_ops(cells, list)
   return list
 end
 
+-- The HQ enclosure blocks (G5_PLAN §5.6.1): half-tile (column, row) of the
+-- eight 2 x 2-cell blocks, in the sim's list order. A render-side copy
+-- (src/sim/hq.lua is a sim mutator module that presentation may not
+-- require, tools/lib/render_purity.lua); tests/render/terrain_plan_spec
+-- asserts it equals hq.ENCLOSURE.
+M.ENCLOSURE = {
+  { 11, 23 },
+  { 12, 23 },
+  { 13, 23 },
+  { 14, 23 },
+  { 11, 24 },
+  { 14, 24 },
+  { 11, 25 },
+  { 14, 25 },
+}
+
+-- The four 1-based cell indices of enclosure block `i` (ascending).
+function M.block_cells(i)
+  local b = M.ENCLOSURE[i]
+  local c0, r0 = b[1] * 2, b[2] * 2
+  return {
+    r0 * M.N + c0 + 1,
+    r0 * M.N + c0 + 2,
+    (r0 + 1) * M.N + c0 + 1,
+    (r0 + 1) * M.N + c0 + 2,
+  }
+end
+
+-- Shovel warning overlay operations (G5 F4): the BRICK look over the cells
+-- of every enclosure block whose state is `steel` AND that are steel in the
+-- authoritative `cells` right now, cell by cell. It never covers a gap (an
+-- empty cell, a steel block shot open) or a pending block (`wait_steel`,
+-- `wait_brick`): those cells are not solid steel, so painting a wall over
+-- them would lie about where a tank can drive. `blocks` is
+-- prog.shovel.blocks (read only).
+function M.warning_ops(cells, blocks, list)
+  list = list or {}
+  for i = 1, #M.ENCLOSURE do
+    if blocks[i] == "steel" then
+      for _, idx in ipairs(M.block_cells(i)) do
+        if cells[idx] == C.steel then
+          local c, r = (idx - 1) % M.N, math.floor((idx - 1) / M.N)
+          local x, y = c * M.CELL, r * M.CELL
+          op(list, "brick", "classic", 1, x, y, M.CELL, M.CELL, x, y)
+        end
+      end
+    end
+  end
+  return list
+end
+
 -- Cells to redraw after `destroyed` cells changed (C4): the full
 -- 8-neighbourhood of each; with `steel` set (a steel terrain_destroyed
 -- event), each cell first expands to its whole 2 x 2 plate, then to that

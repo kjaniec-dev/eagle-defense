@@ -132,7 +132,7 @@ function M.compile_source(def, pal, mats, read)
 end
 
 -- Generators for "genset" sources: module name -> tools/lib/artgen/<module>.
-M.GENERATORS = { terrain = true, fx = true, ui = true }
+M.GENERATORS = { terrain = true, fx = true, ui = true, items = true }
 
 -- Compiles one entry of a "genset" source (G3 R2): a procedural generator
 -- (tools/lib/artgen/<module>.lua, deterministic) fed with the entry's data.

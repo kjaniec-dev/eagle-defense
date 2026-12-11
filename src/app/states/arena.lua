@@ -11,6 +11,51 @@
 -- soak modes, C6) restarts automatically, on the next tick, with seed
 -- SEED + restart count and the presentation's GPU resources reused.
 --
+-- Rules 2 (G5_PLAN §6, the live default of a stage; `ctx.rules = 1` runs the
+-- frozen G4 behaviour above, with no session): the state hosts a campaign
+-- SESSION (src/sim/campaign.lua) and its phases play / tally / over /
+-- complete. The phases are app state only, never in the sim, a hash or a
+-- replay:
+--   * victory -> `tally` (the overlay `st.overlay`; fire press of a
+--     participating player, or Enter, after TALLY_MIN_TICKS continues), on
+--     the last stage -> `complete`; defeat -> `over`;
+--   * continue builds a NEW world sim.new{ arena, rules = 2, players,
+--     carry = carry_out, seed = stage_seed, item_kinds }, tick 0. The
+--     successor is built ahead, behind the overlay (one slice per tick;
+--     the GL warm-up per drawn frame), and continue only swaps pointers;
+--   * R after `over` / `complete` starts a NEW CAMPAIGN at the session's
+--     entry stage: the tuning's default starting lives, score 0, level 0 and
+--     fresh kill and pickup statistics (G5 review P2-1; the dev entry
+--     --lives/--score/--level is the START of the first session and what
+--     F6 and F7 keep, until an R replaces it by the defaults). The campaign
+--     seed is kept, so the same stage replays the same world; the explicit
+--     --powerups drop script is a development
+--     test option, not progression state, and stays active through R, F2,
+--     F6 and F7. F2 retries the current stage from its exact entry carry;
+--     F6 starts a fresh session (dev-entry start) at the next stage of
+--     config/campaign.lua; F7 cycles the fresh-session start level 0-3 and
+--     restarts a fresh session at the current stage; F8 saves the CURRENT
+--     stage's recording (header: rules, the ENTRY carry, item_kinds).
+--   * The finished stage is FROZEN at its outcome (G5 review P2-3): from the
+--     tick after the outcome neither sim.step nor the recorder run, so
+--     w.tick, the hash and the recording stay exactly as at the outcome
+--     however long the overlay stays up, and F8 in tally / over / complete
+--     saves the same completed stage whenever it is pressed. The overlay
+--     timing (TALLY_MIN_TICKS, the successor preparation, the continue input,
+--     the save status) runs on app-only counters (`phase_ticks`); the
+--     presentation keeps updating, so effects finish animating.
+-- Nothing is persisted: no session file, no resume.
+--
+-- Restart instrumentation (G5 F5, `ctx.restart_profile`, opt-in): each stage
+-- start logs its named phases (read and parse, world, presentation state,
+-- and, through the ctx.warm hooks at the first draw, the derived flash
+-- images and the terrain canvas warm-up) with durations from ctx.clock. It
+-- only measures; the simulation never sees it. A sandbox measurement says how
+-- the constructors cost HERE and is not evidence of the cause of a native
+-- stall: native numbers come from the single owner session, an unresolved
+-- optimisation is deferred to G8. The benchmark restart stays immediate and
+-- its restart spikes stay measured and reported (no waiver, no exclusion).
+--
 -- Debug keys (G2 plan §12, clarification C2):
 --   F2  restart (keeps the arena, the F7 level and the F5 copy)
 --   F5  tuning editor ([ ] select, - = adjust, Backspace reset); every
@@ -32,6 +77,8 @@
 -- The players' level has exactly one control, F7: F5 does not offer it.
 
 local sim = require("src.sim.sim")
+local campaign = require("src.sim.campaign")
+local serialize = require("src.core.serialize")
 local tuning = require("src.sim.tuning")
 local level = require("src.sim.level")
 local arena_mod = require("src.sim.arena")
@@ -52,6 +99,22 @@ M.STAGES = args.STAGES
 M.SEED = 1
 -- Ticks the F8 save result stays on the HUD.
 M.SAVE_STATUS_TTL = 180
+-- Ticks of the tally before the continue input is accepted (G5_PLAN §6.3).
+M.TALLY_MIN_TICKS = 90
+-- The pure-Lua slices of building a stage, one per tick when prepared ahead
+-- (G5_PLAN §9), and the GL warm-up steps (ctx.warm hooks), one per drawn frame.
+M.BUILD_STEPS = { "read_parse", "world", "presentation" }
+M.WARM_STEPS = { "derived", "terrain" }
+
+-- One --restart-profile log line (G5 F5): `phases` is a list of { name, ms }.
+function M.format_profile(label, phases)
+  local parts, total = {}, 0
+  for _, ph in ipairs(phases) do
+    parts[#parts + 1] = ("%s=%.2fms"):format(ph[1], ph[2])
+    total = total + ph[2]
+  end
+  return ("restart-profile: %s %s total=%.2fms"):format(label, table.concat(parts, " "), total)
+end
 
 -- The next arena in the F6 cycle.
 function M.next_arena(name)
@@ -118,61 +181,194 @@ end
 function M.new(ctx)
   local state = {}
 
+  local function now()
+    return (ctx.clock or os.clock)()
+  end
+
+  -- --restart-profile (G5 F5): a profile collects the named phases of one
+  -- stage start; it only measures, it never touches the world.
+  local function prof_new(label)
+    if ctx.restart_profile then
+      return { label = label, phases = {} }
+    end
+  end
+
+  local function timed(prof, name, fn, ...)
+    if not prof then
+      return fn(...)
+    end
+    local t0 = now()
+    local a = fn(...)
+    prof.phases[#prof.phases + 1] = { name, (now() - t0) * 1000 }
+    return a
+  end
+
+  local function prof_flush(prof)
+    if prof and not prof.flushed then
+      prof.flushed = true
+      (ctx.log or print)(M.format_profile(prof.label, prof.phases))
+    end
+  end
+
+  -- What a stage world is built from (captured when the build starts, so a
+  -- prepared successor is built from exactly the arguments `continue` would
+  -- use). `sess` is the session (or the successor's entry state).
+  function state:plan(stage, sess)
+    local active = self.edit:active()
+    local plan = { stage = stage, active = active, players = self.players, flash = self.flash }
+    if self.rules == 2 then
+      plan.sim = campaign.world_opts(sess)
+      plan.seed = plan.sim.seed
+      plan.tuning_id = tuning.id(active.values, active.version, 2)
+    else
+      plan.seed = M.SEED + self.restarts
+      plan.sim = { players = self.players, player_level = self.player_level, seed = plan.seed }
+      plan.tuning_id = active.id
+    end
+    -- the identity of the arguments: a prepared successor is used only while
+    -- this still matches
+    plan.key = serialize.encode({
+      stage = stage,
+      sim = plan.sim,
+      tuning = plan.tuning_id,
+      modified = self.edit:modified(),
+    })
+    return plan
+  end
+
+  -- One slice of building a stage into `parts` (see M.BUILD_STEPS).
+  function state:build_step(parts, step, prof, reuse)
+    local plan = parts.plan
+    if step == "read_parse" then
+      parts.built = timed(prof, step, level.load_stage, plan.stage, ctx.read_stage)
+    elseif step == "world" then
+      timed(prof, step, function()
+        local opts = {}
+        for k, v in pairs(plan.sim) do
+          opts[k] = v
+        end
+        opts.arena = parts.built
+        opts.tuning = plan.active.values
+        parts.world = sim.new(opts)
+        parts.name = parts.built.name
+        local o = plan.sim
+        parts.recording = recorder.new({
+          name = "stage",
+          stage = plan.stage,
+          players = plan.players,
+          stage_id = level.stage_id(parts.built, plan.players),
+          -- rules 1 recordings stay legacy files: no rules, carry or item_kinds
+          rules = self.rules == 2 and 2 or nil,
+          carry = o.carry,
+          item_kinds = o.item_kinds,
+          player_level = o.player_level,
+          seed = plan.seed,
+          tuning_id = plan.tuning_id,
+          tuning_version = plan.active.version,
+          debug_tuned = self.edit:modified(),
+        })
+      end)
+    elseif step == "presentation" then
+      -- Derived presentation state (effects, track phases, the terrain
+      -- cache's dirty set); never on the world (C8). The presentation RNG is
+      -- seeded per stage load, independent of the sim RNG.
+      parts.pres = timed(prof, step, presentation.new, parts.world, {
+        seed = plan.seed,
+        flash = plan.flash,
+        fault_no_recovery = ctx.faults and ctx.faults["no-terrain-recovery"],
+        reuse = reuse,
+      })
+    end
+  end
+
+  -- Makes built parts the live stage. Resets the per-stage counters and the
+  -- session phase.
+  function state:install(parts)
+    self.world = parts.world
+    self.recording = parts.recording
+    self.pres = parts.pres
+    self.stage_name = parts.name
+    self.counts = { shots = 0, cancels = 0, destroyed = 0 }
+    if self.pres.fx and parts.plan.flash ~= self.flash then
+      fxm.set_flash(self.pres.fx, self.flash) -- F10 pressed while it was prepared
+    end
+    self.phase, self.phase_ticks = self.rules == 2 and "play" or nil, 0 -- (rules 2 only)
+    self.overlay, self.result, self.prep = nil, nil, nil
+    self.warm_pending = nil
+  end
+
   -- reuse: the previous presentation state hands over its GPU resources
   -- (benchmark restarts only).
   function state:start(reuse)
-    local active = self.edit:active()
-    local seed = M.SEED + self.restarts
+    local reason = self.start_reason or "start"
+    self.start_reason = nil
     if self.stage then
-      local built = level.load_stage(self.stage, ctx.read_stage)
-      self.world = sim.new({
-        arena = built,
-        tuning = active.values,
-        seed = seed,
-        players = self.players,
-        player_level = self.player_level,
-      })
-      self.stage_name = built.name
-      self.recording = recorder.new({
-        name = "stage",
-        stage = self.stage,
-        players = self.players,
-        stage_id = level.stage_id(built, self.players),
-        player_level = self.player_level,
-        seed = seed,
-        tuning_id = active.id,
-        tuning_version = active.version,
-        debug_tuned = self.edit:modified(),
-      })
+      if self.rules == 2 then
+        self.stage = self.session.stage
+      end
+      local prof = prof_new(("stage %02d %s"):format(self.stage, reason))
+      local parts = { plan = self:plan(self.stage, self.session) }
+      for _, step in ipairs(M.BUILD_STEPS) do
+        self:build_step(parts, step, prof, reuse)
+      end
+      self:install(parts)
+      if prof then
+        if ctx.warm then
+          self.warm_pending = { prof = prof, next = 1 }
+        else
+          prof_flush(prof)
+        end
+      end
     else
-      local built = level.load_arena(self.arena_name, ctx.read_level)
-      self.world = sim.new({
-        arena = built,
-        tuning = active.values,
+      local prof = prof_new(("arena %s %s"):format(self.arena_name, reason))
+      local active = self.edit:active()
+      local seed = M.SEED + self.restarts
+      local built = timed(prof, "read_parse", level.load_arena, self.arena_name, ctx.read_level)
+      timed(prof, "world", function()
+        self.world = sim.new({
+          arena = built,
+          tuning = active.values,
+          seed = seed,
+          player_level = self.player_level,
+        })
+        self.recording = recorder.new({
+          name = "arena",
+          arena = self.arena_name,
+          arena_id = arena_mod.id(built),
+          player_level = self.player_level,
+          seed = seed,
+          tuning_id = active.id,
+          tuning_version = active.version,
+          debug_tuned = self.edit:modified(),
+        })
+      end)
+      self.counts = { shots = 0, cancels = 0, destroyed = 0 }
+      self.pres = timed(prof, "presentation", presentation.new, self.world, {
         seed = seed,
-        player_level = self.player_level,
+        flash = self.flash,
+        fault_no_recovery = ctx.faults and ctx.faults["no-terrain-recovery"],
+        reuse = reuse,
       })
-      self.recording = recorder.new({
-        name = "arena",
-        arena = self.arena_name,
-        arena_id = arena_mod.id(built),
-        player_level = self.player_level,
-        seed = seed,
-        tuning_id = active.id,
-        tuning_version = active.version,
-        debug_tuned = self.edit:modified(),
-      })
+      prof_flush(prof)
     end
-    self.counts = { shots = 0, cancels = 0, destroyed = 0 }
-    -- Derived presentation state (effects, track phases, the terrain
-    -- cache's dirty set); never on the world (C8). The presentation RNG is
-    -- seeded per arena load, independent of the sim RNG.
-    self.pres = presentation.new(self.world, {
+  end
+
+  -- A new session (rules 2) entering `stage` with the dev-entry start state.
+  function state:new_session(stage, start)
+    local old = self.session
+    local seed = M.SEED + self.restarts
+    self.session = campaign.new_session({
+      values = self.edit.values,
       seed = seed,
-      flash = self.flash,
-      fault_no_recovery = ctx.faults and ctx.faults["no-terrain-recovery"],
-      reuse = reuse,
+      stage = stage,
+      players = self.players,
+      lives = (start or self.dev).lives,
+      score = (start or self.dev).score,
+      level = (start or self.dev).level,
+      item_kinds = old and old.item_kinds or self.dev.item_kinds,
+      stages = old and old.stages,
     })
+    self.stage = stage
   end
 
   function state:enter()
@@ -181,6 +377,7 @@ function M.new(ctx)
     self.players = ctx.players or 1
     self.restarts = 0
     self.arena_name = not ctx.stage and (ctx.arena or M.DEFAULT_ARENA) or nil
+    self.rules = ctx.stage and (ctx.rules or 2) or nil
     self.flash = ctx.flash or "full"
     self.debug_strip = ctx.debug_hud ~= false
     self.hud_preview = ctx.hud_preview == true
@@ -192,7 +389,199 @@ function M.new(ctx)
     if ctx.player_level ~= nil then
       self.player_level = ctx.player_level
     end
+    if self.rules == 2 then
+      -- dev entry (G5_PLAN §6.5): the fresh session's carry and the forced
+      -- drop kinds of every stage world
+      self.dev = {
+        lives = ctx.lives,
+        score = ctx.score,
+        level = ctx.level,
+        item_kinds = ctx.powerups,
+      }
+      self:new_session(ctx.stage)
+      if ctx.entry then
+        -- render check of a rules-2 golden: the recorded entry state
+        local e = ctx.entry
+        if e.carry then
+          self.session.carry = campaign.copy_carry(e.carry)
+        end
+        self.session.item_kinds = e.item_kinds or {}
+        self.session.seed_override = { [ctx.stage] = e.seed }
+      end
+    end
+    self.start_reason = "enter"
     self:start()
+  end
+
+  -- The stage ended (rules 2): the session phase, the overlay and, after a
+  -- victory with a next stage, the start of building the successor.
+  function state:enter_result()
+    local res = campaign.finish_stage(self.world)
+    self.result = res
+    self.phase_ticks = 0
+    if res.outcome == "victory" then
+      local nxt = campaign.next_stage(self.session)
+      if nxt then
+        self.phase = "tally"
+        self.overlay = self:tally_overlay(res)
+        local entry = {
+          seed = self.session.seed,
+          stage = nxt,
+          players = self.players,
+          carry = res.carry_out,
+          item_kinds = self.session.item_kinds,
+        }
+        local prof = prof_new(("stage %02d prepared"):format(nxt))
+        self.prep = {
+          parts = { plan = self:plan(nxt, entry) },
+          prof = prof,
+          next = 1,
+          warm = 1,
+        }
+        self:prepare_slice() -- the outcome tick: the first slice
+      else
+        campaign.advance(self.session, res)
+        self.phase = "complete"
+        self.overlay = self:complete_overlay(res)
+      end
+    else
+      campaign.advance(self.session, res)
+      self.phase = "over"
+      self.overlay = {
+        kind = "game_over",
+        reason = res.reason,
+        stage = res.stage,
+        players = res.players,
+        scores = self:scores(res),
+      }
+    end
+  end
+
+  function state:scores(res)
+    local scores = {}
+    for slot = 1, res.players do
+      scores[slot] = res.carry_out[slot].score
+    end
+    return scores
+  end
+
+  function state:tally_overlay(res)
+    local rows = {}
+    for slot, r in ipairs(res.tally.players) do
+      rows[slot] = {
+        kills = r.kills,
+        points = r.points,
+        pickups = r.pickups,
+        pickup_points = r.pickup_points,
+        stage_score = r.stage_score,
+        total_score = r.total_score,
+      }
+    end
+    return {
+      kind = "tally",
+      stage = res.stage,
+      players = res.players,
+      rows = rows,
+      grenade = res.tally.grenade,
+      ready = false,
+    }
+  end
+
+  function state:complete_overlay(res)
+    local kills = {}
+    for slot = 1, res.players do
+      kills[slot] = res.carry_out[slot].kills
+    end
+    return {
+      kind = "campaign_complete",
+      players = res.players,
+      scores = self:scores(res),
+      kills = kills,
+    }
+  end
+
+  -- One build slice of the prepared successor (per tick, G5_PLAN §9).
+  function state:prepare_slice()
+    local prep = self.prep
+    if not prep or prep.next > #M.BUILD_STEPS then
+      return
+    end
+    self:build_step(prep.parts, M.BUILD_STEPS[prep.next], prep.prof)
+    prep.next = prep.next + 1
+  end
+
+  -- One GL warm-up step per drawn frame (ctx.warm hooks): the derived flash
+  -- images and the terrain canvas of the prepared successor, or, with
+  -- --restart-profile, of the stage just started (all at once, timed).
+  function state:warm_frame()
+    local hooks = ctx.warm
+    if not hooks then
+      return
+    end
+    local pending = self.warm_pending
+    if pending then
+      for _, name in ipairs(M.WARM_STEPS) do
+        timed(pending.prof, name, hooks[name], self.pres, self.world)
+      end
+      self.warm_pending = nil
+      prof_flush(pending.prof)
+      return
+    end
+    local prep = self.prep
+    if prep and prep.next > #M.BUILD_STEPS and prep.warm <= #M.WARM_STEPS then
+      local name = M.WARM_STEPS[prep.warm]
+      prep.warm = prep.warm + 1
+      timed(prep.prof, name, hooks[name], prep.parts.pres, prep.parts.world)
+    end
+  end
+
+  -- The continue input of the tally: the fire press of a participating
+  -- player that is not out.
+  function state:continue_pressed(frame)
+    for slot = 1, self.players do
+      local p = self.world.prog.players[slot]
+      if not p.out and frame[slot] and frame[slot].fire_pressed then
+        return true
+      end
+    end
+    return false
+  end
+
+  -- Tally -> the next stage: the session moves on (carry_out becomes the
+  -- entry carry) and the prepared successor replaces the live stage; its
+  -- tick starts at 0. Anything not prepared yet is built now.
+  function state:continue()
+    local prep = self.prep
+    local t0 = now()
+    local nxt = campaign.advance(self.session, self.result)
+    assert(nxt, "arena: continue without a next stage")
+    self.stage = nxt
+    local plan = self:plan(nxt, self.session)
+    local parts, prof
+    if prep and prep.parts.plan.key == plan.key then
+      parts, prof = prep.parts, prep.prof
+      for step = prep.next, #M.BUILD_STEPS do
+        self:build_step(parts, M.BUILD_STEPS[step], prof)
+      end
+    else
+      -- the arguments changed during the tally (F5 tuning edit): rebuild
+      prof = prof_new(("stage %02d continue"):format(nxt))
+      parts = { plan = plan }
+      for _, step in ipairs(M.BUILD_STEPS) do
+        self:build_step(parts, step, prof)
+      end
+    end
+    self:install(parts)
+    if prof then
+      prof.phases[#prof.phases + 1] = { "swap", (now() - t0) * 1000 }
+      prof_flush(prof)
+    end
+  end
+
+  -- A fresh rules-2 session at `stage` (R, F6, F7, the benchmark restart).
+  function state:fresh_session(stage, start)
+    self.session = campaign.restart(self.session, self.edit.values, stage, start)
+    self.stage = stage
   end
 
   function state:tick(frame)
@@ -203,6 +592,10 @@ function M.new(ctx)
     if self.world.outcome and ctx.auto_restart then
       -- benchmark only (C6): the stage restarts on the tick after its outcome
       self.restarts = self.restarts + 1
+      if self.rules == 2 then
+        self:new_session(self.session.entry_stage, self.session.start)
+      end
+      self.start_reason = "benchmark restart"
       self:start(self.pres)
     end
     if ctx.frame_for then
@@ -216,14 +609,47 @@ function M.new(ctx)
       self.frame_1p = M.one_player_frame(frame, self.frame_1p)
       frame = self.frame_1p
     end
-    sim.step(self.world, frame)
-    recorder.record(self.recording, frame, self.world)
-    self:present(self.world.events:drain())
+    if not self:stage_frozen() then
+      sim.step(self.world, frame)
+      recorder.record(self.recording, frame, self.world)
+    end
+    self:present(self.world.events:drain()) -- (frozen: nothing new to drain)
+    if self.rules == 2 and not ctx.auto_restart then
+      self:session_tick(frame) -- (the benchmark restarts instead)
+    end
     local ss = self.save_status
     if ss then
       ss.ttl = ss.ttl - 1
       if ss.ttl <= 0 then
         self.save_status = nil
+      end
+    end
+  end
+
+  -- True once an interactive rules-2 stage has ended: its world and recorder
+  -- stay as they were at the outcome tick (see the header). The benchmark
+  -- restarts instead (ctx.auto_restart); rules 1 is the frozen G4 behaviour.
+  function state:stage_frozen()
+    return self.rules == 2 and not ctx.auto_restart and self.phase ~= "play"
+  end
+
+  -- The session phases (rules 2, app state only).
+  function state:session_tick(frame)
+    if self.phase == "play" then
+      if self.world.outcome then
+        self:enter_result()
+      end
+      return
+    end
+    self.phase_ticks = self.phase_ticks + 1
+    if self.phase ~= "tally" then
+      return
+    end
+    self:prepare_slice()
+    if self.phase_ticks >= M.TALLY_MIN_TICKS then
+      self.overlay.ready = true
+      if self:continue_pressed(frame) then
+        self:continue()
       end
     end
   end
@@ -263,21 +689,57 @@ function M.new(ctx)
     presentation.update(self.pres, events, fw)
   end
 
+  -- True when R restarts (G4: a stage with an outcome; rules 2: after a
+  -- game over or the campaign end).
+  function state:can_restart()
+    if self.rules == 2 then
+      return self.phase == "over" or self.phase == "complete"
+    end
+    return self.stage ~= nil and self.world.outcome ~= nil
+  end
+
   function state:keypressed(key)
     local edit = self.edit
     local changed = false
     if key == "f2" then
+      self.start_reason = "F2 retry"
       self:start()
-    elseif key == "r" and self.stage and self.world.outcome then
+    elseif key == "r" and self.stage and self:can_restart() then
+      if self.rules == 2 then
+        -- a new campaign (G5 review P2-1): default lives, score 0, level 0
+        self:fresh_session(self.session.entry_stage, campaign.default_start(self.edit.values))
+      end
+      self.start_reason = "R restart"
       self:start()
+    elseif key == "return" and self.rules == 2 then
+      if self.phase == "tally" and self.phase_ticks >= M.TALLY_MIN_TICKS then
+        self:continue()
+      end
     elseif key == "f6" and self.stage then
-      self.stage = M.next_stage(self.stage)
+      if self.rules == 2 then
+        self:fresh_session(campaign.cycle_stage(self.session, self.session.stage))
+      else
+        self.stage = M.next_stage(self.stage)
+      end
+      self.start_reason = "F6 stage"
       self:start()
     elseif key == "f6" then
       self.arena_name = M.next_arena(self.arena_name)
       self:start()
     elseif key == "f7" then
-      self.player_level = (self.player_level + 1) % 4
+      if self.rules == 2 then
+        -- the fresh session's start level 0 -> 1 -> 2 -> 3 -> 0, at the
+        -- current stage
+        local s = self.session.start
+        self:fresh_session(
+          self.session.stage,
+          { lives = s.lives, score = s.score, level = (s.level + 1) % 4 }
+        )
+        self.dev.level = self.session.start.level
+      else
+        self.player_level = (self.player_level + 1) % 4
+      end
+      self.start_reason = "F7 level"
       self:start()
     elseif key == "f5" then
       edit:toggle()
@@ -324,6 +786,7 @@ function M.new(ctx)
       end
     end
     if changed then
+      self.start_reason = "F5 tuning"
       self:start()
     end
   end
@@ -345,11 +808,13 @@ function M.new(ctx)
       save_status = self.save_status,
       title = self.stage and ("STAGE %02d"):format(self.stage) or M.TITLES[self.arena_name],
       stage_name = self.stage_name,
+      overlay = self.overlay,
       probe = self.probe,
     }
   end
 
   function state:draw()
+    self:warm_frame()
     require("src.render.arena_view").draw(self:view_model())
   end
 

@@ -11,6 +11,7 @@ package.path = "./?.lua;" .. package.path
 local fs = require("tools.lib.fs")
 local levels = require("tools.lib.levels")
 local level = require("src.sim.level")
+local campaign = require("src.sim.campaign")
 
 local M = {}
 
@@ -70,6 +71,17 @@ function M.check_tree(dir)
   return problems, n
 end
 
+-- The campaign order (config/campaign.lua, G5_PLAN §6.1): every listed
+-- stage must exist as levels/NN.lua. Returns a list of problems.
+function M.check_campaign(cfg, exists)
+  cfg = cfg or require("config.campaign")
+  exists = exists or function(id)
+    return fs.read(("levels/%02d.lua"):format(id)) ~= nil
+  end
+  local ok, err = campaign.check_config(cfg, exists)
+  return ok and {} or { "config/campaign.lua: " .. tostring(err) }
+end
+
 local function main(argv)
   local problems, n
   local profile = nil
@@ -96,6 +108,9 @@ local function main(argv)
     n = #files
   else
     problems, n = M.check_tree()
+    for _, p in ipairs(M.check_campaign()) do
+      problems[#problems + 1] = p
+    end
   end
   if #problems > 0 then
     for _, p in ipairs(problems) do
