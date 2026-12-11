@@ -334,8 +334,55 @@ describe("presentation purity (eleven goldens, full presentation attached)", fun
         assert.are.equal(n, draws)
         assert.is_true(sprites >= n * 2) -- at least both players most ticks
         local got = recorder.snapshot(st.recording, st.world).checkpoints
-        assert.are.same(pure.checkpoints, got)
-        assert.are.same(r.checkpoints, got)
+        local want_pure, want_golden = pure.checkpoints, r.checkpoints
+        if r.rules == 2 and pure.world.outcome then
+          -- G5 review P2-3: the app freezes a finished rules-2 stage at its
+          -- outcome (no sim.step, no recording afterwards), while the golden
+          -- file (unchanged) keeps the 60 recorded ticks after it. The app
+          -- stops exactly at the outcome tick: its recording equals the pure
+          -- replay of the first `stop` ticks (grid checkpoints plus the final
+          -- one at `stop`), whose grid checkpoints are the golden's, and
+          -- nothing ticked after.
+          local stop = pure.world.outcome_tick
+          assert.are.equal(stop, st.world.tick)
+          assert.are.equal(stop, st.recording.ticks)
+          local cut = {}
+          for k, v in pairs(r) do
+            cut[k] = v
+          end
+          cut.frames = {}
+          local left = stop
+          for _, run in ipairs(r.frames) do
+            if left > 0 then
+              local take = math.min(run[2], left)
+              cut.frames[#cut.frames + 1] = { run[1], take }
+              left = left - take
+            end
+          end
+          local pure_cut = assert(replay.run(cut, ACTIVE, OPTS))
+          assert.are.equal(stop, pure_cut.world.tick)
+          want_pure = pure_cut.checkpoints
+          want_golden = {}
+          for _, cp in ipairs(r.checkpoints) do
+            if cp[1] <= stop then
+              want_golden[#want_golden + 1] = cp
+            end
+          end
+          assert.is_true(#want_golden > 0 and #want_golden < #r.checkpoints)
+          -- the golden's grid checkpoints up to the outcome are a prefix of the run
+          for i, cp in ipairs(want_golden) do
+            assert.are.same(cp, got[i])
+          end
+          assert.are.equal(#want_golden + 1, #got) -- + the final one at the outcome tick
+          assert.are.equal(stop, got[#got][1])
+          want_golden = nil
+        else
+          assert.are.equal(n, st.world.tick)
+        end
+        assert.are.same(want_pure, got)
+        if want_golden then
+          assert.are.same(want_golden, got)
+        end
         assert.are.same(keys_of(pure.world), keys_of(st.world))
       end
     )

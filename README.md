@@ -52,7 +52,7 @@ love . --stage=1 --lives=1 --score=19800 --level=3 --powerups=helmet,shovel,cloc
 | Action | Keys |
 |---|---|
 | Continue from the stage tally (after 90 ticks) | fire of a player that is not out, or Enter |
-| Restart after `GAME OVER` or `CAMPAIGN COMPLETE` (new session, fresh lives) | R |
+| Restart after `GAME OVER` or `CAMPAIGN COMPLETE` (a new campaign: default lives, score 0, level 0) | R |
 | Retry the current stage from its entry state | F2 |
 | Fresh session at the next stage of the campaign order | F6 |
 | Fresh-session start level 0 → 1 → 2 → 3 (restarts at the current stage) | F7 |

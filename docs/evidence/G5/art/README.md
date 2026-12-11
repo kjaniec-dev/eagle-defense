@@ -22,15 +22,15 @@ Reading the 3x panels: 1 texel is 3 pixels; view them at 100 percent.
 ## Atlas sheet (pure composition, no renderer)
 
 - Files: `review_sheet.png` (272x200), `review_sheet-3x.png` (816x600)
-- SHA-256 1x: `58cff3eec35d1203fc2f44aff1fc53e47983849a060f5e5e69a87a18a1d1c3fe`
-- SHA-256 3x: `bc0179482038ac07784cd45a8b62a6936316fd5bd8f072aef59042876ec17df8`
+- SHA-256 1x: `dd1b3a58ff441a09d7fc47ac7a58e0ef5c41874f732cc1455b3bfb389cc45459`
+- SHA-256 3x: `36554156a9d3181965389fefc4ced4965b581cdeede61fe0208445259afdb8d4`
 - Judge: Icon plate and glyph silhouettes, palette, the shield ring frames, the HUD effect icons, and the derived carrier, Clock and crimson tints of the four enemy archetypes straight from the atlases.
 
 ## Power-up icons on every ground
 
 - Files: `review_items.png` (354x278), `review_items-3x.png` (1062x834)
-- SHA-256 1x: `4e7ee5c968936d7a002a1d0f91fbd9db04d854b5812c18a799013065a7d541d1`
-- SHA-256 3x: `3801a4e795c665bc82c3cbc442cdcb5f34bfee645cda543a3c11e9dbbd5693d2`
+- SHA-256 1x: `60167e9143e83f9e3d4a234b6cde28ee42dd88e0546f9a21f56a7ef6b0b75eb1`
+- SHA-256 3x: `5a84e5a4cc2ca2741e3de412adc96f8af5be5674b5a2fff1e0c1dbd590c302e1`
 - Judge: All six icons, both pulse frames, on plain ground, forest (the icon is drawn above the canopy), ice and between steel walls: silhouette, contrast against each ground, that the red plate reads as an item and not as terrain.
 
 ## Carrier cue, shield ring and Clock tint
@@ -50,29 +50,29 @@ Reading the 3x panels: 1 texel is 3 pixels; view them at 100 percent.
 ## HUD states, 1P and 2P, rules 2
 
 - Files: `review_hud.png` (674x890), `review_hud-3x.png` (2022x2670)
-- SHA-256 1x: `aa91a82c77fc16e05f3f448067b36ad96c8055aac71e13815bd95d0873798432`
-- SHA-256 3x: `53c8fc683a92c9d1afb673585bd8f62fb066b6be4324838093896b543d2f5926`
+- SHA-256 1x: `ce53eb9da66279ddfb06820262ec3058121782489782947c6e5e7989bc0106f2`
+- SHA-256 3x: `088fc1dbab9a8e81df1a63dbeed00885578bc1fba2518476ca0b125864bce720`
 - Judge: Score, next extra life, lives, OUT, the shield bar, the Clock and Shovel bars (also the Shovel bar in its warning window in each flash mode) and the four stage kill counts, with the battlefield cut out (side panels only).
 
 ## Overlays: tally, game over, campaign complete
 
 - Files: `review_overlays.png` (952x690), `review_overlays-3x.png` (2856x2070)
-- SHA-256 1x: `99023b09a793ffe666f6cc7c3f64dba130ff91ab356006f6141fb3935dec8219`
-- SHA-256 3x: `ead90a824c30337697fd8cf71104750bbfdb4caa6dc10314fd23ff1059292f17`
+- SHA-256 1x: `f96a8b773462c77da30cfba8ceae50a6988cb835061986b42477756e878c5454`
+- SHA-256 3x: `8c5982b5068ef17f3a8b85bbf08ec0a34214cbc4616a0c274b4f7705f9e3de9e`
 - Judge: The stage tally (2P with Grenade kills, 1P), game over for both reasons and the provisional campaign-complete screen, drawn by src/ui/overlays.lua from sample data over the battlefield.
 
 ## Worst-case frame (as played, lit)
 
 - Files: `review_worst_case.png` (640x360), `review_worst_case-3x.png` (1920x1080)
-- SHA-256 1x: `cf0998e2c0ff1e94a0858d352488d3800721035be320ebe5b56ee4d2b288c09b`
-- SHA-256 3x: `f19536bcf6353d7ed2d29d3fbcb7bafacf6ba58463bccd1897be542c67d97c99`
+- SHA-256 1x: `8091912679bb6207a0dfffd7a8d15104c32c256cb85cac5f0ce7650047ea6261`
+- SHA-256 3x: `977645ec32fcfa4d7533835198871f4264bdeec313dafd982ed1df60c69b81c1`
 - Judge: Two shields, a power-up, Shovel steel in its warning window, the Clock tint on the frozen enemies, three carriers and the full 2P HUD in one frame, with the lighting and bloom passes on (the default). The same frame as the render-check scenario worst_case, which also verified it.
 
 ## Worst-case frame, post effects off
 
 - Files: `review_worst_case_unlit.png` (640x360), `review_worst_case_unlit-3x.png` (1920x1080)
-- SHA-256 1x: `56c3c67203f0a63a08d145ab784fa59ef9f413cce32d7ef17a9767cc0ba38bd8`
-- SHA-256 3x: `eea9acac90ac7f5f2a4e54842c6a608a707ff917d4bb598c78b5ad5413f07094`
+- SHA-256 1x: `52192e59aecff5c0f10a5af9cd33bdcf23b444ec156b1a78c1e2a721d6f8ffb5`
+- SHA-256 3x: `276806d628f1b3e2e49c5df18095ad63be00725cc4d54210d8232deab8e9312b`
 - Judge: The same frame with lighting and bloom off: the palette-pure world canvas, to judge silhouettes and colours without the post passes.
 
 ## Checks the tool made while rendering

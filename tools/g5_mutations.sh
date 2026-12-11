@@ -43,6 +43,8 @@ CAMPAIGN="tests/sim/campaign_spec.lua"
 GOLDEN="tests/sim/g5_golden_spec.lua"
 FUZZ="tests/sim/fuzz_spec.lua"
 LEVEL="tests/sim/level_spec.lua"
+# app flow (review fix pass): R, the frozen finished stage
+FLOW="tests/app/campaign_flow_spec.lua"
 # legacy (rules 1) specs that must keep passing when every G5 seam is removed
 LEGACY="tests/sim/stage_replay_spec.lua tests/sim/replay_spec.lua tests/sim/spawner_spec.lua tests/sim/hq_spec.lua tests/sim/enemies_spec.lua tests/sim/ai_spec.lua"
 
@@ -423,6 +425,33 @@ m_carry_not_in_world() {
   edit src/sim/world.lua '        start_level = opts.carry[e.slot].level' '        start_level = level'
 }
 
+m_strict_list_count_only() {
+  edit src/sim/campaign.lua '  for i = 1, count do
+    if rawget(v, i) == nil then
+      return false
+    end
+  end' '  if count ~= #v then
+    return false
+  end'
+}
+m_session_item_kinds_unvalidated() {
+  edit src/sim/campaign.lua '    assert(M.check_item_kinds(opts.item_kinds))
+    for i, k in ipairs(opts.item_kinds) do' '    for i, k in ipairs(opts.item_kinds) do'
+}
+m_world_item_kinds_false_is_none() {
+  edit src/sim/world.lua '    if kinds == nil then
+      kinds = {}
+    end' '    if not kinds then
+      kinds = {}
+    end'
+}
+m_r_keeps_dev_entry() {
+  edit src/app/states/arena.lua 'self:fresh_session(self.session.entry_stage, campaign.default_start(self.edit.values))' 'self:fresh_session(self.session.entry_stage)'
+}
+m_finished_stage_keeps_ticking() {
+  edit src/app/states/arena.lua '    return self.rules == 2 and not ctx.auto_restart and self.phase ~= "play"' '    return false'
+}
+
 # --- the fuzz is a live check --------------------------------------------------------
 m_fuzz_skips_invariants() {
   edit tools/g4_fuzz.lua '      local bad = sim.violations(w)
@@ -529,6 +558,11 @@ MUTATIONS=(
   "session-seed-depends-on-position|m_session_seed_depends_on_position|$CAMPAIGN|"
   "capped-carried-across-stages|m_capped_carried_across_stages|$CAMPAIGN $HASH|"
   "carry-not-in-world|m_carry_not_in_world|$CAMPAIGN $GOLDEN|"
+  "strict-list-count-only|m_strict_list_count_only|$CAMPAIGN|"
+  "session-item-kinds-unvalidated|m_session_item_kinds_unvalidated|$CAMPAIGN|"
+  "world-item-kinds-false-is-none|m_world_item_kinds_false_is_none|$CAMPAIGN|"
+  "r-keeps-dev-entry|m_r_keeps_dev_entry|$FLOW|"
+  "finished-stage-keeps-ticking|m_finished_stage_keeps_ticking|$FLOW|"
   "fuzz-skips-invariants|m_fuzz_skips_invariants|$FUZZ|"
   "fuzz-skips-block-table|m_fuzz_skips_block_table|$FUZZ|"
   "fuzz-forces-no-powerups|m_fuzz_forces_no_powerups|$FUZZ|"

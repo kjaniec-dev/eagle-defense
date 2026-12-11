@@ -209,15 +209,18 @@ describe("the prepared successor behind the tally", function()
     until_tally(st)
     local old = st.world
     local before = sim.hash(old)
+    local tick = old.tick
     st:tick(idle())
-    -- only the tick of a frozen world advances while the successor is built
-    assert.are.equal(old.tick, st.world.tick)
+    -- G5 review P2-3: the finished stage is frozen at its outcome: not even
+    -- its tick advances while the successor is built
+    assert.are.equal(tick, st.world.tick)
     for _ = 1, 20 do
       st:tick(idle())
       st:warm_frame()
     end
     assert.are.equal("victory", old.outcome)
-    assert.are_not.equal(before, sim.hash(old)) -- (the frozen world's tick moved on)
+    assert.are.equal(tick, old.tick)
+    assert.are.equal(before, sim.hash(old)) -- the same simulation hash as at the outcome
     assert.are.equal(0, st.prep.parts.world.tick) -- the successor does not tick in the overlay
     for _ = 1, arena_state.TALLY_MIN_TICKS do
       st:tick(idle())

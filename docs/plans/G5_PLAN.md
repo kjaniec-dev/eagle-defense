@@ -583,16 +583,16 @@ session = { seed, entry_stage, stage, players, carry, results = {} }
 
 ### 6.3 Transition (deterministic, and outside `sim.step`)
 
-1. A stage world ends with `outcome` set (victory after the unchanged 180-tick delay; defeat with the unchanged precedence). The world freezes; only its tick advances.
+1. A stage world ends with `outcome` set (victory after the unchanged 180-tick delay; defeat with the unchanged precedence). The world freezes. *(Review fix pass P2-3, 2026-12-11: in the interactive app the finished stage's world and recorder are now **frozen at the outcome tick**: from the next tick on neither `sim.step` nor the recorder runs, so `world.tick`, the hash and the recording stay as at the outcome however long an overlay is shown. The sim itself is unchanged: `sim.step` after an outcome still only advances the tick, which replays of recorded post-outcome ticks rely on. The overlay timing runs on app-only counters.)*
 2. The app state enters phase `tally` (victory), `over` (defeat) or `complete` (victory on the last stage). These phases are app state, not sim state: they take no part in hashes or replays.
 3. On the continue input (after at least 90 ticks of the tally; fire press of a present player, or Enter), `campaign.finish_stage` produces `carry_out`, `stage ← next_stage`, and a **new world** is built with `sim.new{ arena = built, rules = 2, players, carry = carry_out, seed = stage_seed(...) }`. The new world starts at tick 0.
-4. The time spent on the tally never enters the simulation, so it cannot affect determinism.
+4. The time spent on the tally never enters the simulation, nor the recording, so it cannot affect determinism, and an F8 save during the overlay is the same completed stage whenever it is pressed.
 
 The chain is proved by a test (§10): replay stage 01 under its header, derive `carry_out`, assert it equals the `carry` in stage 02's header, then run stage 02.
 
 ### 6.4 Defeat, restart and the dev selectors
 
-- **Defeat → R:** a new session at the session's entry stage (fresh lives 3, score 0). **F2** (debug): retry the current stage from its entry carry. **F6** (debug): start a fresh session at the next stage in `config/campaign.lua`. **F7** (debug): cycle the fresh-session start level 0–3 and restart. **F8** saves the current stage's recording (header: `rules`, entry `carry`, `item_kinds`; §6.1.1). Controls are listed in the acceptance document.
+- **Defeat or campaign end → R:** a **new campaign** at the session's entry stage: the tuning's default starting lives, score 0, level 0 and fresh kill and pickup statistics, whatever the dev entry (`--lives`, `--score`, `--level`) started the first session with *(review fix pass P2-1; the campaign seed is kept, so the same stage replays the same world, and the explicit `--powerups` script stays active: it is a development test option, not progression state)*. **F2** (debug): retry the current stage from its entry carry. **F6** (debug): start a fresh session at the next stage in `config/campaign.lua`. **F7** (debug): cycle the fresh-session start level 0–3 and restart. **F8** saves the current stage's recording (header: `rules`, entry `carry`, `item_kinds`; §6.1.1). Controls are listed in the acceptance document.
 - `--stage=N` keeps working: a fresh session at stage N. `--rules=1` runs the legacy G4 rules (no session, no tally), which is also how the legacy smoke pin and legacy goldens are opened.
 
 ### 6.5 Dev entry arguments (so any state is reachable in seconds)

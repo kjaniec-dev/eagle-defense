@@ -102,8 +102,11 @@ function M.new(opts)
       assert(opts.player_level == nil, "world: carry and player_level are mutually exclusive")
       assert(campaign_mod.check_carry(opts.carry, opts.players, tuning))
     end
-    local kinds = opts.item_kinds or {}
-    assert(campaign_mod.check_item_kinds(kinds))
+    local kinds = opts.item_kinds
+    if kinds == nil then
+      kinds = {}
+    end
+    assert(campaign_mod.check_item_kinds(kinds)) -- as given: `false` is not "none"
     w.item_kinds = {} -- immutable copy (F3), hashed
     for i, k in ipairs(kinds) do
       w.item_kinds[i] = k

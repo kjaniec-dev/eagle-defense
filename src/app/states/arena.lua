@@ -23,14 +23,27 @@
 --     carry = carry_out, seed = stage_seed, item_kinds }, tick 0. The
 --     successor is built ahead, behind the overlay (one slice per tick;
 --     the GL warm-up per drawn frame), and continue only swaps pointers;
---   * R after `over` / `complete` starts a new session at the entry stage
---     with the dev-entry lives, score and level; F2 retries the current
---     stage from its entry carry; F6 starts a fresh session at the next
---     stage of config/campaign.lua; F7 cycles the fresh-session start level
---     0-3 and restarts a fresh session at the current stage; F8 saves the
---     CURRENT stage's recording (header: rules, the ENTRY carry, item_kinds;
---     in tally / over / complete the finished stage in full: its recorder
---     stays attached to its world until the next stage replaces it).
+--   * R after `over` / `complete` starts a NEW CAMPAIGN at the session's
+--     entry stage: the tuning's default starting lives, score 0, level 0 and
+--     fresh kill and pickup statistics (G5 review P2-1; the dev entry
+--     --lives/--score/--level is the START of the first session and what
+--     F6 and F7 keep, until an R replaces it by the defaults). The campaign
+--     seed is kept, so the same stage replays the same world; the explicit
+--     --powerups drop script is a development
+--     test option, not progression state, and stays active through R, F2,
+--     F6 and F7. F2 retries the current stage from its exact entry carry;
+--     F6 starts a fresh session (dev-entry start) at the next stage of
+--     config/campaign.lua; F7 cycles the fresh-session start level 0-3 and
+--     restarts a fresh session at the current stage; F8 saves the CURRENT
+--     stage's recording (header: rules, the ENTRY carry, item_kinds).
+--   * The finished stage is FROZEN at its outcome (G5 review P2-3): from the
+--     tick after the outcome neither sim.step nor the recorder run, so
+--     w.tick, the hash and the recording stay exactly as at the outcome
+--     however long the overlay stays up, and F8 in tally / over / complete
+--     saves the same completed stage whenever it is pressed. The overlay
+--     timing (TALLY_MIN_TICKS, the successor preparation, the continue input,
+--     the save status) runs on app-only counters (`phase_ticks`); the
+--     presentation keeps updating, so effects finish animating.
 -- Nothing is persisted: no session file, no resume.
 --
 -- Restart instrumentation (G5 F5, `ctx.restart_profile`, opt-in): each stage
@@ -596,9 +609,11 @@ function M.new(ctx)
       self.frame_1p = M.one_player_frame(frame, self.frame_1p)
       frame = self.frame_1p
     end
-    sim.step(self.world, frame)
-    recorder.record(self.recording, frame, self.world)
-    self:present(self.world.events:drain())
+    if not self:stage_frozen() then
+      sim.step(self.world, frame)
+      recorder.record(self.recording, frame, self.world)
+    end
+    self:present(self.world.events:drain()) -- (frozen: nothing new to drain)
     if self.rules == 2 and not ctx.auto_restart then
       self:session_tick(frame) -- (the benchmark restarts instead)
     end
@@ -609,6 +624,13 @@ function M.new(ctx)
         self.save_status = nil
       end
     end
+  end
+
+  -- True once an interactive rules-2 stage has ended: its world and recorder
+  -- stay as they were at the outcome tick (see the header). The benchmark
+  -- restarts instead (ctx.auto_restart); rules 1 is the frozen G4 behaviour.
+  function state:stage_frozen()
+    return self.rules == 2 and not ctx.auto_restart and self.phase ~= "play"
   end
 
   -- The session phases (rules 2, app state only).
@@ -684,7 +706,8 @@ function M.new(ctx)
       self:start()
     elseif key == "r" and self.stage and self:can_restart() then
       if self.rules == 2 then
-        self:fresh_session(self.session.entry_stage)
+        -- a new campaign (G5 review P2-1): default lives, score 0, level 0
+        self:fresh_session(self.session.entry_stage, campaign.default_start(self.edit.values))
       end
       self.start_reason = "R restart"
       self:start()

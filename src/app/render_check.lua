@@ -475,6 +475,15 @@ function M.after_draw(rc, lg, st, world_canvas)
   rc.st = st
   local expect = rc.checkpoints[w.tick]
   local last = w.tick == #rc.frames
+  if not last and not rc.scenario and st.stage_frozen and st:stage_frozen() then
+    -- G5 review P2-3: a finished rules-2 stage is frozen at its outcome, so
+    -- the recorded ticks after the outcome (idle ticks in the golden's last
+    -- checkpoint period) are never played by the app: the outcome tick is
+    -- the last one. The sim itself still replays all of them (replay.verify
+    -- in the sim specs); the frozen tick is reported as `frozen_at`.
+    last = true
+    rc.frozen_at = w.tick
+  end
   if rc.scenario then
     -- a scenario ends by itself (its own ticks and restarts); `last` is the
     -- tick the generic checks also run on
@@ -580,7 +589,7 @@ function M.report(rc, stats)
     rc.full_total or stats.full,
     rc.partial_total or stats.partial,
     recovered,
-    campaign .. g5,
+    campaign .. g5 .. (rc.frozen_at and (" frozen_at=%d"):format(rc.frozen_at) or ""),
     #rc.problems == 0 and "none" or table.concat(rc.problems, "; ")
   ),
     ok

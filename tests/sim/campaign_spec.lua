@@ -623,3 +623,139 @@ describe("replay header validation (G5_PLAN §7.1)", function()
     bad(header({ rules = false, carry = false, item_kinds = { "star" } }), "belong to rules 2")
   end)
 end)
+
+-- G5 review P2-2: item_kinds and the carry's kills are STRICT lists (keys
+-- exactly 1..n). `count == #v` accepted some sparse tables and the copy with
+-- ipairs then truncated or emptied the rest silently. The same validator
+-- guards the world, the session and the replay header.
+describe("strict list validation (G5 review P2-2)", function()
+  -- invalid shapes of item_kinds, each with the reason it is invalid
+  local function sparse()
+    local t = {}
+    t[1], t[3] = "star", "tank" -- a hole at 2
+    return t
+  end
+  -- Keys {2, 5} (and {2, 3, 5}) assigned in order: pairs counts 2 (3) and
+  -- LuaJIT's #v is 2 (3) too, so the old `count == #v` check ACCEPTED these
+  -- holey tables and ipairs then yielded an empty list.
+  local function fooled_length(...)
+    local t = {}
+    for i, k in ipairs({ ... }) do
+      t[k] = i == 1 and "star" or "tank"
+    end
+    return t
+  end
+  local SHAPES = {
+    { "a hole before a valid name", sparse() },
+    { "a hole before an INVALID name", { [1] = "star", [3] = "gun" } },
+    { "a hole at index 1", { [2] = "star" } },
+    { "a hole at 1 that fools count == #v", fooled_length(2, 5) },
+    { "a hole at 1 and a gap that fool count == #v", fooled_length(2, 3, 5) },
+    { "a mixed key", { "star", extra = "tank" } },
+    { "only a string key", { star = true } },
+    { "a zero key", { [0] = "star", "tank" } },
+    { "a negative key", { [-1] = "star" } },
+    { "a fractional key", { [1.5] = "star" } },
+    { "a non-name element", { "star", false } },
+    { "a number element", { "star", 7 } },
+    { "a table element", { { "star" } } },
+    { "explicit false", false },
+    { "a string", "star" },
+    { "a number", 1 },
+    { "true", true },
+  }
+
+  it("check_item_kinds accepts only exact lists of valid kinds", function()
+    assert.is_true(campaign.check_item_kinds({}))
+    assert.is_true(campaign.check_item_kinds({ "star" }))
+    assert.is_true(campaign.check_item_kinds({ "star", "tank", "helmet" }))
+    for _, shape in ipairs(SHAPES) do
+      local ok, err = campaign.check_item_kinds(shape[2])
+      assert.is_nil(ok, shape[1])
+      assert.is_string(err, shape[1])
+    end
+    -- the cap still applies
+    local ok, err = campaign.check_item_kinds({ "star", "star", "star", "star" })
+    assert.is_nil(ok)
+    assert.is_truthy(err:find("at most 3", 1, true))
+  end)
+
+  it("a hole in the carry's kills is rejected (not just a wrong length)", function()
+    local function carry_with(kills)
+      local c = S.carry(3)
+      c.kills = kills
+      return { [1] = c }
+    end
+    assert.is_true(campaign.check_carry(carry_with({ 1, 2, 3, 4 }), 1, TU))
+    local hole = {}
+    hole[1], hole[2], hole[4] = 1, 2, 4 -- three entries, #hole may be 4 or 2
+    assert.is_nil((campaign.check_carry(carry_with(hole), 1, TU)))
+    local fooled = {}
+    fooled[2], fooled[3], fooled[4], fooled[6] = 1, 2, 3, 4 -- four entries, none at 1
+    assert.is_nil((campaign.check_carry(carry_with(fooled), 1, TU)))
+    assert.is_nil((campaign.check_carry(carry_with({ 1, 2, 3, 4, extra = 5 }), 1, TU)))
+    assert.is_nil((campaign.check_carry(carry_with({ [1] = 1, [2] = 2, [3] = 3, [5] = 5 }), 1, TU)))
+    assert.is_nil((campaign.check_carry(carry_with(false), 1, TU)))
+  end)
+
+  it("world construction rejects them instead of normalising", function()
+    for _, shape in ipairs(SHAPES) do
+      local ok = pcall(rules2, { item_kinds = shape[2] })
+      assert.is_false(ok, shape[1])
+    end
+    -- absent is "no script"; a valid list is kept as given
+    assert.are.same({}, rules2({}).item_kinds)
+    assert.are.same({ "star", "tank" }, rules2({ item_kinds = { "star", "tank" } }).item_kinds)
+  end)
+
+  it("session construction rejects them instead of normalising", function()
+    for _, shape in ipairs(SHAPES) do
+      local ok = pcall(C.session, { item_kinds = shape[2] })
+      assert.is_false(ok, shape[1])
+    end
+    assert.are.same({}, C.session({}).item_kinds)
+    assert.are.same({}, C.session({ item_kinds = {} }).item_kinds)
+    -- a restart carries the validated list over unchanged
+    local s = C.session({ item_kinds = { "tank", "star" } })
+    assert.are.same({ "tank", "star" }, campaign.restart(s, TU).item_kinds)
+  end)
+
+  it("replay validation rejects them, a valid legacy header still passes", function()
+    local function header(kinds)
+      local r = replay.new_recording({
+        name = "hdr",
+        stage = 1,
+        players = 2,
+        stage_id = "00000000",
+        rules = 2,
+        carry = { [1] = S.carry(3, 0, 0), [2] = S.carry(3, 0, 0) },
+        seed = 1,
+        tuning_id = tuning.id(TU, ACTIVE.version, 2),
+        tuning_version = ACTIVE.version,
+      })
+      r.item_kinds = kinds
+      return r
+    end
+    for _, shape in ipairs(SHAPES) do
+      local ok, err = replay.check(header(shape[2]), ACTIVE)
+      assert.is_nil(ok, shape[1])
+      assert.is_truthy(err:find("item_kinds", 1, true), shape[1])
+    end
+    assert.is_true(replay.check(header(nil), ACTIVE)) -- absent: natural drops
+    assert.is_true(replay.check(header({}), ACTIVE))
+    assert.is_true(replay.check(header({ "shovel", "star", "helmet" }), ACTIVE))
+    -- a hole in the header's carry kills
+    local r = header(nil)
+    local hole = {}
+    hole[1], hole[2], hole[4] = 0, 0, 0
+    r.carry[1].kills = hole
+    local ok, err = replay.check(r, ACTIVE)
+    assert.is_nil(ok)
+    assert.is_truthy(err:find("kills", 1, true))
+  end)
+
+  it("the committed rules-2 replay fixture still verifies (legacy behaviour unchanged)", function()
+    local r = require("tests.fixtures.replays.stage02_g5_carry")
+    assert.is_true(replay.check(r, ACTIVE))
+  end)
+end)

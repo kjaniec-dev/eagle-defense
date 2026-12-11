@@ -428,6 +428,275 @@ describe("campaign flow (rules 2)", function()
     end)
   end)
 
+  -- G5 review P2-1: R after a Game Over / the campaign end is a NEW CAMPAIGN
+  -- (default lives, score 0, level 0, fresh statistics) at the session's
+  -- entry stage, whatever the dev entry started the first session with.
+  describe("R begins a fresh campaign (G5 review P2-1)", function()
+    local DEV = { lives = 1, score = 19800, level = 3 }
+
+    -- idle until the stage is lost
+    local function lose(st)
+      for _ = 1, 30000 do
+        if st.phase == "over" then
+          return
+        end
+        st:tick(idle())
+      end
+      error("lose: no defeat")
+    end
+
+    local function assert_fresh_campaign(st, stage, seed)
+      local fresh = campaign.default_start(TU)
+      assert.are.same({ lives = TU.start_lives, score = 0, level = 0 }, fresh)
+      assert.are.same(fresh, st.session.start)
+      assert.are.equal(stage, st.session.entry_stage)
+      assert.are.equal(stage, st.session.stage)
+      assert.are.equal(stage, st.stage)
+      assert.are.equal("play", st.phase)
+      assert.is_nil(st.overlay)
+      assert.are.equal(0, st.world.tick)
+      assert.are.same(
+        C.session({ seed = seed, stage = stage, players = st.players }).carry,
+        st.session.carry
+      )
+      -- the recording header
+      local h = st.recording.header
+      assert.are.equal(2, h.rules)
+      assert.are.equal(stage, h.stage)
+      assert.are.same(st.session.carry, h.carry)
+      for slot = 1, st.players do
+        assert.are.same(
+          { lives = TU.start_lives, score = 0, level = 0, kills = { 0, 0, 0, 0 }, pickups = 0 },
+          h.carry[slot]
+        )
+      end
+      assert.are.equal(campaign.stage_seed(seed, stage), h.seed) -- seeds stay deterministic
+      -- and the world
+      local p = st.world.prog.players
+      for slot = 1, st.players do
+        assert.are.equal(TU.start_lives, p[slot].lives)
+        assert.are.equal(0, p[slot].score)
+        assert.are.equal(0, p[slot].pickups)
+        assert.are.same({ 0, 0, 0, 0 }, p[slot].kills)
+        assert.are.equal(0, level_of(st.world, slot))
+      end
+    end
+
+    it("after Game Over: lives=1 score=19800 level=3 -> default lives, 0, level 0", function()
+      local st = new_state(1, 1, DEV)
+      assert.are.equal(1, st.world.prog.players[1].lives)
+      assert.are.equal(3, level_of(st.world, 1))
+      lose(st)
+      assert.are.equal("game_over", st.overlay.kind)
+      st:keypressed("r")
+      assert_fresh_campaign(st, 1, C.CHAIN_SEED)
+      assert.is_nil(st.recording.header.item_kinds)
+      -- R mid-play does nothing
+      local w = st.world
+      st:keypressed("r")
+      assert.are.equal(w, st.world)
+    end)
+
+    it("restarts at the session's ENTRY stage (dev entry at stage 02)", function()
+      local st = new_state(2, 1, DEV)
+      assert.are.equal(2, st.stage)
+      lose(st)
+      st:keypressed("r")
+      assert_fresh_campaign(st, 2, C.CHAIN_SEED)
+    end)
+
+    it("after the campaign end, too (the dev entry does not come back)", function()
+      local st = new_state(1, 2, { lives = 2, score = 5000, level = 1 })
+      st.session.stages = { 1 } -- stage 01 is the last stage
+      until_phase(st, "complete")
+      assert.are.equal("campaign_complete", st.overlay.kind)
+      st:keypressed("r")
+      assert_fresh_campaign(st, 1, C.CHAIN_SEED)
+    end)
+
+    it("keeps the explicit --powerups script: a development test option", function()
+      local st = new_state(1, 1, { lives = 1, score = 19800, level = 3, powerups = { "tank" } })
+      lose(st)
+      st:keypressed("r")
+      assert_fresh_campaign(st, 1, C.CHAIN_SEED)
+      assert.are.same({ "tank" }, st.world.item_kinds)
+      assert.are.same({ "tank" }, st.recording.header.item_kinds)
+      assert.are.same({ "tank" }, st.session.item_kinds)
+    end)
+
+    it("a second Game Over and R start the same campaign again (deterministic)", function()
+      local st = new_state(1, 1, DEV)
+      lose(st)
+      st:keypressed("r")
+      local first = sim.hash(st.world)
+      lose(st)
+      st:keypressed("r")
+      assert_fresh_campaign(st, 1, C.CHAIN_SEED)
+      assert.are.equal(first, sim.hash(st.world))
+    end)
+
+    it("F7 after R cycles from the default level 0; F6 keeps the defaults", function()
+      local st = new_state(1, 1, DEV)
+      lose(st)
+      st:keypressed("r")
+      st:keypressed("f7")
+      assert.are.equal(1, st.session.start.level)
+      assert.are.equal(TU.start_lives, st.session.start.lives)
+      assert.are.equal(0, st.session.start.score)
+      assert.are.equal(1, st.recording.header.carry[1].level)
+      st:keypressed("f6")
+      assert.are.equal(2, st.stage)
+      assert.are.equal(1, st.recording.header.carry[1].level)
+      assert.are.equal(TU.start_lives, st.recording.header.carry[1].lives)
+    end)
+
+    it("F2 after a Game Over still retries from the EXACT entry carry (the dev entry)", function()
+      local st = new_state(1, 1, DEV)
+      lose(st)
+      st:keypressed("f2")
+      assert.are.equal("play", st.phase)
+      assert.are.equal(0, st.world.tick)
+      assert.are.same(
+        C.session({ seed = C.CHAIN_SEED, players = 1, lives = 1, score = 19800, level = 3 }).carry,
+        st.recording.header.carry
+      )
+      assert.are.equal(1, st.world.prog.players[1].lives)
+      assert.are.equal(3, level_of(st.world, 1))
+      -- and F2 in a later stage retries that stage's carry, never the defaults
+      local st2 = new_state(1, 2)
+      until_phase(st2, "tally")
+      ticks(st2, arena_state.TALLY_MIN_TICKS)
+      st2:tick(fire_frame(1))
+      local entry = campaign.copy_carry(st2.session.carry)
+      st2:keypressed("f2")
+      assert.are.same(entry, st2.recording.header.carry)
+    end)
+  end)
+
+  -- G5 review P2-3: a finished interactive stage is frozen: no sim.step and no
+  -- recording after the outcome, however long the overlay stays up.
+  describe("the finished stage is frozen (G5 review P2-3)", function()
+    local function snapshot_of(ctx, st)
+      st:keypressed("f8")
+      return ctx.saved[#ctx.saved]
+    end
+
+    local function check_frozen(st, ctx, wait)
+      local w, rec = st.world, st.recording
+      local tick, hash, recorded = w.tick, sim.hash(w), rec.ticks
+      st:keypressed("f8") -- immediately after the outcome
+      local early = serialize.encode(ctx.saved[#ctx.saved])
+      ticks(st, wait)
+      assert.are.equal(w, st.world)
+      assert.are.equal(tick, w.tick) -- the world's tick no longer advances
+      assert.are.equal(hash, sim.hash(w))
+      assert.are.equal(recorded, rec.ticks) -- nor does the recording grow
+      st:keypressed("f8") -- after an arbitrary overlay delay
+      local late = serialize.encode(ctx.saved[#ctx.saved])
+      assert.are.equal(early, late) -- same frames, checkpoints, final hash
+      local saved = serialize.decode(late)
+      assert.is_true(replay.verify(saved, ACTIVE, OPTS))
+      local run = assert(replay.run(saved, ACTIVE, OPTS))
+      assert.are.equal(tick, run.world.tick)
+      assert.are.equal(hash, run.final)
+      return saved
+    end
+
+    it("tally: tick, hash and recording stay as at the outcome; F8 early == F8 late", function()
+      local st, ctx = new_state(1, 2)
+      until_phase(st, "tally")
+      assert.are.equal("victory", st.world.outcome)
+      local saved = check_frozen(st, ctx, 1500)
+      assert.are.equal("victory", assert(replay.run(saved, ACTIVE, OPTS)).world.outcome)
+      -- the overlay timing runs on the app counter instead
+      assert.are.equal(1500, st.phase_ticks)
+      assert.is_true(st.overlay.ready)
+    end)
+
+    it("Game Over: frozen; F8 early == F8 late", function()
+      arena_state.SEED = 2
+      local st, ctx = new_state(1, 2)
+      until_phase(st, "over")
+      local saved = check_frozen(st, ctx, 900)
+      assert.are.equal("defeat", assert(replay.run(saved, ACTIVE, OPTS)).world.outcome)
+    end)
+
+    it("Campaign Complete: frozen; F8 early == F8 late", function()
+      local st, ctx = new_state(1, 2)
+      st.session.stages = { 1 }
+      until_phase(st, "complete")
+      check_frozen(st, ctx, 900)
+    end)
+
+    it("the frozen stage's recording equals the outcome-tick recording of the same play", function()
+      local st, ctx = new_state(1, 2)
+      until_phase(st, "tally")
+      local at_outcome = st.world.tick
+      local saved = snapshot_of(ctx, st)
+      -- the last checkpoint is on the grid at or before the outcome tick
+      local last = saved.checkpoints[#saved.checkpoints]
+      assert.is_true(last[1] <= at_outcome)
+      local total = 0
+      for _, run in ipairs(saved.frames) do
+        total = total + run[2]
+      end
+      assert.are.equal(at_outcome, total) -- exactly the played ticks, no overlay frames
+    end)
+
+    it("continue after a long delay still builds the same successor world", function()
+      local early = new_state(1, 2)
+      until_phase(early, "tally")
+      early:continue()
+      local late = new_state(1, 2)
+      until_phase(late, "tally")
+      ticks(late, 2000)
+      late:tick(fire_frame(1))
+      assert.are.equal(2, late.world.stage)
+      assert.are.equal(0, late.world.tick)
+      assert.are.equal(sim.hash(early.world), sim.hash(late.world))
+      assert.are.same(early.recording.header.carry, late.recording.header.carry)
+    end)
+
+    it("the overlay controls and the save status keep running on app counters", function()
+      local st, ctx = new_state(1, 2)
+      until_phase(st, "tally")
+      st:keypressed("f8")
+      assert.is_not_nil(st.save_status)
+      ticks(st, arena_state.SAVE_STATUS_TTL)
+      assert.is_nil(st.save_status) -- expired although the world is frozen
+      st:keypressed("f10") -- accessibility control works in the overlay
+      assert.are.equal("reduced", st.pres.fx.flash)
+      st:keypressed("f2") -- F2 retries the stage
+      assert.are.equal("play", st.phase)
+      assert.are.equal(0, st.world.tick)
+      assert.is_true(#ctx.saved >= 1)
+    end)
+
+    it("R, F6 and F7 work from the frozen Game Over", function()
+      arena_state.SEED = 2
+      for _, key in ipairs({ "r", "f6", "f7" }) do
+        local st = new_state(1, 2)
+        until_phase(st, "over")
+        ticks(st, 300)
+        local w = st.world
+        st:keypressed(key)
+        assert.are_not.equal(w, st.world, key)
+        assert.are.equal(0, st.world.tick, key)
+        assert.are.equal("play", st.phase, key)
+      end
+    end)
+
+    it("rules 1 is unchanged: the world keeps ticking after its outcome (frozen G4)", function()
+      local st = new_state(1, 2, { rules = 1 })
+      play(st, function(s)
+        return s.world.outcome
+      end)
+      local tick = st.world.tick
+      ticks(st, 50)
+      assert.are.equal(tick + 50, st.world.tick)
+    end)
+  end)
+
   describe("the dev selectors", function()
     -- stage 02 reached by really clearing stage 01, so its carry is not fresh
     local function stage2()

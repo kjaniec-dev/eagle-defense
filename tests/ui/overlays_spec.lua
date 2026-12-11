@@ -159,8 +159,73 @@ describe("overlays: layout", function()
     local cols = overlays.tally_columns(2)
     assert.is_true(cols[1][1] + cols[1][2] < cols[2][1])
     assert.is_true(cols[2][1] + cols[2][2] <= box[1] + box[3] - 3)
+    -- G5 review: a clear gutter (24 px or more) with a divider in its middle
+    local gutter = cols[2][1] - (cols[1][1] + cols[1][2])
+    assert.is_true(gutter >= 24, "gutter " .. gutter)
+    local dx = overlays.tally_divider_x(2)
+    assert.is_true(dx > cols[1][1] + cols[1][2] and dx + 2 <= cols[2][1])
+    assert.are.equal(cols[1][1] + cols[1][2] + math.floor(gutter / 2) - 1, dx)
+    assert.is_nil(overlays.tally_divider_x(1))
     cols = overlays.tally_columns(1)
     assert.is_true(cols[1][1] >= box[1] and cols[1][1] + cols[1][2] <= box[1] + box[3])
+  end)
+end)
+
+describe("overlays: the 2P tally separation (G5 review)", function()
+  it("keeps every element of one player at least 10 px from the divider and the other", function()
+    local out = record(overlays.tally, tally_data(2))
+    local dx = overlays.tally_divider_x(2)
+    local function side(x, w)
+      if x + w <= dx then
+        return 1
+      elseif x >= dx + 2 then
+        return 2
+      end
+      return nil
+    end
+    local seen = { 0, 0 }
+    for _, t in ipairs(out.texts) do
+      local sd = side(t.x, t.w)
+      if sd then -- (the centred title and hint straddle the divider's column: not per-player)
+        seen[sd] = seen[sd] + 1
+        if sd == 1 then
+          assert.is_true(
+            dx - (t.x + t.w) >= 10,
+            ("%q is %d px left of it"):format(t.s, dx - t.x - t.w)
+          )
+        else
+          assert.is_true(
+            t.x - (dx + 2) >= 10,
+            ("%q is %d px right of it"):format(t.s, t.x - dx - 2)
+          )
+        end
+      end
+    end
+    local units = { sentinel = true, wasp = true, hammer = true, bastion = true }
+    local unit_count = 0
+    for _, sp in ipairs(out.sprites) do
+      -- (text glyphs are sprites too; only the four archetype units per player)
+      if units[sp.name] then
+        unit_count = unit_count + 1
+        local sd = side(sp.x, sp.w)
+        assert.is_not_nil(sd, "a unit sprite straddles the divider")
+        if sd == 2 then
+          assert.is_true(sp.x - (dx + 2) >= 10)
+        else
+          assert.is_true(dx - (sp.x + sp.w) >= 10)
+        end
+      end
+    end
+    assert.are.equal(8, unit_count)
+    assert.is_true(seen[1] > 10 and seen[2] > 10)
+    -- the divider itself is drawn (two columns of pixels)
+    local drawn = 0
+    for _, r in ipairs(out.rects) do
+      if r[3] == 1 and r[4] > 100 and (r[1] == dx or r[1] == dx + 1) then
+        drawn = drawn + 1
+      end
+    end
+    assert.are.equal(2, drawn)
   end)
 end)
 

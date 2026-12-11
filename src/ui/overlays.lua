@@ -84,12 +84,25 @@ local function stage_text(id)
 end
 
 -- Column geometry of the tally per player count: { x0, width } per slot.
+-- Two players (G5 review): two 128 px columns with a 28 px gutter that holds
+-- the vertical divider (x = M.tally_divider_x), so the right-aligned points
+-- of player one never touch the unit sprites of player two.
 function M.tally_columns(players)
   local b = M.BOX.tally
   if players == 1 then
     return { { b[1] + 52, 200 } }
   end
-  return { { b[1] + 8, 140 }, { b[1] + 156, 140 } }
+  return { { b[1] + 10, 128 }, { b[1] + 166, 128 } }
+end
+
+-- The x of the 2 px vertical divider between the two player columns (the
+-- middle of the gutter), nil for one player.
+function M.tally_divider_x(players)
+  if players ~= 2 then
+    return nil
+  end
+  local cols = M.tally_columns(2)
+  return math.floor((cols[1][1] + cols[1][2] + cols[2][1]) / 2) - 1
 end
 
 local function unit(lg, a, x, y)
@@ -109,6 +122,12 @@ function M.tally(lg, data)
   frame(lg, b, "gold5")
   for slot, col in ipairs(cols) do
     widgets.divider(lg, col[1], py + 10, col[2], hud_faction[slot])
+  end
+  local dx = M.tally_divider_x(data.players)
+  if dx then
+    -- from the player names down to the totals
+    rect(lg, "void", dx, y, 1, py + 40 - y)
+    rect(lg, "asph3", dx + 1, y, 1, py + 40 - y)
   end
   local cx = b[1] + math.floor(b[3] / 2)
   value_center(lg, "STAGE CLEAR", cx, b[2] + 9, "big", "gold5")

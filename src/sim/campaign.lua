@@ -32,6 +32,9 @@ local function in_range(v, lo, hi)
   return is_int(v) and v >= lo and v <= hi
 end
 
+-- A strict list: a table whose keys are exactly the integers 1..n (no hole,
+-- no other key, no metatable-provided element), optionally of length `n`.
+-- `#v` is not enough: it is any border of a sparse table.
 local function plain_list(v, n)
   if type(v) ~= "table" then
     return false
@@ -43,7 +46,12 @@ local function plain_list(v, n)
     end
     count = count + 1
   end
-  return count == #v and (n == nil or count == n)
+  for i = 1, count do
+    if rawget(v, i) == nil then
+      return false
+    end
+  end
+  return n == nil or count == n
 end
 
 -- Validates a carry for `players` participating slots against the tuning
@@ -102,10 +110,13 @@ function M.check_carry(carry, players, values)
 end
 
 -- Validates the forced drop kinds: up to powerups.MAX_FORCED of the six
--- kind names. Returns true, or nil and a message.
+-- kind names, as a strict list (keys exactly 1..n; a hole, an extra key, a
+-- non-table or `false` is rejected, never normalised). `nil` (no script) is
+-- the caller's business: it must not call this with an absent value. Returns
+-- true, or nil and a message.
 function M.check_item_kinds(kinds)
   if not plain_list(kinds) then
-    return nil, "item_kinds: list expected"
+    return nil, "item_kinds: list expected (keys exactly 1..n, no holes)"
   end
   if #kinds > powerups.MAX_FORCED then
     return nil, ("item_kinds: at most %d kinds"):format(powerups.MAX_FORCED)
@@ -235,17 +246,28 @@ function M.new_session(opts)
     listed = listed or id == opts.stage
   end
   assert(listed, "campaign: stage " .. tostring(opts.stage) .. " is not in the campaign order")
-  for i, k in ipairs(opts.item_kinds or {}) do
-    session.item_kinds[i] = k
+  if opts.item_kinds ~= nil then
+    -- validated as given (a hole or `false` must not shrink to a valid list)
+    assert(M.check_item_kinds(opts.item_kinds))
+    for i, k in ipairs(opts.item_kinds) do
+      session.item_kinds[i] = k
+    end
   end
-  assert(M.check_item_kinds(session.item_kinds))
   session.carry = M.fresh_carry(session.players, session.start)
   assert(M.check_carry(session.carry, session.players, values))
   return session
 end
 
--- A fresh session on the same seed, players, dev entry and order, starting
--- at `stage` (default the entry stage): R, F6 and F7.
+-- The start of a new campaign: the tuning's default starting lives, score 0
+-- and level 0 (R after a game over or the campaign end).
+function M.default_start(values)
+  return { lives = values.start_lives, score = 0, level = 0 }
+end
+
+-- A fresh session on the same seed, players, order and forced drop kinds,
+-- starting at `stage` (default the entry stage) with `start` (default the
+-- session's own start: the dev entry; F2 never calls this, F6 and F7 keep
+-- the start, R passes default_start). Statistics always start at zero.
 function M.restart(session, values, stage, start)
   local s = start or session.start
   return M.new_session({
