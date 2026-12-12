@@ -38,8 +38,8 @@ Controls in the test arenas (`g2_terrain`, the default, and `g1_arena`):
 
 ### Local co-op (G6)
 
-In a 2P stage a **friendly bullet stuns the partner** for 3 s (`stun_ticks`, 180 ticks, **UNV** until gameplay acceptance):
-the stunned tank turns ice-blue, the HUD effect row shows `STUN`, and it can neither move, turn nor fire (presses during
+In a 2P stage a **friendly bullet stuns the partner** for 3 s (`stun_ticks`, 180 ticks, owner-approved 2026-12-12):
+the stunned tank turns a steady ice-blue (no blink), the HUD effect row shows `STUN`, and it can neither move, turn nor fire (presses during
 the stun are lost). Lives, score and level are untouched; a repeated hit restarts the stun (never stacks); a spawn shield
 or Helmet blocks it. Rules 1 and 2 behave exactly as before.
 

@@ -149,8 +149,8 @@ return {
     -- only; neither the rules-1 nor the rules-2 tuning id contains it.
     stun_ticks = {
       180,
-      "UNV",
-      "friendly-fire stun duration (3 s); UNV until gameplay acceptance",
+      "TUNED (owner, 2026-12-12)",
+      "owner gameplay acceptance sign-off (G6 A6): 180 ticks = 3 s (was UNV); value unchanged",
     },
   },
 }

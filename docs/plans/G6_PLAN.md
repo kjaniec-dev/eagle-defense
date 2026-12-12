@@ -2,6 +2,8 @@
 
 Status: **v2 (2026-12-11): FINAL PLAN REVIEW APPROVED WITH CLARIFICATIONS** at the reviewed HEAD `5dfb884531421ae261f7c33f6c5eee0e98f3f4d4` (G5 baseline `6bfb3d8704379546cd27891d191a36aaa612b5b9`). D1–D10 are approved (D6 refined by C1) and the clarifications C1–C5 of §17 are authoritative: where §1–§16 and §17 differ, §17 wins. The contract amendments of §15 are committed with the implementation on `g6/local-coop` (WP0). Implementation is authorised for the whole G6 scope; the merge, G7 and the native session are not.
 
+**Final status (2026-12-12): owner gameplay and artwork acceptance APPROVED** at `d716bff04a6ace5dc8174cf4f3cca3075f71bc49` (Draft PR #10); results in §12 ("Result"). `stun_ticks = 180` is owner-approved (provenance `TUNED (owner, 2026-12-12)`, value unchanged). Not merged; G7 not started.
+
 Base: `main` at `6bfb3d8704379546cd27891d191a36aaa612b5b9` (G5 squash-merged from PR #8). Plan branch: `g6/plan` (documentation-only Draft PR). Implementation branch: `g6/local-coop`, created from the exact reviewed planning tree (history preserved); the documentation-only Draft PR #9 is superseded by the implementation Draft PR, and the plan is not merged separately.
 
 Workflow: **Product First / Fast Track**, as G5: plan → owner review → autonomous implementation by **Sonnet** (no separate Opus gates; Opus only for a genuinely difficult technical blocker) → focused tests while implementing → **one consolidated sandbox gate** → Draft PR → one consolidated independent review and one fix pass (outside this repository) → **one concise native co-op session** → owner acceptance → merge only on explicit authorisation. G7 is not started by anything in this document.
@@ -130,7 +132,7 @@ No new runtime dependency, no framework, no new canvas, shader or atlas. The sim
 - A **friendly hit on a player** is a bullet of faction `player` overlapping the *other* player's tank (`hit_tank` with `b.faction == t.faction`, `t.kind == "player"`). A bullet never hits its own tank (unchanged). Enemy-on-enemy friendly hits and turret/dummy cases are unchanged and never stun.
 - `stun` (integer ≥ 0): ticks of stun left; `stun_pending` (boolean): a friendly hit landed this tick and is not applied yet. Players only; both default to 0 / false. `stun_pending` is always false between ticks.
 - **Stunned** means `stun > 0` at the start of a tick's movement phase.
-- `stun_ticks = 180` (UNV: GAME_DESIGN §4.6 records the duration as UNV; tuned in the native session).
+- `stun_ticks = 180` (was UNV; **owner-approved 2026-12-12** at the native G6 acceptance, provenance `TUNED (owner, 2026-12-12)`, value unchanged).
 
 ### 5.2 Tick order and boundaries
 
@@ -382,6 +384,8 @@ Per `docs/HARDWARE_INDEPENDENCE.md`: the simulation is 60 Hz and independent of 
 
 Each controller is recorded as observed (model, connection type). **If two physical controllers are unavailable, C1, C2 and D1 are recorded NOT TESTED**; B-items need one pad, A-items none. G6 can be accepted with NOT TESTED hardware rows, and **physical two-controller validation stays an open release requirement** (§16). Dev entry for speed: `love . --stage=1 --players=2 --rules=3`, F5 may shorten `stun_ticks` for an optional feel check; tuning changes are the owner's call.
 
+**Result (2026-12-12, owner, at `d716bff04a6ace5dc8174cf4f3cca3075f71bc49`, Draft PR #10).** The authoritative row numbering is the one of `docs/acceptance/G6-macos.md` (A1–A6, B1–B5, C1–C4), which differs from the table above. Native gameplay (keyboard): **A1–A5 PASS**, **A6 APPROVED** (180 ticks, 3 s, is appropriate), **B5 PASS** (window focus loss and recovery). **B1–B4 NOT TESTED, C1–C3 NOT TESTED, C4 NOT TESTED** (no observation supplied); physical controller models were not supplied. Native artwork and HUD readability APPROVED; the **steady ice tint is the approved final G6 presentation**. Notes none; numerical tuning changes none. `stun_ticks = 180` is recorded as owner-approved 2026-12-12 (`config/tuning.lua` provenance `UNV` → `TUNED (owner, 2026-12-12)`; value, tuning ids and golden bytes unchanged). Evidence classes stay separate: native gameplay, mocked-controller tests (slot logic only) and sandbox rendering are never substituted for one another. Every untested physical-controller scenario remains an open pre-release requirement (§16), and the identical-model pad limitation stays.
+
 ## 13. Owner decisions
 
 **All ten are APPROVED as recommended (2026-12-11), D6 refined by C1 (§17).**
@@ -522,7 +526,7 @@ Sonnet is the primary developer; one shared simulation engine; rules-1 and rules
 
 | Key | Value | Provenance | Profiles that read it |
 |---|---|---|---|
-| `stun_ticks` | 180 | UNV (friendly-fire stun 3 s; duration UNV in GAME_DESIGN §4.6) | rules 3 only; in the id of rules 3 only |
+| `stun_ticks` | 180 | TUNED (owner, 2026-12-12) (friendly-fire stun 3 s; was UNV; value unchanged) | rules 3 only; in the id of rules 3 only |
 
 Schema: integer 1–6000.
 
