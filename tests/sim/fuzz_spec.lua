@@ -255,3 +255,55 @@ describe("G5 fuzz (rules 2 gate tier)", function()
     assert.matches("destroyed twice", err)
   end)
 end)
+
+describe("G6 fuzz (rules 3 gate tier)", function()
+  local summary
+
+  it(
+    "runs 2 stages x 1P/2P x 2 seeds x 3000 ticks with every invariant held, 14b included",
+    function()
+      summary = fuzz.tier("gate", { rules = 3 })
+      assert.are.equal(3, summary.rules)
+      assert.are.equal(8, #summary.cells)
+      assert.are.equal(8 * 3000, summary.totals.ticks)
+      assert.are.equal(4, summary.determinism_cells)
+    end
+  )
+
+  it("stuns for real: friendly fire stuns, refreshes, and the G5 systems still run", function()
+    summary = summary or fuzz.tier("gate", { rules = 3 })
+    local n = summary.totals.counts
+    assert.is_true((n.stun or 0) >= 1, "no stun")
+    assert.is_true((n.stun_refresh or 0) >= 1, "no refresh")
+    assert.is_true((n.life_lost or 0) >= 1, "no life lost")
+    assert.is_true((n.drop or 0) >= 1, "no carrier drop")
+  end)
+
+  it("positive control: detects a stunned tank that moved (invariant 14b)", function()
+    local real = sim.step
+    local moved
+    sim.step = function(w, frame)
+      real(w, frame)
+      if not moved then
+        for _, t in ipairs(w.tanks) do
+          if t.kind == "player" and t.stun >= 1 and t.stun < w.tuning.stun_ticks then
+            t.x = t.x + 8 -- corrupt AFTER the step: it was stunned and held, now it moved
+            moved = true
+            return
+          end
+        end
+      end
+    end
+    local ok, err
+    for _, cell in ipairs({ { 1, 2, 1 }, { 1, 2, 2 }, { 2, 2, 1 }, { 2, 2, 2 } }) do
+      ok, err = pcall(fuzz.cell2, cell[1], cell[2], cell[3], 3000, nil, 3)
+      if moved then
+        break
+      end
+    end
+    sim.step = real
+    assert.is_true(moved, "no stun happened to corrupt")
+    assert.is_false(ok)
+    assert.matches("g4_fuzz: rules 3 stage %d%d 2P seed %d", err)
+  end)
+end)

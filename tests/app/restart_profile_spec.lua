@@ -24,6 +24,7 @@ local function new_state(stage, players, extra)
   local ctx = {
     stage = stage,
     players = players,
+    rules = 2, -- the G5 restart profile (rules 2); rules 3 shares the code path
     arena = not stage and "g2_terrain" or nil,
     read_level = levels.read_arena,
     read_stage = levels.read_stage,

@@ -488,3 +488,152 @@ describe("rules-2 HUD: purity", function()
     local _ = atlas
   end)
 end)
+
+describe("rules-3 HUD: the stun takes the effect row (G6)", function()
+  -- The effect-row bar of slot 1: its inner fill width and colour.
+  local function row(w)
+    local cap = capture(G.state(w))
+    local p = hud.PANELS[1]
+    local eb = hud.box(hud.LIVE2, "effects")
+    local ex, ey = p.x + eb[2] + 14, p.y + eb[3] + 4
+    local fill, colour = 0, nil
+    for _, r in ipairs(cap.rects) do
+      if r.x == ex + 1 and r.y == ey + 1 and r.h == 6 and r.w > 0 and r.colour ~= "off-palette" then
+        fill, colour = r.w, r.colour
+      end
+    end
+    return cap, fill, colour
+  end
+
+  it("shows STUN, an ice bar of stun/stun_ticks and no helmet while stunned", function()
+    local w = G.world({ players = 1, rules = 3 })
+    local t = G.player(w, 1)
+    t.stun = w.tuning.stun_ticks
+    local cap, full, colour = row(w)
+    assert.is_truthy(find(cap.texts, "STUN"))
+    assert.is_nil(find(cap.texts, "SHIELD"))
+    assert.are.equal(82, full)
+    assert.are.equal("ice2", colour)
+    assert.are.equal(0, #sprites_of(cap, "items", "hud_effect", "helmet"))
+    t.stun = w.tuning.stun_ticks / 2
+    assert.are.equal(41, (select(2, row(w))))
+  end)
+
+  it("a stun outranks a shield in the row; the shield shows again afterwards", function()
+    local w = G.world({ players = 1, rules = 3 })
+    local t = G.player(w, 1)
+    t.shield, t.stun = w.tuning.helmet_ticks, 30
+    local cap = row(w)
+    assert.is_truthy(find(cap.texts, "STUN"))
+    assert.are.equal(0, #sprites_of(cap, "items", "hud_effect", "helmet"))
+    t.stun = 0
+    cap = row(w)
+    assert.is_truthy(find(cap.texts, "SHIELD"))
+    assert.is_nil(find(cap.texts, "STUN"))
+    assert.are.equal(1, #sprites_of(cap, "items", "hud_effect", "helmet"))
+  end)
+
+  it("rules 2 never shows STUN, whatever a stray field says", function()
+    local w = G.world({ players = 1, rules = 2 })
+    G.player(w, 1).stun = 99
+    local cap = row(w)
+    assert.is_nil(find(cap.texts, "STUN"))
+    assert.is_truthy(find(cap.texts, "SHIELD"))
+  end)
+
+  it(
+    "the STATUS reads STUNNED (ice) instead of READY while stunned, READY again afterwards",
+    function()
+      local w = G.world({ players = 2, rules = 3 })
+      local t = G.player(w, 1)
+      local cap = capture(G.state(w))
+      assert.is_truthy(find(cap.texts, "READY"))
+      assert.is_nil(find(cap.texts, "STUNNED"))
+      t.stun = w.tuning.stun_ticks
+      cap = capture(G.state(w))
+      local st = find(cap.texts, "STUNNED")
+      assert.is_truthy(st)
+      assert.are.equal("ice3", st.color)
+      assert.are.equal(1, count(cap.texts, "READY")) -- only the other player's panel
+      assert.is_truthy(find(cap.texts, "STUN")) -- the effect row label stays
+      t.stun = 0
+      cap = capture(G.state(w))
+      assert.is_nil(find(cap.texts, "STUNNED"))
+      assert.are.equal(2, count(cap.texts, "READY"))
+    end
+  )
+
+  it("rules 2 never shows STUNNED, whatever a stray field says", function()
+    local w = G.world({ players = 1, rules = 2 })
+    G.player(w, 1).stun = 99
+    local cap = capture(G.state(w))
+    assert.is_nil(find(cap.texts, "STUNNED"))
+    assert.is_truthy(find(cap.texts, "READY"))
+  end)
+end)
+
+describe("controller notices fit the 312 px strip (G6 F4)", function()
+  it("one notice, the longest of them, fits whole", function()
+    local line = hud.fit_notices({ "PAD 2 SPARE: PRESS FIRE TO JOIN" })
+    assert.are.equal("PAD 2 SPARE: PRESS FIRE TO JOIN", line)
+    assert.is_true(text.width(line, "small") <= hud.NOTICE_W)
+  end)
+
+  it("several notices of one tick stay inside the strip, important ones first, with +N", function()
+    local notes = {
+      "PAD 2 SPARE: PRESS FIRE TO JOIN",
+      "PAD NEUTRAL FIRST",
+      "UNSUPPORTED PAD",
+      "P2 PAD LOST",
+      "P1 PAD JOINED",
+      "P1 PAD READY",
+    }
+    local joined = table.concat(notes, "  ")
+    assert.is_true(text.width(joined, "small") > hud.NOTICE_W, "the raw join would overflow")
+    local line = hud.fit_notices(notes)
+    assert.is_true(text.width(line, "small") <= hud.NOTICE_W, line)
+    assert.are.equal(1, line:find("P2 PAD LOST  P1 PAD JOINED  P1 PAD READY", 1, true))
+    assert.is_truthy(line:match(" %+%d+$"))
+  end)
+
+  it("a lost pad and a join are never dropped for hints, and order is stable", function()
+    local notes =
+      { "PAD NEUTRAL FIRST", "PAD 2 SPARE: PRESS FIRE TO JOIN", "P1 PAD LOST", "P2 PAD JOINED" }
+    local a = hud.fit_notices(notes)
+    assert.are.equal(a, hud.fit_notices(notes))
+    assert.is_truthy(a:find("P1 PAD LOST", 1, true) == 1)
+    assert.is_truthy(a:find("P2 PAD JOINED", 1, true))
+  end)
+
+  it("draw_debug puts one bounded line in the strip when a dozen notices arrive", function()
+    local w = G.world({ players = 2, rules = 3 })
+    local st = G.state(w)
+    local notes = {}
+    for i = 1, 12 do
+      notes[i] = ("PAD %d SPARE: PRESS FIRE TO JOIN"):format(i)
+    end
+    notes[#notes + 1] = "P1 PAD LOST"
+    st.debug_strip = true
+    st.pad_status = { text = table.concat(notes, "  "), notes = notes, ttl = 240 }
+    local lg = stub.love.graphics
+    local drawn = {}
+    local text_draw = text.draw
+    text.draw = function(g, s, x, y, face, color, opts)
+      drawn[#drawn + 1] = { s = s, x = x, face = face }
+      return text_draw(g, s, x, y, face, color, opts)
+    end
+    local ok, err = pcall(hud.draw_debug, lg, st)
+    text.draw = text_draw
+    assert(ok, err)
+    local line
+    for _, d in ipairs(drawn) do
+      if d.s:find("PAD", 1, true) then
+        assert.is_nil(line, "exactly one notice line")
+        line = d
+      end
+    end
+    assert.is_truthy(line)
+    assert.is_true(line.s:find("P1 PAD LOST", 1, true) == 1, "the lost pad comes first")
+    assert.is_true(line.x + text.width(line.s, line.face) <= 164 + 312, "inside the strip")
+  end)
+end)

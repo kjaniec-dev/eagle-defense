@@ -25,7 +25,7 @@ Controls in the test arenas (`g2_terrain`, the default, and `g1_arena`):
 |---|---|
 | P1 move / fire | WASD / Space |
 | P2 move / fire | arrow keys / Right Ctrl or keypad Enter |
-| Gamepads | first pad → P1, second pad → P2 (D-pad / left stick, A or B fires) |
+| Gamepads | the first pad of a session → P1, the next → P2 (D-pad / left stick, A or B fires); Start does nothing until the G8 pause screen. See "Local co-op" below |
 | Restart the arena (keeps the arena, the level and the F5 copy) | F2 |
 | Debug tuning editor (in-memory copy) | F5, then `[` `]` select, `-` `=` adjust, Backspace reset |
 | Switch arena (terrain ↔ G1) | F6 |
@@ -36,18 +36,36 @@ Controls in the test arenas (`g2_terrain`, the default, and `g1_arena`):
 | Scale mode (integer / fit) | F4 |
 | Quit | Esc |
 
+### Local co-op (G6)
+
+In a 2P stage a **friendly bullet stuns the partner** for 3 s (`stun_ticks`, 180 ticks, **UNV** until gameplay acceptance):
+the stunned tank turns ice-blue, the HUD effect row shows `STUN`, and it can neither move, turn nor fire (presses during
+the stun are lost). Lives, score and level are untouched; a repeated hit restarts the stun (never stacks); a spawn shield
+or Helmet blocks it. Rules 1 and 2 behave exactly as before.
+
+Controllers belong to a slot by the pad object, not by plug-in order: unplugging P1's pad never turns P2's into P1; a
+returning pad gets its own slot back once every button is released (`PAD NEUTRAL FIRST`); a spare pad claims a vacant slot
+by pressing fire; in a one-player stage a different pad can take over P1 the same way (no restart). Notices appear in the
+strip at the bottom. Two identical pads can come back swapped after being re-plugged in the opposite order: LÖVE identifies a
+pad by model, not by unit. There is no controller-selection menu until G8.
+
+If a pad is not recognised as a gamepad, SDL accepts extra mappings through its standard environment variable, set before
+starting the game from a shell: `SDL_GAMECONTROLLERCONFIG="<guid>,<name>,a:b0,..." love .` (verified on the Linux sandbox
+runtime only; a double-clicked macOS app does not inherit your shell environment, and no mapping database is bundled).
+
 ### Campaign stages (G5, development build)
 
 ```sh
-love . --stage=1 --players=2      # a campaign session from stage 01 (rules 2, the default)
-love . --rules=2                  # the same, from the first stage of config/campaign.lua
+love . --stage=1 --players=2      # a campaign session from stage 01 (rules 3, the default: G5 plus the friendly-fire stun)
+love . --rules=3                  # the same, from the first stage of config/campaign.lua
+love . --stage=1 --rules=2        # the G5 rules (no friendly-fire stun)
 love . --stage=1 --rules=1        # the frozen G4 stage rules: no lives, tally or session
 love . --stage=1 --lives=1 --score=19800 --level=3 --powerups=helmet,shovel,clock
 ```
 
 `--lives=N` (1..9), `--score=N`, `--level=0..3` seed the fresh session's carry; `--powerups=` forces the kinds
 (star, grenade, helmet, clock, shovel, tank) of the 1st, 2nd and 3rd drop of every stage. They need a stage with rules
-2 and are recorded in each stage's replay header. `--restart-profile` logs the named phases of every stage start.
+2 or 3 and are recorded in each stage's replay header. `--restart-profile` logs the named phases of every stage start.
 
 | Action | Keys |
 |---|---|

@@ -1,5 +1,6 @@
 -- The rules-profile registry and its entry points (G5_PLAN §4.1, §7.1, §10
--- C1): every unknown profile is rejected with a message that names the value
+-- C1; G6_PLAN §6.1, C4: rules 3 added, 4 is the next unknown): every unknown profile
+-- is rejected with a message that names the value
 -- and the supported set, and nothing ever falls back to a default. Replay
 -- header validation of rules, carry and item_kinds.
 
@@ -25,9 +26,10 @@ end
 -- Values that are not a supported profile, with the text the message must show.
 local UNKNOWN = {
   { 0, "0" },
-  { 3, "3" },
+  { 4, "4" },
   { 2.5, "2.5" },
   { "2", '"2"' },
+  { "3", '"3"' },
   { true, "true" },
   { false, "false" },
   { -1, "-1" },
@@ -39,7 +41,7 @@ local UNKNOWN = {
 local function assert_rejected(err, shown)
   assert.is_string(err)
   assert.is_truthy(err:find("unsupported rules profile " .. shown, 1, true), err)
-  assert.is_truthy(err:find("(supported: 1, 2)", 1, true), err)
+  assert.is_truthy(err:find("(supported: 1, 2, 3)", 1, true), err)
 end
 
 -- A short rules-2 stage replay: the first ticks of stage 01 (2P), with the
@@ -72,15 +74,30 @@ local function carry(lives, score, level_, kills, pickups)
 end
 
 describe("rules registry", function()
-  it("supports exactly 1 and 2, default 1", function()
-    assert.are.same({ 1, 2 }, rules.SUPPORTED)
+  it("supports exactly 1, 2 and 3, default 1", function()
+    assert.are.same({ 1, 2, 3 }, rules.SUPPORTED)
     assert.are.equal(1, rules.DEFAULT)
+  end)
+
+  it("capability predicates: progression from rules 2, stun from rules 3", function()
+    assert.are.same(
+      { false, true, true },
+      { rules.has_progression(1), rules.has_progression(2), rules.has_progression(3) }
+    )
+    assert.are.same(
+      { false, false, true },
+      { rules.has_stun(1), rules.has_stun(2), rules.has_stun(3) }
+    )
+    -- no profile (an arena) has neither
+    assert.is_false(rules.has_progression(nil))
+    assert.is_false(rules.has_stun(nil))
   end)
 
   it("resolves nil to the default and a supported integer to itself", function()
     assert.are.equal(1, rules.resolve(nil))
     assert.are.equal(1, rules.resolve(1))
     assert.are.equal(2, rules.resolve(2))
+    assert.are.equal(3, rules.resolve(3))
   end)
 
   it("rejects everything else with a message naming the value and the supported set", function()
@@ -131,25 +148,83 @@ describe("every entry point rejects an unknown profile and never falls back", fu
     end
   end)
 
-  it("a future rules = 3 replay is rejected, with the legacy id and with the rules-2 id", function()
-    for _, id in ipairs({ ACTIVE.ids[1], ACTIVE.ids[2] }) do
-      local res, err = replay.run(stage_replay({ rules = 3, tuning_id = id }), ACTIVE, OPTS)
+  it("a future rules = 4 replay is rejected, with every known tuning id", function()
+    for _, id in ipairs({ ACTIVE.ids[1], ACTIVE.ids[2], ACTIVE.ids[3] }) do
+      local res, err = replay.run(stage_replay({ rules = 4, tuning_id = id }), ACTIVE, OPTS)
       assert.is_nil(res)
-      assert_rejected(err, "3")
+      assert_rejected(err, "4")
     end
   end)
 
   it("--rules=", function()
-    for _, bad in ipairs({ "0", "3", "2.5", "02", "+2", "-1", "1e0", "0x2", "two", "", " 2" }) do
+    for _, bad in ipairs({
+      "0",
+      "4",
+      "2.5",
+      "02",
+      "03",
+      "+2",
+      "+3",
+      "-1",
+      "1e0",
+      "0x2",
+      "0x3",
+      "two",
+      "",
+      " 2",
+    }) do
       local ok, err = pcall(args.parse, { "--stage=1", "--rules=" .. bad })
       assert.is_false(ok, bad)
       assert.is_truthy(err:find("--rules: unsupported rules profile", 1, true), err)
-      assert.is_truthy(err:find("(supported: 1, 2)", 1, true), err)
+      assert.is_truthy(err:find("(supported: 1, 2, 3)", 1, true), err)
     end
   end)
 end)
 
 describe("the rules-aware tuning id", function()
+  it("keeps the frozen ids and gives rules 3 its own (G6_PLAN §6.2)", function()
+    assert.are.equal("26a231f3", ACTIVE.ids[1])
+    assert.are.equal("15bc6fa1", ACTIVE.ids[2])
+    assert.are_not.equal(ACTIVE.ids[2], ACTIVE.ids[3])
+    assert.are_not.equal(ACTIVE.ids[1], ACTIVE.ids[3])
+    -- stun_ticks is in the rules-3 id and in neither of the others
+    for _, garbage in ipairs({ 1, 7, 6000, 180.5, "x", true }) do
+      local v = tuning.copy(ACTIVE.values)
+      v.stun_ticks = garbage
+      assert.are.equal("26a231f3", tuning.id(v, ACTIVE.version, 1))
+      assert.are.equal("15bc6fa1", tuning.id(v, ACTIVE.version, 2))
+    end
+    local v = tuning.copy(ACTIVE.values)
+    v.stun_ticks = 181
+    assert.are_not.equal(ACTIVE.ids[3], tuning.id(v, ACTIVE.version, 3))
+    -- a G5 key still moves rules 2 and 3 and never rules 1
+    local g5 = tuning.copy(ACTIVE.values)
+    g5.helmet_ticks = g5.helmet_ticks + 1
+    assert.are.equal("26a231f3", tuning.id(g5, ACTIVE.version, 1))
+    assert.are_not.equal(ACTIVE.ids[2], tuning.id(g5, ACTIVE.version, 2))
+    assert.are_not.equal(ACTIVE.ids[3], tuning.id(g5, ACTIVE.version, 3))
+    assert.are.equal(ACTIVE.ids[3], tuning.id_for(ACTIVE, 3))
+  end)
+
+  it("validates stun_ticks (an integer 1..6000)", function()
+    local v = tuning.copy(ACTIVE.values)
+    assert.are.equal(180, v.stun_ticks)
+    assert.is_true(tuning.G6_KEYS.stun_ticks)
+    for _, bad in ipairs({ 0, -1, 6001, 2.5, "180" }) do
+      local c = tuning.copy(v)
+      c.stun_ticks = bad
+      assert.is_nil(tuning.check_values(c), tostring(bad))
+    end
+    local c = tuning.copy(v)
+    c.stun_ticks = nil
+    assert.is_nil(tuning.check_values(c))
+    for _, ok in ipairs({ 1, 6000 }) do
+      c = tuning.copy(v)
+      c.stun_ticks = ok
+      assert.is_true(tuning.check_values(c))
+    end
+  end)
+
   it("rules 1 ignores the G5 keys, rules 2 covers every key", function()
     local v = tuning.copy(ACTIVE.values)
     local id1, id2 = tuning.id(v, 1, 1), tuning.id(v, 1, 2)
@@ -242,6 +317,28 @@ describe("world.new and the profile", function()
     assert.is_nil(sim.new({ arena = "g1_arena", tuning = ACTIVE.values }).prog)
   end)
 
+  it(
+    "rules 3 builds the rules-2 world plus the stun state, and hashes apart from rules 2",
+    function()
+      local w2, w3 = new({ rules = 2 }), new({ rules = 3 })
+      assert.are.equal(3, w3.rules)
+      assert.is_table(w3.prog)
+      assert.are.same({}, w3.item_kinds)
+      for _, t in ipairs(w3.tanks) do
+        assert.are.equal(0, t.stun)
+        assert.is_false(t.stun_pending)
+      end
+      -- the profile participates in the hash (no claim about a finite hash)
+      assert.are_not.equal(sim.hash(w2), sim.hash(w3))
+      assert.are.equal(sim.hash(w3), sim.hash(new({ rules = 3 })))
+      -- carry and item_kinds are accepted under rules 3 as under rules 2
+      local c = { carry(2, 100, 1), carry(3, 0, 0) }
+      local w = new({ rules = 3, carry = c, item_kinds = { "helmet" } })
+      assert.are.same({ "helmet" }, w.item_kinds)
+      assert.are.equal(2, w.prog.players[1].lives)
+    end
+  )
+
   it("validates carry and item_kinds, copying item_kinds", function()
     local kinds = { "helmet", "shovel" }
     local w = new({ rules = 2, item_kinds = kinds })
@@ -291,8 +388,26 @@ describe("replay header: rules", function()
     assert.matches("tuning_id mismatch", err)
   end)
 
+  it(
+    "a rules-3 stage replay checks the rules-3 tuning id and accepts carry and item_kinds",
+    function()
+      local r = stage_replay({ rules = 3, tuning_id = ACTIVE.ids[3] })
+      r.carry = { carry(2, 100, 1), carry(3, 0, 0) }
+      r.item_kinds = { "star" }
+      assert.is_true(replay.check(r))
+      local res = assert(replay.run(r, ACTIVE, OPTS))
+      assert.are.equal(3, res.world.rules)
+      for _, id in ipairs({ ACTIVE.ids[1], ACTIVE.ids[2] }) do
+        local bad, err = replay.run(stage_replay({ rules = 3, tuning_id = id }), ACTIVE, OPTS)
+        assert.is_nil(bad)
+        assert.matches("tuning_id mismatch", err)
+        assert.matches(ACTIVE.ids[3], err)
+      end
+    end
+  )
+
   it("arena replays must not carry rules, whatever its value", function()
-    for _, v in ipairs({ 1, 2 }) do
+    for _, v in ipairs({ 1, 2, 3 }) do
       local r = load("movement_tour")
       r.rules = v
       local ok, err = replay.check(r)

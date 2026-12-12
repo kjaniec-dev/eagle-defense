@@ -11,7 +11,7 @@
 -- stage bot (src/app/stage_bot.lua), chosen by the fuzz RNG, so kills and
 -- victories occur without any test requiring a random player to win.
 --
---   luajit tools/g4_fuzz.lua [--rules=1|2] [--tier=gate|extended | --extended] [--out=PATH]
+--   luajit tools/g4_fuzz.lua [--rules=1|2|3] [--tier=gate|extended | --extended] [--out=PATH]
 -- gate:     2 stages x 1P/2P x 2 seeds x 3000 ticks (run by make check
 --           through tests/sim/fuzz_spec.lua)
 -- extended: 2 stages x 1P/2P x 32 seeds x 18000 ticks (sandbox evidence)
@@ -27,6 +27,11 @@
 -- and the Shovel block transition table. It reports coverage counters and,
 -- for the tier, re-runs the first seed of every cell and compares the hash at
 -- every checkpoint (determinism). Default (--rules=1) behaviour is unchanged.
+--
+-- --rules=3 (G6) is the same fuzz under the stun profile: the bots' friendly
+-- fire stuns, and every tick also checks invariant 14b (a stunned tank keeps
+-- its position and facing and fires nothing). The coverage counters add stun
+-- and stun_refresh.
 
 package.path = "./?.lua;" .. package.path
 local sim = require("src.sim.sim")
@@ -41,6 +46,8 @@ local campaign = require("src.sim.campaign")
 local hq_mod = require("src.sim.hq")
 local shovel = require("src.sim.shovel")
 local units = require("src.sim.units")
+local stun = require("src.sim.stun")
+local rules_mod = require("src.sim.rules")
 
 local M = {}
 
@@ -95,7 +102,7 @@ end
 local function fail(ctx, msg)
   error(
     ("g4_fuzz: %sstage %02d %dP seed %d run %d tick %d: %s"):format(
-      ctx.rules == 2 and "rules 2 " or "",
+      ctx.rules and ("rules %d "):format(ctx.rules) or "",
       ctx.stage,
       ctx.players,
       ctx.seed,
@@ -506,6 +513,8 @@ local function count_rules2(track, events)
       inc("grenade_kill")
     elseif k == "tank_hit" and e.shielded then
       inc("shield_absorb")
+    elseif k == "player_stunned" then
+      inc(e.refreshed and "stun_refresh" or "stun")
     elseif k == "player_life_lost" then
       inc("life_lost")
     elseif k == "player_eliminated" then
@@ -532,7 +541,8 @@ end
 -- after each outcome with a fresh random carry and item_kinds. Returns its
 -- statistics (as M.cell, plus `checkpoints`: { { tick, hash } } every
 -- M.CHECKPOINT_EVERY ticks and at every run end, for the determinism pass).
-function M.cell2(stage, players, seed, ticks, active)
+function M.cell2(stage, players, seed, ticks, active, rules)
+  rules = rules or 2
   active = active or tuning.load()
   local tu = active.values
   local built = level.load_stage(stage, levels.read_stage)
@@ -571,7 +581,7 @@ function M.cell2(stage, players, seed, ticks, active)
       tuning = tu,
       seed = run_seed,
       players = players,
-      rules = 2,
+      rules = rules,
       carry = carry,
       item_kinds = kinds,
     })
@@ -582,7 +592,8 @@ function M.cell2(stage, players, seed, ticks, active)
       chase[slot] = { stuck = 0, flip = 0, left = 0 }
     end
     local track = { spawned = {}, removed = {}, counts = {}, last_id = 2 }
-    local ctx = { rules = 2, stage = stage, players = players, seed = seed, run = run, tick = 0 }
+    local ctx =
+      { rules = rules, stage = stage, players = players, seed = seed, run = run, tick = 0 }
     local prev = world_mod.copy_cells(w.cells)
     local next_force = w.tick + xr:range(1, 60) -- the first one early, a Helmet
     local next_damage = w.tick + xr:range(damage_every[1], damage_every[2])
@@ -652,6 +663,7 @@ function M.cell2(stage, players, seed, ticks, active)
       for i, b in ipairs(w.prog.shovel.blocks) do
         before_blocks[i] = b
       end
+      local held = rules_mod.has_stun(rules) and stun.snapshot(w) or nil
       sim.step(w, frame)
       stats.ticks = stats.ticks + 1
       ctx.tick = w.tick
@@ -659,6 +671,9 @@ function M.cell2(stage, players, seed, ticks, active)
       local bad = sim.violations(w)
       for _, p in ipairs(world_mod.bullet_rise_violations(w, before_bullets, tick_events)) do
         bad[#bad + 1] = p
+      end
+      for _, p in ipairs(stun.hold_violations(w, held, tick_events)) do
+        bad[#bad + 1] = p -- invariant 14b
       end
       for _, p in ipairs(world_mod.terrain_violations(prev, w.cells, tick_events)) do
         bad[#bad + 1] = p
@@ -732,7 +747,7 @@ function M.cell2(stage, players, seed, ticks, active)
           tuning = tu,
           seed = run_seed + 1,
           players = players,
-          rules = 2,
+          rules = rules,
           carry = result.carry_out,
         })
         for slot = 1, players do
@@ -787,12 +802,16 @@ function M.tier(name, opts)
   opts = opts or {}
   local spec = assert(M.TIERS[name], "g4_fuzz: unknown tier " .. tostring(name))
   local rules = opts.rules or 1
-  assert(rules == 1 or rules == 2, "g4_fuzz: --rules must be 1 or 2")
-  local run_cell = rules == 2 and M.cell2 or M.cell
+  assert(rules == 1 or rules == 2 or rules == 3, "g4_fuzz: --rules must be 1, 2 or 3")
+  local run_cell = rules >= 2
+      and function(st, pl, sd, tk, ac)
+        return M.cell2(st, pl, sd, tk, ac, rules)
+      end
+    or M.cell
   local active = tuning.load()
   local summary = {
     tier = name,
-    rules = rules == 2 and 2 or nil,
+    rules = rules >= 2 and rules or nil,
     tuning_id = active.id,
     seeds = spec.seeds,
     ticks_per_cell = spec.ticks,
@@ -819,13 +838,13 @@ function M.tier(name, opts)
       end
     end
   end
-  if rules == 2 then
+  if rules >= 2 then
     -- determinism: the first seed of every (stage, players) cell again, every
     -- checkpoint hash and the final hashes must be identical
     local repeated = 0
     for _, c in ipairs(summary.cells) do
       if c.seed == 1 then
-        local again = M.cell2(c.stage, c.players, c.seed, spec.ticks, active)
+        local again = M.cell2(c.stage, c.players, c.seed, spec.ticks, active, rules)
         local n = math.max(#c.checkpoints, #again.checkpoints)
         for i = 1, n do
           if c.checkpoints[i] ~= again.checkpoints[i] then
@@ -865,11 +884,11 @@ local function main(argv)
       tier = v
     elseif k == "out" then
       out = v
-    elseif k == "rules" and (v == "1" or v == "2") then
+    elseif k == "rules" and (v == "1" or v == "2" or v == "3") then
       rules = tonumber(v)
     else
       io.stderr:write(
-        "usage: luajit tools/g4_fuzz.lua [--rules=1|2] [--tier=gate|extended | --extended]"
+        "usage: luajit tools/g4_fuzz.lua [--rules=1|2|3] [--tier=gate|extended | --extended]"
           .. " [--out=PATH]\n"
       )
       os.exit(2)
@@ -911,8 +930,8 @@ local function main(argv)
   end
   local fmt = "g4_fuzz: %s tier OK  %d cells  %d ticks  %d runs  %d victories  %d defeats"
     .. "  %.2f s CPU"
-  if rules == 2 then
-    fmt = "g4_fuzz: rules 2 " .. fmt:sub(#"g4_fuzz: " + 1)
+  if rules >= 2 then
+    fmt = ("g4_fuzz: rules %d "):format(rules) .. fmt:sub(#"g4_fuzz: " + 1)
   end
   print(
     fmt:format(
@@ -926,7 +945,7 @@ local function main(argv)
     )
   )
   print("g4_fuzz: events " .. table.concat(parts, " "))
-  if rules == 2 then
+  if rules >= 2 then
     print(
       ("g4_fuzz: determinism OK (%d cells re-run, every checkpoint hash identical)"):format(
         summary.determinism_cells

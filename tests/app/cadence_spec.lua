@@ -36,6 +36,7 @@ local devices_mod = require("src.input.devices")
 local bindings = require("config.bindings")
 local gfx_stub = require("tests.render.gfx_stub")
 local arena_view = require("src.render.arena_view")
+local rules_mod = require("src.sim.rules")
 
 local STEP = 1 / 60
 
@@ -50,6 +51,11 @@ local function new_state(r)
     stage = r.stage,
     players = r.players,
     rules = r.stage and (r.rules or 1) or nil,
+    -- a rules-2 or rules-3 golden starts from its recorded entry state, as the
+    -- render check wires it (src/app/app.lua)
+    entry = rules_mod.has_progression(r.rules)
+        and { carry = r.carry, item_kinds = r.item_kinds, seed = r.seed }
+      or nil,
     arena = r.arena,
     player_level = r.player_level,
     read_level = levels.read_arena,
@@ -125,7 +131,7 @@ local function play(r, cadence)
   local codes = replay.expand(r.frames)
   local st = new_state(r)
   local loop = loop_mod.new()
-  local hashes = {}
+  local hashes, stuns = {}, {}
   local out = { frames = 0, max_ran = 0, idle = 0, rendered = 0, after_stall = 0 }
   local prev_dt = 0
   while loop.tick < #codes do
@@ -137,6 +143,8 @@ local function play(r, cadence)
       if tick <= #codes then
         st:tick(replay.decode_frame(codes[tick]))
         hashes[tick] = sim.hash(st.world)
+        local a, b = st.world.tanks[1], st.world.tanks[2]
+        stuns[tick] = (a and a.stun or 0) * 1000 + (b and b.stun or 0)
       end
     end)
     out.max_ran = math.max(out.max_ran, ran)
@@ -150,6 +158,7 @@ local function play(r, cadence)
     prev_dt = dt
   end
   out.hashes = hashes
+  out.stuns = stuns
   out.loop = loop
   out.world = st.world
   out.pres = pres_digest(st)
@@ -170,6 +179,10 @@ local GOLDENS = {
   { name = "stage01_win", outcome = "victory" },
   { name = "stage02_loss", outcome = "defeat" },
   { name = "g3_showcase" },
+  -- G6 (rules 3): a friendly stun and its 180-tick boundaries, and a stage-02
+  -- golden entered from a recorded carry (the entry state is reconstructed)
+  { name = "stage01_g6_friendly_fire", stun = true },
+  { name = "stage02_g6_stun_hostile", stun = true, carry = true },
 }
 
 -- { label, make = a fresh cadence (generators are stateful), kind }
@@ -218,6 +231,29 @@ describe("refresh-rate independence: goldens at every rendering cadence", functi
         end
       end)
 
+      if g.stun then
+        it("the reference really stuns, for exactly 180 ticks per uninterrupted stun", function()
+          local runs, prev = 0, nil
+          local D = require("src.sim.tuning").load().values.stun_ticks
+          for t = 1, ref.ticks do
+            local v = ref.stuns[t]
+            for _, n in ipairs({ math.floor(v / 1000), v % 1000 }) do
+              assert.is_true(n >= 0 and n <= D, "stun out of bounds at tick " .. t)
+            end
+            if v > 0 and (prev or 0) == 0 then
+              runs = runs + 1
+            end
+            prev = v
+          end
+          assert.is_true(runs >= 2, "the golden has at least two stuns")
+          local peak = 0
+          for t = 1, ref.ticks do
+            peak = math.max(peak, math.floor(ref.stuns[t] / 1000), ref.stuns[t] % 1000)
+          end
+          assert.are.equal(D, peak)
+        end)
+      end
+
       for _, c in ipairs(CADENCES) do
         it(("plays identically at %s"):format(c[1]), function()
           local got = play(r, c[2]())
@@ -231,6 +267,12 @@ describe("refresh-rate independence: goldens at every rendering cadence", functi
           end
           assert.are.equal(ref.world.outcome, got.world.outcome)
           assert.are.equal(ref.pres, got.pres)
+          if g.stun then
+            -- the stun counters (so every stun start and end) tick by tick
+            for k = 1, got.ticks do
+              assert.are.equal(ref.stuns[k], got.stuns[k], "stun counters at tick " .. k)
+            end
+          end
 
           -- accounting: the game is delayed by dropped time, never sped up
           local lp = got.loop

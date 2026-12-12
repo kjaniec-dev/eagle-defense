@@ -101,6 +101,11 @@ function App.load(argv)
           end
         end
       end
+      if require("src.sim.rules").has_stun(world.rules) then
+        for _, sv in ipairs(require("src.render.arena_view").player_sprites()) do
+          require("src.render.skin_flash").get_tint(sv[1], sv[2])
+        end
+      end
       if world.prog then
         require("src.render.items_view").prepare(love.graphics)
       end
@@ -113,6 +118,13 @@ function App.load(argv)
       and (App.opts.arena or (App.perf_mode and "g3_showcase") or args_mod.DEFAULT_ARENA)
     or nil
   ctx.flash = App.opts.flash
+  -- G6: controller notices and the participating player count (src/input/slots.lua)
+  ctx.take_notices = function()
+    return App.devices:take_notices()
+  end
+  ctx.set_participants = function(n)
+    App.devices:set_players(n)
+  end
   ctx.debug_hud = App.opts.debug_hud
   ctx.hud_preview = App.opts.hud_preview
   ctx.faults = App.opts.faults
@@ -156,8 +168,8 @@ function App.load(argv)
   if App.rc then
     ctx.player_level = App.rc.replay.player_level
     ctx.debug_hud = false
-    if App.rc.replay.rules == 2 then
-      -- a rules-2 golden starts from its recorded entry state
+    if require("src.sim.rules").has_progression(App.rc.replay.rules) then
+      -- a rules-2 or rules-3 golden starts from its recorded entry state
       ctx.entry = {
         carry = App.rc.replay.carry,
         item_kinds = App.rc.replay.item_kinds,
@@ -651,6 +663,10 @@ function App.keypressed(key, scancode, isrepeat)
     print(("%s: key %s ignored (automated mode)"):format(App.automated, tostring(key)))
     return
   end
+  if not App.devices.focused then
+    -- unfocused (G6 C2): neither gameplay input nor an application shortcut
+    return
+  end
   App.devices:keypressed(key, scancode, isrepeat)
   -- Alt+Enter is the fullscreen shortcut, not the tally's Enter
   local alt_enter = key == "return"
@@ -675,6 +691,13 @@ end
 
 function App.keyreleased(key)
   App.devices:keyreleased(key)
+end
+
+-- Window focus (LÖVE `focus`, dispatched by App.run like every event): the
+-- input lifecycle of G6_PLAN §17.3. No automatic pause: the simulation keeps
+-- ticking with neutral input while the window is unfocused.
+function App.focus(focused)
+  App.devices:focus(focused)
 end
 
 function App.gamepadpressed(js, button)

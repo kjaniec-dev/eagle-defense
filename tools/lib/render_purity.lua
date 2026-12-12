@@ -87,6 +87,7 @@ M.SIM_MUTATORS = {
   powerups = "G5 power-up placement and effects mutate the world",
   shovel = "G5 Shovel: fortify, expiry and retries rewrite the HQ-enclosure cells",
   campaign = "G5 session and carry belong to the app",
+  stun = "G6 friendly-fire stun: marks, applies and clears the stun of player tanks",
 }
 
 -- Names that denote the world (or the simulation) in presentation code.

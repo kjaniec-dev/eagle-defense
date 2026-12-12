@@ -9,17 +9,18 @@
 --   --stage=N          play campaign stage N (levels/NN.lua; G4: 1 or 2)
 --                      instead of an arena
 --   --players=1|2      players in a stage (default 1)
---   --rules=1|2        rules profile of a stage (src/sim/rules.lua; G5):
+--   --rules=1|2|3      rules profile of a stage (src/sim/rules.lua; G5, G6):
 --                      1 = the frozen G4 rules (no session, tally or lives),
---                      2 = G5 (the app default for a stage). Without --stage
+--                      2 = G5, 3 = G6: rules 2 plus the friendly-fire stun
+--                      (the app default for a stage). Without --stage
 --                      it starts the campaign at its first stage; arenas have
 --                      no rules profile, so --arena/--script with --rules is
 --                      a usage error, as is any other value. Exposed as
---                      opts.rules; absent means the app default (2)
---   --lives=N          dev entry (rules 2): starting lives, 1..max_lives
---   --score=N          dev entry (rules 2): starting score, 0..score_max
---   --level=0..3       dev entry (rules 2): starting upgrade level
---   --powerups=K,K,K   dev entry (rules 2): forced kinds (star, grenade,
+--                      opts.rules; absent means the app default (3)
+--   --lives=N          dev entry (rules 2 and 3): starting lives, 1..max_lives
+--   --score=N          dev entry (rules 2 and 3): starting score, 0..score_max
+--   --level=0..3       dev entry (rules 2 and 3): starting upgrade level
+--   --powerups=K,K,K   dev entry (rules 2 and 3): forced kinds (star, grenade,
 --                      helmet, clock, shovel, tank) of the 1st, 2nd and 3rd
 --                      drop of every stage; the others stay random. The
 --                      dev entry options need a stage (or --rules) and are
@@ -381,10 +382,10 @@ function M.parse(argv)
   end
   if dev then
     if not opts.stage then
-      error("--" .. dev .. " needs a campaign stage (--stage=N or --rules=2)", 0)
+      error("--" .. dev .. " needs a campaign stage (--stage=N or --rules=2|3)", 0)
     end
     if opts.rules == 1 then
-      error("--" .. dev .. " is a rules 2 option (it cannot be combined with --rules=1)", 0)
+      error("--" .. dev .. " is a rules 2 or 3 option (it cannot be combined with --rules=1)", 0)
     end
   end
   if opts.stage then

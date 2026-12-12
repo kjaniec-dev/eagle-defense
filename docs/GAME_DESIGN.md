@@ -1,6 +1,6 @@
 # Eagle Defense — Game Design v1.0
 
-Status: **APPROVED v1.0** (owner, 2026-11-26), amended by G2-D1 … G2-D7 (owner-approved 2026-11-28: §4.1 ice, §4.3 terrain, §8 events, §10 invariants, §12 terrain arena) and by G4-D1 … G4-D9 with clarifications C1–C7 (owner-approved 2026-12-07: §4.2, §4.3, §4.4, §4.6, §8, §10; `docs/plans/G4_PLAN.md` §15). and by G5-D1 … G5-D7 with clarifications C1–C7 and F1–F5 (owner-approved 2026-12-10: §4.5, §4.6, §5, §6, §8, §9, §10; `docs/plans/G5_PLAN.md` §0.2 and §5). Changes to rules or invariants require owner approval.
+Status: **APPROVED v1.0** (owner, 2026-11-26), amended by G2-D1 … G2-D7 (owner-approved 2026-11-28: §4.1 ice, §4.3 terrain, §8 events, §10 invariants, §12 terrain arena) and by G4-D1 … G4-D9 with clarifications C1–C7 (owner-approved 2026-12-07: §4.2, §4.3, §4.4, §4.6, §8, §10; `docs/plans/G4_PLAN.md` §15). and by G5-D1 … G5-D7 with clarifications C1–C7 and F1–F5 (owner-approved 2026-12-10: §4.5, §4.6, §5, §6, §8, §9, §10; `docs/plans/G5_PLAN.md` §0.2 and §5). and by G6-D1 … G6-D10 with clarifications C1–C5 (owner-approved 2026-12-11: §4.2, §4.6, §6, §7, §8, §10; `docs/plans/G6_PLAN.md` §5 and §17). Changes to rules or invariants require owner approval.
 
 ## 1. Pillars
 
@@ -54,7 +54,7 @@ Units: **tiles** = playfield tiles (the playfield is 13×13 tiles). **cells** = 
 | Bullet speed | Normal and fast (star 1+ and the Power enemy) | DOC (qualitative); values TUNED (owner, 2026-11-27) | Normal **17 u/tick = 3.98 tiles/s**, fast **34 u/tick = 7.97 tiles/s**, signed off by the owner after G1 playtesting (subjective feel tuning, not a reference measurement). The G1 turret's bullet speed (17) stays UNV. Bullet size 32 × 32 u (⅛ tile) is **UNV**; it is tunable within 8–64 u, so that a bullet always fits inside its brick strip (G2 review P2-2). |
 | Bullet vs bullet | Opposing bullets cancel each other | CC | Player and enemy bullets cancel. Bullets from the same faction pass through each other (UNV). |
 | Point-blank shot | Unknown | UNV | A bullet whose spawn box (on the tank's front edge) already overlaps something resolves at once: opposing bullet → cancel, tank → hit, wall or bound → `bullet_hit_solid` without travel (G1). |
-| Friendly bullet (G1) | A hit stuns the partner (see §4.6) | CC | Until the stun arrives in G6, a player bullet that reaches the other player is consumed and reported as a friendly `tank_hit` with no other effect. If a hostile bullet hits the same player in the same sub-step, the hostile hit is the one that counts. |
+| Friendly bullet (G1) | A hit stuns the partner (see §4.6) | CC | A player bullet that reaches the other player is consumed and reported as a friendly `tank_hit`. **Under `rules = 3` (campaign stages, G6) it also stuns the partner** (§4.6); arenas, `rules = 1` and `rules = 2` keep the G1 behaviour, no other effect, forever. If a hostile bullet hits the same player in the same sub-step, the hostile hit is the one that counts. |
 | Enemy bullet vs enemy (G4) | Unknown | UNV | Consumed as a friendly `tank_hit`, with no damage; it does not pass through (G4-D6, C3). |
 | Bullet vs water and forest | Passes over them | CC | Same |
 | Bullet vs edge of the field | Bullet is destroyed | CC | Same, with a "spark" event |
@@ -119,7 +119,7 @@ Units: **tiles** = playfield tiles (the playfield is 13×13 tiles). **cells** = 
 | Extra life | Awarded at a score threshold | UNV (20 000 often cited) | Every 20 000 points per player (Q8); the threshold always advances, a life is granted only to a player who is not out and is below the cap. Score cap 999 999 (UNV). |
 | Kill score | 100 / 200 / 300 / 400 for Basic / Fast / Power / Armor | CC | Same |
 | Stage tally | Per-type kill counts × points | CC | Same structure, original presentation. Grenade kills are listed separately at 0 points. |
-| Friendly fire (2P) | A hit stuns your partner briefly. It does not kill. | CC (duration UNV) | Stun of 3 s. The stunned tank can neither move nor fire, and is shown with a flashing overlay. |
+| Friendly fire (2P) | A hit stuns your partner briefly. It does not kill. | CC (duration UNV) | **G6 (`rules = 3`, owner-approved 2026-12-11):** stun of 180 ticks (3 s, **UNV until gameplay acceptance**). The stunned tank can neither move, turn, snap nor fire (a fire press is lost, not buffered; a held fire does not auto-repeat) and is shown with the `ice` tint and a STUN readout in the HUD effect row. It starts on the **next** tick, symmetrically for both players; a repeated friendly hit **refreshes** it to the full duration and never stacks; spawn protection and the Helmet **block** it (the friendly bullet is consumed); it cancels an ice slide; pickups stay allowed; it is cleared by a lost life and never carried between stages; lives, score and upgrade level are untouched, and the tank stays a collision body and a bullet target (a hostile bullet still kills it). A friendly bullet never beats a hostile one on the same tank in the same sub-step. Details and tick boundaries: `docs/plans/G6_PLAN.md` §5. |
 | Stage clear | All 20 enemies destroyed, followed by a short delay | CC | Clear after a 3 s delay (180 ticks, D7). The HQ can still fall during the delay, and then defeat wins, also on the deadline tick. Upgrades and lives carry over (G5). |
 | Game over | HQ destroyed, or all players out of lives | CC | Same. In 2P, the game continues while either player has lives. G4: defeat by HQ destruction only. **G5:** also `players_out`; both beat victory, and `hq_destroyed` wins a same-tick tie. A player whose last life is lost stays out for the rest of the campaign (UNV). The simulation freezes once an outcome is set. |
 | After the last stage | Classic: loops with faster spawns | DOC | 50 stages, then a campaign-complete screen. Loop/"hard mode" is Q9. |
@@ -135,7 +135,7 @@ Units: **tiles** = playfield tiles (the playfield is 13×13 tiles). **cells** = 
 
 ## 6. Modes and persistence
 
-- 1P and 2P local co-op, with shared stage progress and separate lives and scores.
+- 1P and 2P local co-op, with shared stage progress and separate lives and scores. **G6 (`rules = 3`, the live default of a campaign stage):** friendly fire stuns the partner (§4.6). `rules = 1` (G4) and `rules = 2` (G5) stay selectable (`--rules=1|2`) and immutable; an unknown rules value is rejected.
 - **Campaign session (G5, minimum foundation).** A session carries each player's lives, score, upgrade level, lifetime kills and pickups from stage to stage, in the order of `config/campaign.lua` (stages 01 and 02 until G7). Shields, the Clock, the Shovel, the uncollected power-up and bullets are never carried. A player who is out stays out. The session ends after the last available stage with a provisional campaign-complete screen; menus, persistence and high scores are G8. A recording (F8) covers one stage and holds its complete entry state.
 - High scores: top 10 per mode. Campaign progress: the highest stage reached. A "continue from stage" option is Q10.
 - Saves are local only. There are no accounts or backend.
@@ -146,9 +146,11 @@ Units: **tiles** = playfield tiles (the playfield is 13×13 tiles). **cells** = 
 |---|---|---|---|
 | Move | WASD | Arrow keys | D-pad / left stick (4-way, dead-zone) |
 | Fire | Space | Right Ctrl or Enter (numpad) | A / Cross (also B / Circle) |
-| Pause | Esc / P | — | Start |
+| Pause | Esc / P | — | — (Start is **unbound until the G8 pause screen**, so an accidental press cannot end the session) |
 
 All bindings will be rebindable in G8.
+
+**Controller assignment (G6, `docs/plans/G6_PLAN.md` §7 and §17).** Slot ownership is sticky and belongs to the pad object itself: the first pad attached drives P1, the second P2 (in a 1P stage only P1 participates and a second pad is a spare). Unplugging a pad never shifts the other: its slot is reserved, that player's keyboard keeps working and the same pad returns to its slot. A stranger never silently takes a reserved slot; a spare pad claims a **vacant** slot only by pressing fire, and that press is consumed by slot management, never delivered as a shot. A (re)attached or focus-returned pad is ignored until it reads neutral. While the window is unfocused all gameplay input is neutral and nothing is queued for later. A controller SDL does not know is reported as unsupported and ignored. Known limitation: identical-model pads unplugged and re-plugged in the opposite order may come back swapped (LÖVE identifies the model, not the unit).
 
 Stage mode (G4 development build, no menus yet): `love . --stage=1|2 [--players=2]` starts a stage (1P by default). **R** restarts after `STAGE CLEAR` or `HQ DESTROYED`; **F2** restarts at any time; **F6** cycles the stages (in arena mode it still cycles the arenas); **F7** sets the players' upgrade level; **F8** saves a stage recording. G5 (`rules = 2`): `--rules=N`, `--lives=N`, `--score=N`, `--level=0..3` and `--powerups=kind,...` are development entry arguments; **F2** retries the current stage from its entry state and **F6** starts a fresh session at the next stage; the tally, game-over and campaign-complete overlays continue with fire or Enter, and **R** restarts after defeat.
 
@@ -159,6 +161,8 @@ The simulation emits **events**: shot, hit_brick, hit_steel, tank_destroyed, hq_
 G4 event names (C5; fields in TECHNICAL_DESIGN §5): `enemy_spawn_marker`, `spawn_blocked`, `tank_spawn`, `tank_destroyed` (enemies), `bullet_hit_hq`, `hq_destroyed`, `stage_clear`, `game_over`; `tank_hit` gains `archetype` and `hp_left` on enemy targets. The `spawn` event of the list above is `tank_spawn`. Every event carries the coordinates, identity, archetype and attribution needed after the entity has been removed. A player hit stays a `tank_hit`.
 
 G5 event names (fields in `docs/plans/G5_PLAN.md` §5.7): `powerup_spawned`, `powerup_removed`, `powerup_failed`, `powerup_taken`, `score`, `extra_life`, `player_upgraded`, `player_life_lost`, `player_eliminated`, `effect_expired`, `shovel_warning`, `terrain_changed`; `tank_hit` gains `shielded`, `tank_respawn` gains `shield`, a Grenade emits `tank_destroyed { by_kind = "powerup", cause = "grenade" }` per enemy, `stage_clear` and `game_over` gain `score` and the `game_over` reason (`hq_destroyed` or `players_out`). A `rules = 1` world emits none of the new events or fields.
+
+G6 event names (rules 3 only; fields in `docs/plans/G6_PLAN.md` §5.7): `player_stunned { tank, slot, by, by_slot, ticks, refreshed, x, y }` (one per stunned player per tick, attributed to the first effective friendly impact of the tick), `effect_expired { effect = "stun", slot }` on natural expiry; `tank_hit { friendly = true, shielded = true }` for a friendly bullet absorbed by a shield. A `rules = 1` or `rules = 2` world emits none of these.
 
 G2-D6 event names: `hit_brick` / `hit_steel` are `bullet_hit_solid` (with `terrain` = `steel` > `brick` > `block`, the highest-precedence type under the bullet in its impact line) and `terrain_destroyed { bullet, terrain = "brick" | "steel", cells }`. `terrain_destroyed` is emitted per impact and per terrain type that lost at least one cell, brick before steel, with the cells in ascending order; a cell destroyed by several simultaneous impacts is reported once, for the first impact in tank order (spawn phase) or bullet order (in flight) (G2 clarification C1).
 
@@ -197,6 +201,7 @@ G5 notes (owner-approved 2026-12-10): Q7 grenade kills score 0 (they are tallied
 11. (G5) Lives are within `0..max_lives`; an out player has 0 lives and no tank; a present player has at least 1 life; shield, clock and shovel timers stay within their limits; with the shovel running every enclosure block is steel or waiting for steel, and with it stopped every block is idle or waiting for brick.
 12. (G5) A player's `next_extra` equals 20 000 × (⌊score / 20 000⌋ + 1); score never exceeds the cap; unless the cap was hit in the stage, the score gained equals the tally (kills × points + pickups × 500).
 13. (G5) At most three carriers per stage, only at roster positions 4, 11 and 18, and drops never exceed carriers; defeat implies the HQ is destroyed or every player is out.
+14. (G6, rules 3) Stun is bounded and inert: every tick `0 ≤ stun ≤ stun_ticks`, `stun_pending` is false, only a present player of a rules-3 world is stunned and an out player never is; across a tick a tank that was stunned at its start ends it with the same position and facing and fires nothing, unless it was destroyed in that tick. A friendly hit never changes lives, score, upgrade level or kills.
 
 ## 11. G1 test arena (not a campaign level)
 

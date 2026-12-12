@@ -68,6 +68,8 @@ M.SCHEMA = {
   clock_ticks = { min = 1, max = 36000 },
   shovel_ticks = { min = 1, max = 36000 },
   shovel_warning_ticks = { min = 0, max = 36000 },
+  -- G6 friendly-fire stun (G6_PLAN Appendix A). Read by rules 3 only.
+  stun_ticks = { min = 1, max = 6000 },
 }
 
 -- The keys added by G5 (rules 2). Every other key of the schema is the
@@ -84,6 +86,12 @@ M.G5_KEYS = {
   clock_ticks = true,
   shovel_ticks = true,
   shovel_warning_ticks = true,
+}
+
+-- The key added by G6 (rules 3). Rules 1 and rules 2 never read it, and
+-- neither of their tuning ids contains it.
+M.G6_KEYS = {
+  stun_ticks = true,
 }
 
 -- Rules between keys: { key, other } means values[key] <= values[other].
@@ -210,17 +218,18 @@ end
 --   rules 1 (the default): exactly the G1-G4 key set, the same canonical
 --     bytes as before G5, so every legacy replay keeps its id; the G5 keys
 --     cannot change it;
---   rules 2: all keys.
+--   rules 2: every key except the G6 keys, so the G5 id is unchanged;
+--   rules 3: all keys (G6_PLAN §6.2).
 -- An unknown rules value is an error, never a default id.
 function M.id(values, version, profile)
   assert(is_int(version), "tuning id: version required")
   local resolved, err = rules.resolve(profile)
   assert(resolved, "tuning id: " .. tostring(err))
   local hashed = values
-  if resolved == 1 then
+  if resolved < 3 then
     hashed = {}
     for key, v in pairs(values) do
-      if not M.G5_KEYS[key] then
+      if not M.G6_KEYS[key] and (resolved == 2 or not M.G5_KEYS[key]) then
         hashed[key] = v
       end
     end
@@ -249,7 +258,7 @@ function M.load()
     ids[r] = M.id(values, cfg.version, r)
   end
   -- `id` is the rules-1 id (the one every legacy replay and caller uses);
-  -- `ids[rules]` is the id of each supported profile.
+  -- `ids[rules]` is the id of each supported profile (1, 2, 3).
   return { values = values, version = cfg.version, id = ids[1], ids = ids }
 end
 

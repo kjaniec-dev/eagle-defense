@@ -12,8 +12,10 @@
 -- never written. The 11 legacy goldens are never regenerated in G5: this tool
 -- REFUSES to rewrite an existing rules-1 (legacy) fixture whose regenerated
 -- text differs from the file (it still reports an up-to-date one), whatever
--- the reason; only rules-2 fixtures (the G5 goldens, tools/gen_g5_replay_inputs.lua)
--- can be created or regenerated, with a call-out in the PR.
+-- the reason. The three rules-2 G5 goldens (`_g5_`) are frozen in G6 as well:
+-- the tool refuses to rewrite them (G6_PLAN §6.4, C4). Only the rules-3 G6
+-- fixtures (tools/gen_g6_replay_inputs.lua; rules 2 and 3 fixtures that are not
+-- frozen) can be created or regenerated, with a call-out in the PR.
 --
 --   --check  only verify; exit 1 when a fixture is out of date
 --
@@ -99,6 +101,13 @@ local function main(argv)
           path,
           ": refusing to rewrite a legacy (rules 1) golden; the G1-G4 fixtures are never "
             .. "regenerated in G5 (G5_PLAN §7.2)\n"
+        )
+        failed = failed + 1
+      elseif path:find("_g5_", 1, true) then
+        io.stderr:write(
+          path,
+          ": refusing to rewrite a rules-2 G5 golden; the 14 files that existed before G6 "
+            .. "stay byte for byte as they are (G6_PLAN §6.4)\n"
         )
         failed = failed + 1
       elseif check_only then

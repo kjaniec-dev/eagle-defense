@@ -157,16 +157,18 @@ describe("app.args --rules", function()
     assert.are.equal(1, args.parse({ "--stage=1", "--rules=1" }).rules)
     assert.are.equal(2, args.parse({ "--stage=2", "--players=2", "--rules=2" }).rules)
     assert.are.equal(2, args.parse({ "--rules=2", "--stage=1" }).rules)
+    assert.are.equal(3, args.parse({ "--stage=1", "--rules=3" }).rules)
+    assert.is_nil(args.parse({ "--stage=1" }).rules) -- absent: the app default (3)
   end)
 
   it("rejects every other value with a usage error naming it and the supported set", function()
     local bad =
-      { "0", "3", "-1", "2.5", "02", "+2", "2.0", "1e0", "0x2", "two", "", "99999999999999999999" }
+      { "0", "4", "-1", "2.5", "02", "+2", "2.0", "1e0", "0x2", "two", "", "99999999999999999999" }
     for _, value in ipairs(bad) do
       local ok, err = pcall(args.parse, { "--stage=1", "--rules=" .. value })
       assert.is_false(ok, value)
       assert.is_truthy(err:find("--rules: unsupported rules profile", 1, true), err)
-      assert.is_truthy(err:find("(supported: 1, 2)", 1, true), err)
+      assert.is_truthy(err:find("(supported: 1, 2, 3)", 1, true), err)
     end
   end)
 
@@ -243,7 +245,7 @@ describe("app.args dev entry (G5_PLAN §6.5)", function()
       assert.is_false(pcall(args.parse, { "--arena=g1_arena", opt }))
       local ok1, err1 = pcall(args.parse, { "--stage=1", "--rules=1", opt })
       assert.is_false(ok1, opt)
-      assert.matches("rules 2 option", err1)
+      assert.matches("rules 2 or 3 option", err1)
       assert.is_true(pcall(args.parse, { "--stage=1", "--rules=2", opt }))
       assert.is_true(pcall(args.parse, { "--rules=2", opt }))
     end
