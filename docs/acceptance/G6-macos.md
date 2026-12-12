@@ -31,7 +31,7 @@ Keyboard: P1 **WASD** + **Space**; P2 **arrows** + **Right Ctrl** (or keypad Ent
 
 | # | Check | Expected | Result |
 |---|---|---|---|
-| A1 | P1 shoots P2 (after the spawn shield ring is gone) | P2 turns ice-blue, the HUD effect row shows **STUN** and a draining bar; P2 can neither move, turn nor fire for about 3 s; lives and score do not change; at the end P2 moves and fires again | |
+| A1 | P1 shoots P2 (after the spawn shield ring is gone) | P2 turns ice-blue, the HUD status reads **STUNNED** (not READY) and the effect row shows **STUN** with a draining bar; P2 can neither move, turn nor fire for about 3 s; lives and score do not change; at the end P2 moves and fires again | |
 | A2 | P2 holds a direction and the fire key through the stun, then releases | nothing happens while stunned and no shot appears on release | |
 | A3 | P1 shoots P2 while P2 still shows its spawn shield (right after the stage start or a respawn) | no stun (the shield absorbs the shot); a hostile shot after a stun still destroys the player | |
 | A4 | The cue in **F10** full, reduced and off | the ice tint and the STUN row read the same in all three (steady, no flashing); under a forest tile only the HUD shows it (NOT TESTED if no forest tile is reachable) | |

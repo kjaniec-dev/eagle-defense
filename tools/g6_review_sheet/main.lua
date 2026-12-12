@@ -52,7 +52,8 @@ local function scene(flash, opts)
     S.fill(w, 180, 140, 230, 190, S.CODE.forest)
   end
   if opts.notice then
-    st.pad_status = { text = opts.notice, ttl = 240 }
+    local notes = type(opts.notice) == "table" and opts.notice or { opts.notice }
+    st.pad_status = { text = table.concat(notes, "  "), notes = notes, ttl = 240 }
   end
   return st
 end
@@ -60,7 +61,7 @@ end
 local SCENES = {
   {
     "stun-full",
-    "The stun cue, flash mode full: P2 (right) wears the steady ice tint; the HUD effect row of P2 reads STUN with its bar.",
+    "The stun cue, flash mode full: P2 (right) wears the steady ice tint; its HUD panel reads STUNNED (not READY) and the effect row reads STUN with its draining bar.",
     function()
       return scene("full")
     end,
@@ -88,7 +89,7 @@ local SCENES = {
   },
   {
     "stun-forest",
-    "Stunned P2 under a forest canopy: the tank is hidden as always, only the HUD row shows the stun.",
+    "Stunned P2 under a forest canopy: the tank is hidden as always, only the HUD (STUNNED status, STUN row) shows the stun.",
     function()
       return scene("full", { forest = true })
     end,
@@ -98,6 +99,24 @@ local SCENES = {
     "Controller notice in the status strip (F9 strip): P1 PAD LOST.",
     function()
       return scene("full", { strip = true, stun = 0, notice = "P1 PAD LOST" })
+    end,
+  },
+  {
+    "notice-burst",
+    "Six notices arriving in one tick: the strip shows a bounded, prioritised line (lost, join, ready first) and counts the rest with +N; it never runs past the 312 px strip.",
+    function()
+      return scene("full", {
+        strip = true,
+        stun = 0,
+        notice = {
+          "PAD 2 SPARE: PRESS FIRE TO JOIN",
+          "PAD NEUTRAL FIRST",
+          "UNSUPPORTED PAD",
+          "P2 PAD LOST",
+          "P1 PAD JOINED",
+          "P1 PAD READY",
+        },
+      })
     end,
   },
   {

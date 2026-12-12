@@ -641,7 +641,9 @@ function M.new(ctx)
     -- controller notices (G6): the newest ones replace the last, TTL in ticks
     local notes = ctx.take_notices and ctx.take_notices()
     if notes and #notes > 0 then
-      self.pad_status = { text = table.concat(notes, "  "), ttl = M.PAD_STATUS_TTL }
+      -- `notes` keeps every notice of the tick; the strip draws a bounded, prioritised
+      -- selection of them (hud.fit_notices), `text` is the full line for reference
+      self.pad_status = { text = table.concat(notes, "  "), notes = notes, ttl = M.PAD_STATUS_TTL }
     elseif self.pad_status then
       self.pad_status.ttl = self.pad_status.ttl - 1
       if self.pad_status.ttl <= 0 then

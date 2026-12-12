@@ -169,6 +169,12 @@ rules3() {
       echo "render-check: $g: no stunned player was checked" >&2; exit 1; }
     echo "render-check[$g]: $(fields "$line" stun_checked stun_drawn missed_event_rebuilds)"
   done
+  line="$(run scenario-worst-case-r3 OK "--render-check=scenario:worst_case_r3" | tail -1)"
+  case "$line" in
+    *" rules=3 "*" scenario=worst_case_r3 shields=2 carriers=3 "*" light_stamp_batches=1 emissive_stamp_batches=1 "*" stunned=2 notices=4"*) ;;
+    *) echo "render-check: the rules-3 worst-case frame did not report 2 stunned players, 4 notices and one stamp batch per pass" >&2; exit 1 ;;
+  esac
+  echo "render-check[worst-case-r3]: $(fields "$line" stunned notices shields carriers draw_calls canvas_switches draw_calls_without_items items_batches_added items_draws light_stamp_batches emissive_stamp_batches)"
 }
 
 if [[ "$ONLY" == "rules3" ]]; then

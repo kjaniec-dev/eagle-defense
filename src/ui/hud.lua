@@ -243,6 +243,9 @@ local function draw_player(lg, st, p, t, f, pp)
     -- white on a red plate: a primary value stays brighter than the labels
     rect(lg, "red", x0 + 58, y0 + 36, text.width("OUT", "big") + 4, 11)
     status, scol = "OUT", "white"
+  elseif rules_mod.has_stun(w.rules) and t.present and (t.stun or 0) > 0 then
+    -- G6: a stunned tank is not READY (the effect row shows the draining bar)
+    status, scol = "STUNNED", "ice3"
   elseif blocked then
     status, scol = "BLOCKED", "orange"
   elseif not t.present then
@@ -633,6 +636,61 @@ function M.draw_result(lg, outcome)
   })
 end
 
+-- Controller notices (G6) in the debug strip: several can arrive in one tick,
+-- the strip is 312 px wide. Important feedback first (a lost pad, a join, a
+-- ready/back pad), then the hints; as many as fit are shown in that order and
+-- "+N" counts the rest. Stable: equal priorities keep their arrival order.
+M.NOTICE_W = 308
+local NOTICE_RANK = {
+  { "LOST", 1 },
+  { "JOINED", 2 },
+  { "READY", 3 },
+  { "BACK", 3 },
+  { "UNSUPPORTED", 4 },
+  { "SPARE", 5 },
+  { "NEUTRAL", 6 },
+}
+local function notice_rank(s)
+  for _, r in ipairs(NOTICE_RANK) do
+    if s:find(r[1], 1, true) then
+      return r[2]
+    end
+  end
+  return 7
+end
+
+function M.fit_notices(notes, max_w)
+  max_w = max_w or M.NOTICE_W
+  local order = {}
+  for i, s in ipairs(notes) do
+    order[i] = { s = s, rank = notice_rank(s), i = i }
+  end
+  table.sort(order, function(a, b)
+    if a.rank ~= b.rank then
+      return a.rank < b.rank
+    end
+    return a.i < b.i
+  end)
+  -- the longest prefix of the ordered notices that fits together with its "+N"
+  local best = ""
+  for n = 1, #order do
+    local parts = {}
+    for k = 1, n do
+      parts[k] = order[k].s
+    end
+    local line = table.concat(parts, "  ")
+    if n < #order then
+      line = line .. " +" .. (#order - n)
+    end
+    if n == 1 or text.width(line, "small") <= max_w then
+      best = line
+    else
+      break
+    end
+  end
+  return best
+end
+
 -- Debug strip (separate from the production HUD): key help, tick, level,
 -- flash mode, tuning and replay messages, under the battlefield.
 function M.draw_debug(lg, st)
@@ -641,7 +699,8 @@ function M.draw_debug(lg, st)
     rect(lg, "void", 164, 340, 312, 18)
     if st.pad_status then
       -- a controller notice (G6) takes the key-help row while it lasts
-      text.draw(lg, st.pad_status.text, 166, 342, "small", "gold5")
+      local line = st.pad_status.notes and M.fit_notices(st.pad_status.notes) or st.pad_status.text
+      text.draw(lg, line, 166, 342, "small", "gold5")
     else
       text.draw(
         lg,
