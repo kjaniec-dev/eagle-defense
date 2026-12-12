@@ -169,4 +169,36 @@ describe("G6 golden replays (rules 3)", function()
     assert.are.equal(c.res.world.tick, res2.world.tick)
     assert.are.equal(c.res.world.prog.players[1].score, res2.world.prog.players[1].score)
   end)
+
+  it("gives identical results in a second LuaJIT process", function()
+    local script = [[
+      package.path = "./?.lua;" .. package.path
+      local fs = require("tools.lib.fs")
+      local s = require("src.core.serialize")
+      local replay = require("src.sim.replay")
+      local active = require("src.sim.tuning").load()
+      local levels = require("tools.lib.levels")
+      local opts = { resolve_arena = levels.read_arena, resolve_stage = levels.read_stage }
+      local names = { "stage01_g6_friendly_fire", "stage01_g6_solo", "stage02_g6_stun_hostile" }
+      for _, n in ipairs(names) do
+        local r = s.decode(fs.read("tests/fixtures/replays/" .. n .. ".lua"))
+        local res = assert(replay.run(r, active, opts))
+        io.write(n, " ", res.final, " ", res.world.tick, "\n")
+      end
+    ]]
+    local path = os.tmpname()
+    local f = assert(io.open(path, "wb"))
+    f:write(script)
+    f:close()
+    local p = assert(io.popen("luajit " .. path))
+    local out = p:read("*a")
+    p:close()
+    os.remove(path)
+    local expected = {}
+    for _, name in ipairs(NAMES) do
+      local res = census(name).res
+      expected[#expected + 1] = ("%s %s %d"):format(name, res.final, res.world.tick)
+    end
+    assert.are.equal(table.concat(expected, "\n") .. "\n", out)
+  end)
 end)
