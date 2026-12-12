@@ -45,6 +45,7 @@ local function new_state(stage, players, extra)
   local ctx = {
     stage = stage,
     players = players,
+    rules = 2, -- these specs are the G5 (rules 2) flow; rules 3 has its own describe below
     saved = {},
     read_level = levels.read_arena,
     read_stage = levels.read_stage,
@@ -966,5 +967,81 @@ describe("campaign flow (rules 2)", function()
         assert.are.same(C.session({ seed = C.CHAIN_SEED + 1 }).carry, st.recording.header.carry)
       end
     )
+  end)
+end)
+
+describe("campaign flow under rules 3 (the live default since G6)", function()
+  -- new_state pins rules = 2 for the G5 specs above; this builds the state
+  -- exactly as the app does when no --rules is given.
+  local function default_state(stage, players)
+    local ctx = {
+      stage = stage,
+      players = players,
+      read_level = levels.read_arena,
+      read_stage = levels.read_stage,
+      quit = function() end,
+      save_replay = function()
+        return "mem"
+      end,
+    }
+    local st = arena_state.new(ctx)
+    st:enter()
+    return st
+  end
+
+  it("a stage with no rules runs rules 3: world, header, tuning id and the smoke pin", function()
+    local st = default_state(1, 2)
+    assert.are.equal(3, st.rules)
+    assert.are.equal(3, st.world.rules)
+    assert.is_not_nil(st.world.prog)
+    assert.are.equal("play", st.phase)
+    local h = st.recording.header
+    assert.are.equal(3, h.rules)
+    assert.are.equal(tuning.id(TU, ACTIVE.version, 3), h.tuning_id)
+    for tick = 1, 120 do
+      st:tick(args.stage_smoke_frame(tick))
+    end
+    local info = st:smoke_info()
+    local line = ("p1=%s p2=%s hash=%s"):format(info.p1, info.p2, info.hash)
+    local src = fs.read("tools/lib/smoke_expect.sh")
+    assert.are.equal(src:match('SMOKE_EXPECT_STAGE01_R3_120="([^"]+)"'), line)
+    assert.are_not.equal(src:match('SMOKE_EXPECT_STAGE01_R2_120="([^"]+)"'), line)
+  end)
+
+  it("explicit --rules=1 and --rules=2 keep their frozen behaviour", function()
+    local s1 = new_state(1, 2, { rules = 1 })
+    assert.are.equal(1, s1.world.rules)
+    assert.is_nil(s1.world.prog)
+    assert.is_nil(s1.recording.header.rules)
+    local s2 = new_state(1, 2, { rules = 2 })
+    assert.are.equal(2, s2.world.rules)
+    assert.are.equal(2, s2.recording.header.rules)
+  end)
+
+  it("a friendly bullet stuns through the app state, with the HUD fields set", function()
+    local st = default_state(1, 2)
+    local S = require("tests.sim.stage_helpers")
+    local p1, p2 = S.player(st.world, 1), S.player(st.world, 2)
+    p2.shield, p1.shield = 0, 0
+    for i = 1, #st.world.cells do
+      if st.world.cells[i] ~= require("src.sim.terrain").CODE.empty then
+        st.world.cells[i] = require("src.sim.terrain").CODE.empty
+      end
+    end
+    p1.x, p1.y, p1.facing = 1024, 1024, "right"
+    p2.x, p2.y = 2048, 1024
+    st:tick(fire_frame(1))
+    local stunned
+    for _ = 1, 120 do
+      st:tick(idle())
+      if p2.stun > 0 then
+        stunned = true
+        break
+      end
+    end
+    assert.is_true(stunned)
+    assert.are.equal(st.world.tuning.stun_ticks, p2.stun)
+    local vm = st:view_model()
+    assert.is_nil(vm.pad_status)
   end)
 end)

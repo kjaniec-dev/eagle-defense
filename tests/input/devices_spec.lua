@@ -74,13 +74,14 @@ describe("input.devices (LÖVE adapter, fake love)", function()
     assert.are.equal(1, #d:sample().events)
   end)
 
-  it("assigns pads to players in connection order and tags their events", function()
+  it("assigns pads by ownership and tags their events with the slot", function()
     local p1, p2, p3 = fake_pad(10), fake_pad(20), fake_pad(30)
     joysticks = { p1 }
     local d = devices_mod.new(bindings)
     d:joystick_added(p1) -- duplicate add is ignored
     d:joystick_added(p2)
-    d:joystick_added(p3) -- a third pad is not assigned to a player
+    d:joystick_added(p3) -- a third pad is a spare, not a player
+    d:sample() -- every attached pad reads neutral: active
     d:gamepadpressed(p2, "dpup")
     d:gamepadpressed(p3, "dpup")
     d:gamepadreleased(p2, "dpup")
@@ -91,25 +92,52 @@ describe("input.devices (LÖVE adapter, fake love)", function()
     }, raw.events)
   end)
 
-  it("polls held pad buttons and stick axes", function()
-    local p1 = fake_pad(1, { a = true, dpleft = true })
-    p1.axes.leftx = 0.8
+  it("a pad is neutral first: nothing is delivered until it reads neutral", function()
+    local p1 = fake_pad(1, { a = true })
     joysticks = { p1 }
     local d = devices_mod.new(bindings)
+    d:gamepadpressed(p1, "a")
+    local raw = d:sample()
+    assert.are.same({}, raw.events)
+    assert.is_nil(raw.pads[1])
+    p1.held.a = nil
+    d:sample() -- neutral: active
+    p1.held = { a = true, dpleft = true }
+    p1.axes.leftx = 0.8
+    raw = d:sample()
+    assert.is_true(raw.pads[1].buttons.a)
+    assert.is_true(raw.pads[1].buttons.dpleft)
+    assert.are.equal(0.8, raw.pads[1].leftx)
+  end)
+
+  it("polls held pad buttons and stick axes of an active pad", function()
+    local p1 = fake_pad(1)
+    joysticks = { p1 }
+    local d = devices_mod.new(bindings)
+    d:sample()
+    p1.held = { a = true, dpleft = true }
+    p1.axes.leftx = 0.8
     local raw = d:sample()
     assert.is_true(raw.pads[1].buttons.a)
     assert.is_true(raw.pads[1].buttons.dpleft)
     assert.are.equal(0.8, raw.pads[1].leftx)
   end)
 
-  it("reassigns players after a pad is removed", function()
-    local p1, p2 = fake_pad(1), fake_pad(2)
-    joysticks = { p1, p2 }
-    local d = devices_mod.new(bindings)
-    d:joystick_removed(p1)
-    d:gamepadpressed(p2, "a")
-    assert.are.equal(1, d:sample().events[1].player)
-  end)
+  it(
+    "never shifts P2 into P1 when the first pad is removed (G6 fix of the G5 reassignment)",
+    function()
+      local p1, p2 = fake_pad(1), fake_pad(2)
+      joysticks = { p1, p2 }
+      local d = devices_mod.new(bindings)
+      d:sample()
+      d:joystick_removed(p1)
+      d:gamepadpressed(p2, "a")
+      local raw = d:sample()
+      assert.are.equal(2, raw.events[1].player)
+      assert.is_nil(raw.pads[1])
+      assert.is_not_nil(raw.pads[2])
+    end
+  )
 
   it("end-to-end with the mapper: D then W between ticks yields up", function()
     local mapper = require("src.input.mapper")

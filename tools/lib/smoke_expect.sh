@@ -26,3 +26,7 @@ SMOKE_EXPECT_STAGE01_120="p1=744,2816 p2=2328,2816 hash=f6f0f0c0"
 # item streams run, so the hash differs from the rules-1 pin above, which stays
 # frozen (G5_PLAN §10).
 SMOKE_EXPECT_STAGE01_R2_120="p1=744,2816 p2=2328,2816 hash=ba390cdb"
+# G6 stage 01 in 2P under rules 3 (--stage=1 --rules=3 --players=2, the app's
+# stage default since G6): the same script. The profile participates in the state
+# hash, so it differs from both pins above, which stay frozen (G6_PLAN §6.4).
+SMOKE_EXPECT_STAGE01_R3_120="p1=744,2816 p2=2328,2816 hash=45a24c9c"

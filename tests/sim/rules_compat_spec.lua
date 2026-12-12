@@ -27,10 +27,11 @@ local OPTS = { resolve_arena = levels.read_arena, resolve_stage = levels.read_st
 local LEGACY_ID = "26a231f3"
 
 local NAMES = {}
--- The rules-2 G5 goldens (named *_g5_*, tests/sim/g5_golden_spec.lua) are not
--- legacy fixtures; any other file in the directory must be one of the 11.
+-- The rules-2 G5 goldens (named *_g5_*, tests/sim/g5_golden_spec.lua) and the
+-- rules-3 G6 fixtures (*_g6_*, tests/sim/g6_golden_spec.lua) are not legacy
+-- fixtures; any other file in the directory must be one of the 11.
 for _, path in ipairs(fs.list_files(DIR, "%.lua$")) do
-  if not path:find("_g5_", 1, true) then
+  if not path:find("_g5_", 1, true) and not path:find("_g6_", 1, true) then
     NAMES[#NAMES + 1] = path:match("([^/]+)%.lua$")
   end
 end

@@ -11,15 +11,17 @@
 -- soak modes, C6) restarts automatically, on the next tick, with seed
 -- SEED + restart count and the presentation's GPU resources reused.
 --
--- Rules 2 (G5_PLAN §6, the live default of a stage; `ctx.rules = 1` runs the
--- frozen G4 behaviour above, with no session): the state hosts a campaign
+-- Rules 2 and later (G5_PLAN §6; rules 3, G6, is the live default of a stage
+-- and adds the friendly-fire stun; `ctx.rules = 1` runs the frozen G4
+-- behaviour above, with no session; `ctx.rules = 2` the G5 behaviour): the state
+-- hosts a campaign
 -- SESSION (src/sim/campaign.lua) and its phases play / tally / over /
 -- complete. The phases are app state only, never in the sim, a hash or a
 -- replay:
 --   * victory -> `tally` (the overlay `st.overlay`; fire press of a
 --     participating player, or Enter, after TALLY_MIN_TICKS continues), on
 --     the last stage -> `complete`; defeat -> `over`;
---   * continue builds a NEW world sim.new{ arena, rules = 2, players,
+--   * continue builds a NEW world sim.new{ arena, rules, players,
 --     carry = carry_out, seed = stage_seed, item_kinds }, tick 0. The
 --     successor is built ahead, behind the overlay (one slice per tick;
 --     the GL warm-up per drawn frame), and continue only swaps pointers;
@@ -80,6 +82,7 @@ local sim = require("src.sim.sim")
 local campaign = require("src.sim.campaign")
 local serialize = require("src.core.serialize")
 local tuning = require("src.sim.tuning")
+local rules_mod = require("src.sim.rules")
 local level = require("src.sim.level")
 local arena_mod = require("src.sim.arena")
 local tuning_edit = require("src.app.tuning_edit")
@@ -90,6 +93,10 @@ local fxm = require("src.render.fx")
 local post = require("src.render.post")
 local lighting = require("config.lighting")
 
+-- the campaign session, phases and tally belong to every profile with the G5
+-- progression (rules 2 and later); the exact profile is only recorded and hashed
+local has_prog = rules_mod.has_progression
+
 local M = {}
 
 M.ARENAS = args.ARENAS
@@ -99,6 +106,8 @@ M.STAGES = args.STAGES
 M.SEED = 1
 -- Ticks the F8 save result stays on the HUD.
 M.SAVE_STATUS_TTL = 180
+-- Controller notices (G6, input/slots.lua) show in the status strip for this many ticks
+M.PAD_STATUS_TTL = 240
 -- Ticks of the tally before the continue input is accepted (G5_PLAN §6.3).
 M.TALLY_MIN_TICKS = 90
 -- The pure-Lua slices of building a stage, one per tick when prepared ahead
@@ -216,10 +225,10 @@ function M.new(ctx)
   function state:plan(stage, sess)
     local active = self.edit:active()
     local plan = { stage = stage, active = active, players = self.players, flash = self.flash }
-    if self.rules == 2 then
-      plan.sim = campaign.world_opts(sess)
+    if has_prog(self.rules) then
+      plan.sim = campaign.world_opts(sess, self.rules)
       plan.seed = plan.sim.seed
-      plan.tuning_id = tuning.id(active.values, active.version, 2)
+      plan.tuning_id = tuning.id(active.values, active.version, self.rules)
     else
       plan.seed = M.SEED + self.restarts
       plan.sim = { players = self.players, player_level = self.player_level, seed = plan.seed }
@@ -258,7 +267,7 @@ function M.new(ctx)
           players = plan.players,
           stage_id = level.stage_id(parts.built, plan.players),
           -- rules 1 recordings stay legacy files: no rules, carry or item_kinds
-          rules = self.rules == 2 and 2 or nil,
+          rules = has_prog(self.rules) and self.rules or nil,
           carry = o.carry,
           item_kinds = o.item_kinds,
           player_level = o.player_level,
@@ -292,7 +301,7 @@ function M.new(ctx)
     if self.pres.fx and parts.plan.flash ~= self.flash then
       fxm.set_flash(self.pres.fx, self.flash) -- F10 pressed while it was prepared
     end
-    self.phase, self.phase_ticks = self.rules == 2 and "play" or nil, 0 -- (rules 2 only)
+    self.phase, self.phase_ticks = has_prog(self.rules) and "play" or nil, 0 -- (rules 2 only)
     self.overlay, self.result, self.prep = nil, nil, nil
     self.warm_pending = nil
   end
@@ -303,7 +312,7 @@ function M.new(ctx)
     local reason = self.start_reason or "start"
     self.start_reason = nil
     if self.stage then
-      if self.rules == 2 then
+      if has_prog(self.rules) then
         self.stage = self.session.stage
       end
       local prof = prof_new(("stage %02d %s"):format(self.stage, reason))
@@ -377,9 +386,14 @@ function M.new(ctx)
     self.players = ctx.players or 1
     self.restarts = 0
     self.arena_name = not ctx.stage and (ctx.arena or M.DEFAULT_ARENA) or nil
-    self.rules = ctx.stage and (ctx.rules or 2) or nil
+    self.rules = ctx.stage and (ctx.rules or rules_mod.LIVE) or nil
     self.flash = ctx.flash or "full"
     self.debug_strip = ctx.debug_hud ~= false
+    -- G6 (C1): the participating players decide which controller slots exist
+    -- (a 1P stage has one; arenas and 2P stages have two)
+    if ctx.set_participants then
+      ctx.set_participants(self.stage and self.players == 1 and 1 or 2)
+    end
     self.hud_preview = ctx.hud_preview == true
     -- post effects (R3): independent toggles; they survive F2/F6/F7
     self.post = post.settings(ctx.post)
@@ -389,7 +403,7 @@ function M.new(ctx)
     if ctx.player_level ~= nil then
       self.player_level = ctx.player_level
     end
-    if self.rules == 2 then
+    if has_prog(self.rules) then
       -- dev entry (G5_PLAN §6.5): the fresh session's carry and the forced
       -- drop kinds of every stage world
       self.dev = {
@@ -592,7 +606,7 @@ function M.new(ctx)
     if self.world.outcome and ctx.auto_restart then
       -- benchmark only (C6): the stage restarts on the tick after its outcome
       self.restarts = self.restarts + 1
-      if self.rules == 2 then
+      if has_prog(self.rules) then
         self:new_session(self.session.entry_stage, self.session.start)
       end
       self.start_reason = "benchmark restart"
@@ -614,7 +628,7 @@ function M.new(ctx)
       recorder.record(self.recording, frame, self.world)
     end
     self:present(self.world.events:drain()) -- (frozen: nothing new to drain)
-    if self.rules == 2 and not ctx.auto_restart then
+    if has_prog(self.rules) and not ctx.auto_restart then
       self:session_tick(frame) -- (the benchmark restarts instead)
     end
     local ss = self.save_status
@@ -624,13 +638,25 @@ function M.new(ctx)
         self.save_status = nil
       end
     end
+    -- controller notices (G6): the newest ones replace the last, TTL in ticks
+    local notes = ctx.take_notices and ctx.take_notices()
+    if notes and #notes > 0 then
+      -- `notes` keeps every notice of the tick; the strip draws a bounded, prioritised
+      -- selection of them (hud.fit_notices), `text` is the full line for reference
+      self.pad_status = { text = table.concat(notes, "  "), notes = notes, ttl = M.PAD_STATUS_TTL }
+    elseif self.pad_status then
+      self.pad_status.ttl = self.pad_status.ttl - 1
+      if self.pad_status.ttl <= 0 then
+        self.pad_status = nil
+      end
+    end
   end
 
   -- True once an interactive rules-2 stage has ended: its world and recorder
   -- stay as they were at the outcome tick (see the header). The benchmark
   -- restarts instead (ctx.auto_restart); rules 1 is the frozen G4 behaviour.
   function state:stage_frozen()
-    return self.rules == 2 and not ctx.auto_restart and self.phase ~= "play"
+    return has_prog(self.rules) and not ctx.auto_restart and self.phase ~= "play"
   end
 
   -- The session phases (rules 2, app state only).
@@ -692,7 +718,7 @@ function M.new(ctx)
   -- True when R restarts (G4: a stage with an outcome; rules 2: after a
   -- game over or the campaign end).
   function state:can_restart()
-    if self.rules == 2 then
+    if has_prog(self.rules) then
       return self.phase == "over" or self.phase == "complete"
     end
     return self.stage ~= nil and self.world.outcome ~= nil
@@ -705,18 +731,18 @@ function M.new(ctx)
       self.start_reason = "F2 retry"
       self:start()
     elseif key == "r" and self.stage and self:can_restart() then
-      if self.rules == 2 then
+      if has_prog(self.rules) then
         -- a new campaign (G5 review P2-1): default lives, score 0, level 0
         self:fresh_session(self.session.entry_stage, campaign.default_start(self.edit.values))
       end
       self.start_reason = "R restart"
       self:start()
-    elseif key == "return" and self.rules == 2 then
+    elseif key == "return" and has_prog(self.rules) then
       if self.phase == "tally" and self.phase_ticks >= M.TALLY_MIN_TICKS then
         self:continue()
       end
     elseif key == "f6" and self.stage then
-      if self.rules == 2 then
+      if has_prog(self.rules) then
         self:fresh_session(campaign.cycle_stage(self.session, self.session.stage))
       else
         self.stage = M.next_stage(self.stage)
@@ -727,7 +753,7 @@ function M.new(ctx)
       self.arena_name = M.next_arena(self.arena_name)
       self:start()
     elseif key == "f7" then
-      if self.rules == 2 then
+      if has_prog(self.rules) then
         -- the fresh session's start level 0 -> 1 -> 2 -> 3 -> 0, at the
         -- current stage
         local s = self.session.start
@@ -806,6 +832,7 @@ function M.new(ctx)
       edit = self.edit,
       modified = self.edit:modified(),
       save_status = self.save_status,
+      pad_status = self.pad_status,
       title = self.stage and ("STAGE %02d"):format(self.stage) or M.TITLES[self.arena_name],
       stage_name = self.stage_name,
       overlay = self.overlay,

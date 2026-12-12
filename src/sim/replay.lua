@@ -23,13 +23,15 @@
 -- A 1P stage replay must not contain any P2 input.
 --
 -- G5 header fields (G5_PLAN §7.1, additive: the format stays 1):
---     rules = 1 | 2,           -- optional; absent means 1 (the frozen G4
+--     rules = 1 | 2 | 3,       -- optional; absent means 1 (the frozen G4
 --                              -- behaviour); validated by src/sim/rules.lua.
---                              -- Arena replays must not carry it; 2 needs `stage`
+--                              -- Arena replays must not carry it; 2 and 3 need
+--                              -- `stage` (3 = rules 2 + the G6 friendly-fire
+--                              -- stun, derived from the inputs alone)
 --     carry = { [slot] = { lives, score, level, kills = {4}, pickups } },
---                              -- optional, rules 2 only; keys exactly the
+--                              -- optional, rules 2 and 3; keys exactly the
 --                              -- participating slots; excludes player_level
---     item_kinds = { "helmet", ... },  -- optional, rules 2 only; <= 3 kinds
+--     item_kinds = { "helmet", ... },  -- optional, rules 2 and 3; <= 3 kinds
 -- A rules-1 stage replay contains neither carry nor item_kinds.
 
 local sim = require("src.sim.sim")
@@ -39,6 +41,7 @@ local world_mod = require("src.sim.world")
 local rules_mod = require("src.sim.rules")
 local tuning_mod = require("src.sim.tuning")
 local campaign = require("src.sim.campaign")
+local stun = require("src.sim.stun")
 
 local M = {}
 
@@ -151,8 +154,10 @@ function M.check(replay, active)
   if not stage and replay.rules ~= nil then
     return nil, "replay: an arena replay must not carry rules (a rules profile needs a stage)"
   end
-  if profile ~= 2 and (replay.carry ~= nil or replay.item_kinds ~= nil) then
-    return nil, "replay: carry and item_kinds belong to rules 2 stage replays"
+  if
+    not rules_mod.has_progression(profile) and (replay.carry ~= nil or replay.item_kinds ~= nil)
+  then
+    return nil, "replay: carry and item_kinds belong to rules 2 and later stage replays"
   end
   local required = stage and { "name", "tuning_id" } or { "name", "arena", "tuning_id" }
   for _, k in ipairs(required) do
@@ -322,9 +327,13 @@ function M.run(replay, active, opts)
   local prev = world_mod.copy_cells(w.cells)
   for i, code in ipairs(codes) do
     local before = w.prog and world_mod.bullet_counts(w) or nil
+    local held = rules_mod.has_stun(w.rules) and stun.snapshot(w) or nil
     sim.step(w, M.decode_frame(code))
     local events = w.events:drain()
     local bad = sim.violations(w)
+    for _, p in ipairs(stun.hold_violations(w, held, events)) do
+      bad[#bad + 1] = p -- invariant 14b (rules 3)
+    end
     if before then -- rules 2: invariant 4b needs the tick's shots (F1)
       for _, p in ipairs(world_mod.bullet_rise_violations(w, before, events)) do
         bad[#bad + 1] = p

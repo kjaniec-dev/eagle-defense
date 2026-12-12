@@ -1,5 +1,5 @@
 -- Campaign progression (G5_PLAN §4.2, §4.4, §6): the `carry` and
--- `item_kinds` a rules-2 stage world or stage replay starts from (validation),
+-- `item_kinds` a rules-2 (or rules-3) stage world or stage replay starts from (validation),
 -- the session, stage seeds, finish_stage and next_stage. Pure: the session is a
 -- plain table owned by the app state; sim.step never sees it.
 --
@@ -305,9 +305,10 @@ function M.cycle_stage(session, id)
 end
 
 -- The sim.new options of the session's current stage, besides `arena` and
--- `tuning`: rules 2, the player count, the entry carry, the stage seed and
--- the forced drop kinds (none: omitted, so a header carries no item_kinds).
-function M.world_opts(session)
+-- `tuning`: the rules profile (`rules`: 2, or 3 for G6; default 2), the player
+-- count, the entry carry, the stage seed and the forced drop kinds (none:
+-- omitted, so a header carries no item_kinds).
+function M.world_opts(session, rules)
   local kinds
   if #session.item_kinds > 0 then
     kinds = {}
@@ -320,7 +321,7 @@ function M.world_opts(session)
   -- seed.
   local override = session.seed_override and session.seed_override[session.stage]
   return {
-    rules = 2,
+    rules = rules or 2,
     players = session.players,
     carry = M.copy_carry(session.carry),
     seed = override or M.stage_seed(session.seed, session.stage),

@@ -183,3 +183,19 @@ describe("progress_fx: shovel warning window and HUD bar", function()
     end
   end)
 end)
+
+describe("progress_fx stun tint (G6)", function()
+  it("a stunned player gets the ice ramp, steady in every flash mode and tick", function()
+    for _, mode in ipairs({ "full", "reduced", "off" }) do
+      for _, tick in ipairs({ 0, 5, 12, 33, 100 }) do
+        assert.are.equal("ice", pfx.tank_ramp({ kind = "player", stun = 1 }, tick, mode, 0), mode)
+        assert.are.equal("ice", pfx.tank_ramp({ kind = "player", stun = 180 }, tick, mode, 7), mode)
+      end
+    end
+  end)
+
+  it("an unstunned player, or one with no stun field (rules 1 and 2), has no tint", function()
+    assert.is_nil(pfx.tank_ramp({ kind = "player", stun = 0 }, 0, "full", 0))
+    assert.is_nil(pfx.tank_ramp({ kind = "player" }, 0, "full", 5))
+  end)
+end)

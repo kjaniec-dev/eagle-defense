@@ -51,6 +51,9 @@ M.ITEMS_BATCHES_MAX = 4
 M.SCENARIOS = {
   shovel = { stage = 1, players = 1, ticks = 3600, seed = 20261210 },
   worst_case = { stage = 2, players = 2, ticks = 3600, seed = 20261210 },
+  -- G6 (rules 3): the same frame with both players stunned and a controller
+  -- notice in the strip, counted against the same budgets
+  worst_case_r3 = { stage = 2, players = 2, ticks = 3600, seed = 20261210, rules = 3 },
 }
 
 -- The scenario of a `--render-check=` argument ("scenario:NAME"), or nil for
@@ -62,7 +65,7 @@ function M.parse(path)
   end
   local def = M.SCENARIOS[name]
   if not def then
-    error("render-check: unknown scenario '" .. name .. "' (shovel, worst_case)", 0)
+    error("render-check: unknown scenario '" .. name .. "' (shovel, worst_case, worst_case_r3)", 0)
   end
   local frames = {}
   for i = 1, def.ticks do
@@ -76,7 +79,7 @@ function M.parse(path)
     replay = {
       stage = def.stage,
       players = def.players,
-      rules = 2,
+      rules = def.rules or 2,
       seed = def.seed,
       item_kinds = {},
       checkpoints = {},
@@ -489,6 +492,21 @@ local function worst_step(rc, lg, st, world_canvas, rcm)
       for _, t in ipairs(carriers) do
         t.carrier = true
       end
+      if require("src.sim.rules").has_stun(w.rules) then
+        -- G6: the other direct mark: both players stunned (tint, HUD STUN row and
+        -- STUNNED status) and a burst of controller notices in the strip
+        p1.stun, p2.stun = w.tuning.stun_ticks, w.tuning.stun_ticks
+        S.stunned = 2
+        local notes = {
+          "PAD 2 SPARE: PRESS FIRE TO JOIN",
+          "P2 PAD LOST",
+          "P1 PAD JOINED",
+          "PAD NEUTRAL FIRST",
+        }
+        st.debug_strip = true
+        st.pad_status = { text = table.concat(notes, "  "), notes = notes, ttl = 240 }
+        S.notices = #notes
+      end
       S.shields = 2
       S.carriers = #carriers
       S.frozen = frozen
@@ -542,11 +560,12 @@ function M.report_fields(rc)
   local f, n = S.full or {}, S.noitems or {}
   local perf = require("src.app.perf")
   return (
-    " scenario=worst_case shields=%d carriers=%d frozen_enemies=%d shovel_steel_cells=%d"
+    " scenario=%s shields=%d carriers=%d frozen_enemies=%d shovel_steel_cells=%d"
     .. " clock_left=%d shovel_left=%d draw_calls=%d/%d canvas_switches=%d/%d"
     .. " draw_calls_without_items=%d items_batches_added=%d/%d items_draws=%d"
     .. " light_stamp_batches=%d emissive_stamp_batches=%d light_draws=%d emissive_draws=%d"
   ):format(
+    rc.scenario.name,
     S.shields or 0,
     S.carriers or 0,
     S.frozen or 0,
@@ -565,7 +584,7 @@ function M.report_fields(rc)
     S.emissive_runs or 0,
     S.light_draws or 0,
     S.emissive_draws or 0
-  )
+  ) .. (" stunned=%d notices=%d"):format(S.stunned or 0, S.notices or 0)
 end
 
 return M

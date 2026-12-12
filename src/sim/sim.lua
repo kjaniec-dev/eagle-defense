@@ -2,10 +2,12 @@
 -- sim.hash. Pure Lua (TECHNICAL_DESIGN §4, §5).
 --
 -- Tick order: [pickup (rules 2)] -> input -> AI decisions (campaign) -> tank
--- movement (with ice) -> bullet spawn (muzzle destruction, HQ) -> bullet
--- phase (destruction and HQ hits in (d)) -> removals [6.2 awards, 6.3 player
--- lives, 6.4 timers (rules 2)] -> respawns -> enemy spawner (campaign) ->
--- outcome (campaign) -> events. Arena worlds have no enemies, HQ, spawner
+-- movement (with ice; stunned players skipped, rules 3) -> bullet spawn
+-- (muzzle destruction, HQ; stunned players cannot fire, rules 3) -> bullet
+-- phase (destruction and HQ hits in (d); a friendly hit marks a stun, rules 3)
+-- -> removals [6.2 awards, 6.3 player lives, 6.4 timers (rules 2; the stun
+-- countdown, rules 3), 6.5 stun application (rules 3)] -> respawns -> enemy
+-- spawner (campaign) -> outcome (campaign) -> events. Arena worlds have no enemies, HQ, spawner
 -- or outcome, so for them this is exactly the G1-G3 order (G4_PLAN §15);
 -- rules 1 runs exactly the G4 order (G5_PLAN §5.1, behind `if w.prog`).
 
@@ -17,6 +19,8 @@ local ai = require("src.sim.ai")
 local stage = require("src.sim.stage")
 local progress = require("src.sim.progress")
 local archetypes = require("src.sim.archetypes")
+local rules_mod = require("src.sim.rules")
+local stun = require("src.sim.stun")
 
 local M = {}
 
@@ -71,7 +75,9 @@ function M.step(w, frame)
   -- Tank movement in entity order, including ice slides (G2 plan §7).
   -- Enemies drive their AI direction at their archetype speed.
   for _, t in ipairs(w.tanks) do
-    if t.present and not (frozen and t.kind == "enemy") then
+    -- (rules 3) a stunned player neither moves, snaps, turns nor slides
+    local stunned = t.kind == "player" and t.stun > 0
+    if t.present and not (frozen and t.kind == "enemy") and not stunned then
       if t.kind == "enemy" then
         local x0, y0, sliding = t.x, t.y, t.slide_dir ~= nil
         move.tank_tick(w, t, t.ai_dir, tu.enemy_speed[archetypes.INDEX[t.archetype]])
@@ -90,7 +96,8 @@ function M.step(w, frame)
   for _, t in ipairs(w.tanks) do
     if t.present then
       if t.kind == "player" then
-        if input_for(frame, t).fire_pressed then
+        -- (rules 3) a press during a stun is lost, never buffered
+        if input_for(frame, t).fire_pressed and t.stun == 0 then
           bullets.try_fire(w, t, batch)
         end
       elseif t.kind == "turret" and turret_now then
@@ -121,6 +128,10 @@ function M.step(w, frame)
     if t.hit_pending then
       t.hit_pending = false
       t.present = false
+      -- (rules 3) a lost life clears the stun and any pending mark
+      if t.kind == "player" then
+        stun.clear(t)
+      end
       -- 6.3 (rules 2): a life is lost and the level resets; the last life
       -- eliminates the player for good: no respawn is scheduled
       local out = prog and progress.player_lost(w, t, world.emit)
@@ -135,6 +146,11 @@ function M.step(w, frame)
   -- 6.4 (rules 2): timers (shields, the Clock) and the Shovel upkeep
   if prog then
     progress.timers(w, world.emit)
+  end
+  -- 6.5 (rules 3): pending friendly-fire stuns become stuns, after the timers,
+  -- so a stun starts on the next tick and lasts exactly stun_ticks ticks
+  if rules_mod.has_stun(w.rules) then
+    stun.apply(w, world.emit, move.clear_ice)
   end
   local terminal = campaign and stage.terminal(w)
 

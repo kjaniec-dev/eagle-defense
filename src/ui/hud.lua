@@ -41,6 +41,7 @@ local widgets = require("src.ui.widgets")
 local faction = require("src.ui.faction")
 local overlays = require("src.ui.overlays")
 local terrain = require("src.sim.terrain")
+local rules_mod = require("src.sim.rules")
 
 local M = {}
 
@@ -242,6 +243,9 @@ local function draw_player(lg, st, p, t, f, pp)
     -- white on a red plate: a primary value stays brighter than the labels
     rect(lg, "red", x0 + 58, y0 + 36, text.width("OUT", "big") + 4, 11)
     status, scol = "OUT", "white"
+  elseif rules_mod.has_stun(w.rules) and t.present and (t.stun or 0) > 0 then
+    -- G6: a stunned tank is not READY (the effect row shows the draining bar)
+    status, scol = "STUNNED", "ice3"
   elseif blocked then
     status, scol = "BLOCKED", "orange"
   elseif not t.present then
@@ -354,9 +358,16 @@ draw_prog_block = function(lg, st, p, t, f, pp)
   local ex, ey = x0 + eb[2], y0 + eb[3]
   local kx0, ky = x0 + kb[2], y0 + kb[3]
   local shield = t.shield or 0
+  -- G6 (rules 3): the friendly-fire stun takes the effect row while it runs
+  -- (the ice ramp, the same bar), the helmet shows again afterwards
+  local stun = rules_mod.has_stun(w.rules) and t.stun or 0
   -- pass 1: rectangles
   well(lg, sx, sy, sb[4], sb[5])
-  widgets.bar(lg, ex + 14, ey + 4, 84, 8, shield / w.tuning.helmet_ticks, f.lo, f.hi)
+  if stun > 0 then
+    widgets.bar(lg, ex + 14, ey + 4, 84, 8, stun / w.tuning.stun_ticks, "ice2", "ice3")
+  else
+    widgets.bar(lg, ex + 14, ey + 4, 84, 8, shield / w.tuning.helmet_ticks, f.lo, f.hi)
+  end
   well(lg, kx0, ky, kb[4], kb[5])
   divider(lg, x0 + 6, y0 + 224, 144, f)
   if pp.out then
@@ -373,14 +384,14 @@ draw_prog_block = function(lg, st, p, t, f, pp)
     ui(lg, "icon", "life_" .. f.badge, lx + 44, ly + 3)
     value(lg, "x" .. pp.lives, lx + 56, ly + 4, "big", "white")
   end
-  label(lg, "SHIELD", ex + 102, ey + 6)
+  label(lg, stun > 0 and "STUN" or "SHIELD", ex + 102, ey + 6)
   for i, a in ipairs(overlays.ARCHETYPES) do
     local kx = kx0 + 4 + (i - 1) * 35
     label(lg, a.short, kx, ky + 4, f.label)
     value(lg, pad(pp.stage_kills[i], 2), kx, ky + 12, "big", "white")
   end
   -- pass 3: the helmet icon, with the other items icons at the end of the HUD
-  if shield > 0 then
+  if shield > 0 and stun == 0 then
     defer_icon("helmet", ex, ey + 3)
   end
 end
@@ -625,20 +636,81 @@ function M.draw_result(lg, outcome)
   })
 end
 
+-- Controller notices (G6) in the debug strip: several can arrive in one tick,
+-- the strip is 312 px wide. Important feedback first (a lost pad, a join, a
+-- ready/back pad), then the hints; as many as fit are shown in that order and
+-- "+N" counts the rest. Stable: equal priorities keep their arrival order.
+M.NOTICE_W = 308
+local NOTICE_RANK = {
+  { "LOST", 1 },
+  { "JOINED", 2 },
+  { "READY", 3 },
+  { "BACK", 3 },
+  { "UNSUPPORTED", 4 },
+  { "SPARE", 5 },
+  { "NEUTRAL", 6 },
+}
+local function notice_rank(s)
+  for _, r in ipairs(NOTICE_RANK) do
+    if s:find(r[1], 1, true) then
+      return r[2]
+    end
+  end
+  return 7
+end
+
+function M.fit_notices(notes, max_w)
+  max_w = max_w or M.NOTICE_W
+  local order = {}
+  for i, s in ipairs(notes) do
+    order[i] = { s = s, rank = notice_rank(s), i = i }
+  end
+  table.sort(order, function(a, b)
+    if a.rank ~= b.rank then
+      return a.rank < b.rank
+    end
+    return a.i < b.i
+  end)
+  -- the longest prefix of the ordered notices that fits together with its "+N"
+  local best = ""
+  for n = 1, #order do
+    local parts = {}
+    for k = 1, n do
+      parts[k] = order[k].s
+    end
+    local line = table.concat(parts, "  ")
+    if n < #order then
+      line = line .. " +" .. (#order - n)
+    end
+    if n == 1 or text.width(line, "small") <= max_w then
+      best = line
+    else
+      break
+    end
+  end
+  return best
+end
+
 -- Debug strip (separate from the production HUD): key help, tick, level,
 -- flash mode, tuning and replay messages, under the battlefield.
 function M.draw_debug(lg, st)
   local w = st.world
   if st.debug_strip ~= false then
     rect(lg, "void", 164, 340, 312, 18)
-    text.draw(
-      lg,
-      "F2 RESTART F5 TUNE F6 ARENA F7 LEVEL F8 SAVE F9 STRIP F10 FLASH",
-      166,
-      342,
-      "small",
-      "metal4"
-    )
+    if st.pad_status then
+      -- a controller notice (G6) takes the key-help row while it lasts
+      local line = st.pad_status.notes and M.fit_notices(st.pad_status.notes) or st.pad_status.text
+      text.draw(lg, line, 166, 342, "small", "gold5")
+    else
+      text.draw(
+        lg,
+        "F2 RESTART F5 TUNE F6 ARENA F7 LEVEL F8 SAVE F9 STRIP F10 FLASH",
+        166,
+        342,
+        "small",
+        "metal4"
+      )
+    end
     local line = ("TICK %d  LEVEL %d (F7)  FLASH %s"):format(
       w.tick,
       w.player_level,

@@ -122,6 +122,8 @@
 --
 -- The statistics helpers are pure and tested (tests/app/perf_spec.lua).
 
+local rules_mod = require("src.sim.rules")
+
 local M = {}
 
 M.WARMUP = 120
@@ -384,9 +386,13 @@ function M.stress_events(t, events, world)
 end
 
 -- The workload name of a stage benchmark, e.g. "stage02-2p" (rules 1, the
--- frozen G4 workload) or "stage02-2p-r2" (rules 2, G5).
+-- frozen G4 workload), "stage02-2p-r2" (rules 2, G5) or "stage02-2p-r3" (rules 3, G6).
 function M.workload_name(stage, players, rules)
-  return ("stage%02d-%dp%s"):format(stage, players, rules == 2 and "-r2" or "")
+  return ("stage%02d-%dp%s"):format(
+    stage,
+    players,
+    rules_mod.has_progression(rules) and ("-r%d"):format(rules) or ""
+  )
 end
 
 -- A new stage-workload coverage record (all fields preallocated: counting
@@ -537,8 +543,8 @@ function M.coverage_problems(cov)
   need(cov.armor_hits > 0, "no armor hit")
   need(cov.cells > 0, "no terrain destroyed")
   need(cov.spawns > 0, "no enemy spawned")
-  if cov.rules == 2 then
-    -- rules 2 (G5): the progression systems really ran. Nothing here needs
+  if rules_mod.has_progression(cov.rules) then
+    -- rules 2 and later (G5): the progression systems really ran. Nothing here needs
     -- the stage to be won.
     need(cov.drops > 0, "no carrier dropped a power-up")
     need(cov.pickups > 0, "no power-up collected")
@@ -550,7 +556,7 @@ end
 -- The stage bot of the workload (src/app/stage_bot.lua; pure, no love).
 -- Under rules 2 it also collects power-ups in line of sight.
 function M.stage_bot_new(rules)
-  return require("src.app.stage_bot").new({ collect = rules == 2 })
+  return require("src.app.stage_bot").new({ collect = rules_mod.has_progression(rules) })
 end
 
 -- The workload's InputFrame for the next tick of stage world `world`.
@@ -1233,7 +1239,7 @@ function M.report(cap, info)
         cov.defeats
       ),
     }
-    if cov.rules == 2 then
+    if rules_mod.has_progression(cov.rules) then
       local kinds = {}
       for _, k in ipairs(require("src.sim.powerups").KINDS) do
         kinds[#kinds + 1] = ("%s=%d"):format(k, cov.pickup_kinds[k])

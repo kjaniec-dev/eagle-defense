@@ -4,10 +4,17 @@
 --
 -- * Keyboard auto-repeat events are ignored. A repeat is not a new press.
 -- * Unbound keys are not recorded.
--- * Gamepads are assigned to players in connection order: the first
---   connected pad drives P1 and the second drives P2.
+-- * Gamepads belong to slots by OBJECT identity, not by list position
+--   (input/slots.lua, G6_PLAN §7, §17): the first pad of a session drives
+--   P1, the next P2; an unplugged pad keeps its slot reserved; a spare pad
+--   claims a vacant slot by pressing fire; every (re)attached pad is
+--   neutral-first. The mapper is not involved in any of it.
+-- * Focus (C2): while the window is unfocused nothing is recorded and the
+--   snapshot is empty; on return every key already held is suppressed until
+--   it is seen up, so a held key causes no phantom press.
 
 local mapper = require("src.input.mapper")
+local slots_mod = require("src.input.slots")
 
 local M = {}
 
@@ -23,7 +30,9 @@ function M.new(bindings)
     self.bound[k] = true
   end
   self.events = {}
-  self.pads = {} -- ordered list of Joystick objects
+  self.focused = true
+  self.suppressed = {}
+  self.slots = slots_mod.new(bindings)
   for _, js in ipairs(love.joystick.getJoysticks()) do
     self:joystick_added(js)
   end
@@ -35,94 +44,116 @@ local function push(self, ev)
 end
 
 function Devices:keypressed(key, _scancode, isrepeat)
-  if isrepeat or not self.bound[key] then
+  if isrepeat or not self.focused or not self.bound[key] then
     return
   end
+  -- a fresh press of a key that was held through a focus change is real
+  self.suppressed[key] = nil
   push(self, { kind = "press", device = "key", name = key })
 end
 
 function Devices:keyreleased(key)
-  if self.bound[key] then
-    push(self, { kind = "release", device = "key", name = key })
+  if not self.focused or not self.bound[key] then
+    return
   end
-end
-
--- Player index for a joystick, or nil when it is not assigned to a player.
-function Devices:player_of(js)
-  for i, pad in ipairs(self.pads) do
-    if pad == js then
-      return i <= mapper.PLAYERS and i or nil
-    end
+  if self.suppressed[key] then
+    self.suppressed[key] = nil
+    return
   end
-  return nil
+  push(self, { kind = "release", device = "key", name = key })
 end
 
 function Devices:gamepadpressed(js, button)
-  local p = self:player_of(js)
-  if p then
-    push(self, { kind = "press", device = "pad", player = p, name = button })
+  if self.focused then
+    local ev = self.slots:button(js, "press", button)
+    if ev then
+      push(self, ev)
+    end
   end
 end
 
 function Devices:gamepadreleased(js, button)
-  local p = self:player_of(js)
-  if p then
-    push(self, { kind = "release", device = "pad", player = p, name = button })
+  if self.focused then
+    local ev = self.slots:button(js, "release", button)
+    if ev then
+      push(self, ev)
+    end
   end
 end
 
 function Devices:joystick_added(js)
-  if not js:isGamepad() then
-    return
-  end
-  for _, existing in ipairs(self.pads) do
-    if existing == js then
-      return
-    end
-  end
-  self.pads[#self.pads + 1] = js
+  self.slots:add(js)
 end
 
 function Devices:joystick_removed(js)
-  for i = #self.pads, 1, -1 do
-    if self.pads[i] == js then
-      table.remove(self.pads, i)
-    end
+  self.slots:remove(js)
+end
+
+-- C2: the window gained or lost focus. Losing it discards every pending
+-- event, quarantines every pad and clears the keyboard queue; regaining it
+-- suppresses every key that is down at that moment.
+function Devices:focus(flag)
+  flag = flag and true or false
+  if flag == self.focused then
+    return
   end
+  self.focused = flag
+  self.events = {}
+  self.slots:reset()
+  if flag then
+    self.suppressed = {}
+    for _, k in ipairs(self.keys) do
+      if love.keyboard.isDown(k) then
+        self.suppressed[k] = true
+      end
+    end
+  else
+    self.suppressed = {}
+  end
+end
+
+-- C1: the number of participating players (1 or 2).
+function Devices:set_players(n)
+  self.slots:set_players(n)
+end
+
+function Devices:take_notices()
+  return self.slots:take_notices()
+end
+
+function Devices:status()
+  return self.slots:status()
 end
 
 -- Builds the raw snapshot for one tick and clears the event log.
 function Devices:sample()
+  if not self.focused then
+    self.events = {}
+    return { keys = {}, pads = {}, events = {} }
+  end
   local keys = {}
   for _, k in ipairs(self.keys) do
     if love.keyboard.isDown(k) then
-      keys[k] = true
-    end
-  end
-
-  local pads = {}
-  for player = 1, math.min(#self.pads, mapper.PLAYERS) do
-    local js = self.pads[player]
-    if js:isConnected() then
-      local buttons = {}
-      for _, names in pairs(self.bindings.gamepad) do
-        for _, b in ipairs(names) do
-          if js:isGamepadDown(b) then
-            buttons[b] = true
-          end
-        end
+      if not self.suppressed[k] then
+        keys[k] = true
       end
-      pads[player] = {
-        buttons = buttons,
-        leftx = js:getGamepadAxis("leftx"),
-        lefty = js:getGamepadAxis("lefty"),
-      }
+    else
+      self.suppressed[k] = nil
     end
   end
 
-  local events = self.events
+  -- one chronological log for keys and pads (last pressed wins across both);
+  -- a pad event survives only while its pad still owns the slot
+  local events = {}
+  for _, ev in ipairs(self.events) do
+    if not ev.rec then
+      events[#events + 1] = ev
+    elseif self.slots:deliverable(ev) then
+      events[#events + 1] = { kind = ev.kind, device = "pad", player = ev.player, name = ev.name }
+    end
+  end
   self.events = {}
-  return { keys = keys, pads = pads, events = events }
+  return { keys = keys, pads = self.slots:sample(), events = events }
 end
 
 return M

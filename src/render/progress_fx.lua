@@ -13,6 +13,9 @@
 --     steady red accent (the carrier cue is essential gameplay feedback).
 --   * Clock tint: the ice ramp on every enemy while prog.clock > 0; a
 --     carrier keeps its red cue (it outranks the tint).
+--   * Stun tint (G6, rules 3): the same ice ramp on a player tank while its
+--     friendly-fire stun runs. It is steady in every flash mode: it is
+--     essential gameplay feedback and has no flashing part.
 --   * grenade flash: one field-wide dither of at most GRENADE_TICKS ticks
 --     (full: 50 % white, fading to 25 % for the last half; reduced: 25 %
 --     steel5, first half only; off: none).
@@ -62,8 +65,12 @@ function M.carrier_ramp(tick, flash)
 end
 
 -- The tint ramp of a view tank (layout.build entry) on `tick`, or nil:
--- enemies only; a carrier flashes, else the Clock tints it.
+-- enemies and stunned players only; a carrier flashes, else the Clock tints an
+-- enemy; a stunned player (G6) gets the same ice ramp, steady.
 function M.tank_ramp(t, tick, flash, clock)
+  if t.kind == "player" then
+    return (t.stun or 0) > 0 and "ice" or nil
+  end
   if t.kind ~= "enemy" then
     return nil
   end

@@ -145,5 +145,12 @@ return {
       "UNV",
       "final ticks of the Shovel in which the warning blinks (3 s)",
     },
+    -- G6 friendly-fire stun (docs/plans/G6_PLAN.md Appendix A). Read by rules 3
+    -- only; neither the rules-1 nor the rules-2 tuning id contains it.
+    stun_ticks = {
+      180,
+      "TUNED (owner, 2026-12-12)",
+      "owner gameplay acceptance sign-off (G6 A6): 180 ticks = 3 s (was UNV); value unchanged",
+    },
   },
 }
