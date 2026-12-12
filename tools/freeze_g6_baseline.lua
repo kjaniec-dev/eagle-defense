@@ -102,9 +102,11 @@ local function main(argv)
   write(OUT_SHA, table.concat(s, "\n"))
 
   local f = {}
-  f[#f + 1] = "-- Rules-2 behaviour of the three G5 golden replays, frozen from main 6bfb3d8 (the G5"
+  f[#f + 1] =
+    "-- Rules-2 behaviour of the three G5 golden replays, frozen from main 6bfb3d8 (the G5"
   f[#f + 1] = "-- merge) before any G6 change (G6_PLAN §6.4, C4). Per fixture: the tuning id, the"
-  f[#f + 1] = '-- checkpoints ("tick:hash"), the world RNG state and the item-stream RNG state at every'
+  f[#f + 1] =
+    '-- checkpoints ("tick:hash"), the world RNG state and the item-stream RNG state at every'
   f[#f + 1] = "-- checkpoint tick, the total RNG draw count, the final hash, the event count and a"
   f[#f + 1] = "-- digest of the complete event stream. Produced by tools/freeze_g6_baseline.lua;"
   f[#f + 1] = "-- tests/sim/rules2_compat_spec.lua recomputes it on every run. Never regenerate it."

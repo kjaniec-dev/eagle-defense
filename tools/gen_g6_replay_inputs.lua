@@ -1,3 +1,4 @@
+-- luacheck: ignore 631
 -- Generates the InputFrames of the three G6 golden stage replays (G6_PLAN
 -- §6.5, owner clarification C4). One-off authoring aid, kept for provenance.
 -- It writes the three rules-3 fixtures with empty checkpoints; then run

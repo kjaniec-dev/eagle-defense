@@ -40,7 +40,8 @@ local function census(name)
       for _, e in ipairs(events) do
         c[e.type] = (c[e.type] or 0) + 1
         if e.type == "player_stunned" then
-          c.stunned[#c.stunned + 1] = { tick = tick, tank = e.tank, by = e.by, refreshed = e.refreshed }
+          c.stunned[#c.stunned + 1] =
+            { tick = tick, tank = e.tank, by = e.by, refreshed = e.refreshed }
           if e.refreshed then
             c.refreshed = c.refreshed + 1
           end

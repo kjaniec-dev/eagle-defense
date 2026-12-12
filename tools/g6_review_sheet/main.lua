@@ -1,4 +1,4 @@
--- luacheck: std luajit+love, globals love
+-- luacheck: std luajit+love, globals love, ignore 631
 -- G6 sandbox review sheet (G6_PLAN §9, no separate art rounds): the stun cue
 -- in the three flash modes, the HUD effect row while stunned, and the
 -- controller notice in the status strip, as full 640 x 360 frames of the REAL
@@ -58,13 +58,55 @@ local function scene(flash, opts)
 end
 
 local SCENES = {
-  { "stun-full", "The stun cue, flash mode full: P2 (right) wears the steady ice tint; the HUD effect row of P2 reads STUN with its bar.", function() return scene("full") end },
-  { "stun-reduced", "Flash mode reduced: identical (the cue is steady in every mode).", function() return scene("reduced") end },
-  { "stun-off", "Flash mode off: identical (essential feedback, never removed).", function() return scene("off") end },
-  { "stun-half", "Half way through the stun: the HUD bar is half drained.", function() return scene("full", { stun = 90 }) end },
-  { "stun-forest", "Stunned P2 under a forest canopy: the tank is hidden as always, only the HUD row shows the stun.", function() return scene("full", { forest = true }) end },
-  { "notice-lost", "Controller notice in the status strip (F9 strip): P1 PAD LOST.", function() return scene("full", { strip = true, stun = 0, notice = "P1 PAD LOST" }) end },
-  { "notice-join", "Controller notice: a spare pad waiting to claim a vacant slot.", function() return scene("full", { strip = true, stun = 0, notice = "PAD 1 SPARE: PRESS FIRE TO JOIN" }) end },
+  {
+    "stun-full",
+    "The stun cue, flash mode full: P2 (right) wears the steady ice tint; the HUD effect row of P2 reads STUN with its bar.",
+    function()
+      return scene("full")
+    end,
+  },
+  {
+    "stun-reduced",
+    "Flash mode reduced: identical (the cue is steady in every mode).",
+    function()
+      return scene("reduced")
+    end,
+  },
+  {
+    "stun-off",
+    "Flash mode off: identical (essential feedback, never removed).",
+    function()
+      return scene("off")
+    end,
+  },
+  {
+    "stun-half",
+    "Half way through the stun: the HUD bar is half drained.",
+    function()
+      return scene("full", { stun = 90 })
+    end,
+  },
+  {
+    "stun-forest",
+    "Stunned P2 under a forest canopy: the tank is hidden as always, only the HUD row shows the stun.",
+    function()
+      return scene("full", { forest = true })
+    end,
+  },
+  {
+    "notice-lost",
+    "Controller notice in the status strip (F9 strip): P1 PAD LOST.",
+    function()
+      return scene("full", { strip = true, stun = 0, notice = "P1 PAD LOST" })
+    end,
+  },
+  {
+    "notice-join",
+    "Controller notice: a spare pad waiting to claim a vacant slot.",
+    function()
+      return scene("full", { strip = true, stun = 0, notice = "PAD 1 SPARE: PRESS FIRE TO JOIN" })
+    end,
+  },
 }
 
 function love.load(args)

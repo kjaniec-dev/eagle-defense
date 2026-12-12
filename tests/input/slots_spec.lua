@@ -13,10 +13,10 @@ local function pad(name)
     axes = { leftx = 0, lefty = 0 },
     connected = true,
     gamepad = true,
-    isGamepad = function(self)
+    isGamepad = function(self) -- luacheck: ignore 212
       return self.gamepad
     end,
-    isConnected = function(self)
+    isConnected = function(self) -- luacheck: ignore 212
       return self.connected
     end,
     isGamepadDown = function(self, b)
@@ -32,11 +32,11 @@ describe("input.devices slot ownership (mocked joysticks)", function()
   local saved_love, held_keys, joysticks, devices_mod, d, m
 
   -- presses a pad button the way LÖVE does: held state plus the callback
-  local function press(self, p, b)
+  local function press(_, p, b)
     p.held[b] = true
     d:gamepadpressed(p, b)
   end
-  local function release(self, p, b)
+  local function release(_, p, b)
     p.held[b] = nil
     d:gamepadreleased(p, b)
   end
@@ -328,16 +328,19 @@ describe("input.devices slot ownership (mocked joysticks)", function()
       assert.is_nil(f[2].dir)
     end)
 
-    it("disconnect and reconnect of the same object before the next tick drops its events", function()
-      press(nil, a, "dpup") -- an event while active
-      d:joystick_removed(a)
-      d:joystick_added(a) -- same object, quarantined, event discarded
-      a.held.dpup = nil
-      local f = tick()
-      assert.is_nil(f[1].dir)
-      f = tick()
-      assert.is_nil(f[1].dir)
-    end)
+    it(
+      "disconnect and reconnect of the same object before the next tick drops its events",
+      function()
+        press(nil, a, "dpup") -- an event while active
+        d:joystick_removed(a)
+        d:joystick_added(a) -- same object, quarantined, event discarded
+        a.held.dpup = nil
+        local f = tick()
+        assert.is_nil(f[1].dir)
+        f = tick()
+        assert.is_nil(f[1].dir)
+      end
+    )
 
     it("a disconnected owner's held direction and fire disappear on the next sample", function()
       press(nil, a, "dpleft")
@@ -384,32 +387,38 @@ describe("input.devices slot ownership (mocked joysticks)", function()
       end
     end)
 
-    it("an event recorded before a reset is never delivered after the pad is active again", function()
-      local ev = d.slots:button(a, "press", "dpup") -- recorded while active
-      assert.is_truthy(ev)
-      d.slots:reset() -- focus loss, a count change ...
-      d.slots:sample() -- the pad reads neutral: active again, same owner
-      assert.are.equal("ok", d:status()[1])
-      assert.is_false(d.slots:deliverable(ev)) -- the epoch moved on
-    end)
+    it(
+      "an event recorded before a reset is never delivered after the pad is active again",
+      function()
+        local ev = d.slots:button(a, "press", "dpup") -- recorded while active
+        assert.is_truthy(ev)
+        d.slots:reset() -- focus loss, a count change ...
+        d.slots:sample() -- the pad reads neutral: active again, same owner
+        assert.are.equal("ok", d:status()[1])
+        assert.is_false(d.slots:deliverable(ev)) -- the epoch moved on
+      end
+    )
 
-    it("several spares pressing fire in one interval: the first wins, the rest stay spares", function()
-      d:joystick_removed(a)
-      local c, e = pad("C"), pad("E")
-      d:joystick_added(c)
-      d:joystick_added(e)
-      settle()
-      press(nil, c, "a")
-      press(nil, e, "a")
-      assert.are.equal(1, d.slots:spares())
-      release(nil, c, "a")
-      release(nil, e, "a")
-      settle(2)
-      press(nil, c, "dpup")
-      assert.are.equal("up", tick()[1].dir)
-      press(nil, e, "dpdown")
-      assert.are.equal("up", tick()[1].dir) -- E drives nobody
-    end)
+    it(
+      "several spares pressing fire in one interval: the first wins, the rest stay spares",
+      function()
+        d:joystick_removed(a)
+        local c, e = pad("C"), pad("E")
+        d:joystick_added(c)
+        d:joystick_added(e)
+        settle()
+        press(nil, c, "a")
+        press(nil, e, "a")
+        assert.are.equal(1, d.slots:spares())
+        release(nil, c, "a")
+        release(nil, e, "a")
+        settle(2)
+        press(nil, c, "dpup")
+        assert.are.equal("up", tick()[1].dir)
+        press(nil, e, "dpdown")
+        assert.are.equal("up", tick()[1].dir) -- E drives nobody
+      end
+    )
 
     it("a spare must read neutral before its fire can claim", function()
       d:joystick_removed(a)
@@ -482,22 +491,25 @@ describe("input.devices slot ownership (mocked joysticks)", function()
       assert.is_false(f[1].fire_pressed)
     end)
 
-    it("a key held through the focus change causes no phantom press until it is released", function()
-      d:focus(false)
-      held_keys.space = true -- pressed while away, still down on return
-      d:keypressed("space", "space", false) -- dropped
-      d:focus(true)
-      for _ = 1, 3 do
-        local f = tick()
-        assert.is_false(f[1].fire)
-        assert.is_false(f[1].fire_pressed)
+    it(
+      "a key held through the focus change causes no phantom press until it is released",
+      function()
+        d:focus(false)
+        held_keys.space = true -- pressed while away, still down on return
+        d:keypressed("space", "space", false) -- dropped
+        d:focus(true)
+        for _ = 1, 3 do
+          local f = tick()
+          assert.is_false(f[1].fire)
+          assert.is_false(f[1].fire_pressed)
+        end
+        held_keys.space = nil
+        tick() -- seen up: suppression ends
+        held_keys.space = true
+        d:keypressed("space", "space", false)
+        assert.is_true(tick()[1].fire_pressed) -- a real press behaves normally
       end
-      held_keys.space = nil
-      tick() -- seen up: suppression ends
-      held_keys.space = true
-      d:keypressed("space", "space", false)
-      assert.is_true(tick()[1].fire_pressed) -- a real press behaves normally
-    end)
+    )
 
     it("a key pressed again after the return clears its suppression at once", function()
       held_keys.d = true

@@ -592,7 +592,8 @@ function M.cell2(stage, players, seed, ticks, active, rules)
       chase[slot] = { stuck = 0, flip = 0, left = 0 }
     end
     local track = { spawned = {}, removed = {}, counts = {}, last_id = 2 }
-    local ctx = { rules = rules, stage = stage, players = players, seed = seed, run = run, tick = 0 }
+    local ctx =
+      { rules = rules, stage = stage, players = players, seed = seed, run = run, tick = 0 }
     local prev = world_mod.copy_cells(w.cells)
     local next_force = w.tick + xr:range(1, 60) -- the first one early, a Helmet
     local next_damage = w.tick + xr:range(damage_every[1], damage_every[2])
@@ -802,9 +803,11 @@ function M.tier(name, opts)
   local spec = assert(M.TIERS[name], "g4_fuzz: unknown tier " .. tostring(name))
   local rules = opts.rules or 1
   assert(rules == 1 or rules == 2 or rules == 3, "g4_fuzz: --rules must be 1, 2 or 3")
-  local run_cell = rules >= 2 and function(st, pl, sd, tk, ac)
-    return M.cell2(st, pl, sd, tk, ac, rules)
-  end or M.cell
+  local run_cell = rules >= 2
+      and function(st, pl, sd, tk, ac)
+        return M.cell2(st, pl, sd, tk, ac, rules)
+      end
+    or M.cell
   local active = tuning.load()
   local summary = {
     tier = name,

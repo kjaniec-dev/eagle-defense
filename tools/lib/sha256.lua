@@ -131,16 +131,18 @@ function M.hex(msg)
   local function u(v)
     return v % 0x100000000
   end
-  return (("%08x%08x%08x%08x%08x%08x%08x%08x"):format(
-    u(h0),
-    u(h1),
-    u(h2),
-    u(h3),
-    u(h4),
-    u(h5),
-    u(h6),
-    u(h7)
-  ))
+  return (
+    ("%08x%08x%08x%08x%08x%08x%08x%08x"):format(
+      u(h0),
+      u(h1),
+      u(h2),
+      u(h3),
+      u(h4),
+      u(h5),
+      u(h6),
+      u(h7)
+    )
+  )
 end
 
 return M

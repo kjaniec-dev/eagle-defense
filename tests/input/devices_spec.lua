@@ -123,18 +123,21 @@ describe("input.devices (LÖVE adapter, fake love)", function()
     assert.are.equal(0.8, raw.pads[1].leftx)
   end)
 
-  it("never shifts P2 into P1 when the first pad is removed (G6 fix of the G5 reassignment)", function()
-    local p1, p2 = fake_pad(1), fake_pad(2)
-    joysticks = { p1, p2 }
-    local d = devices_mod.new(bindings)
-    d:sample()
-    d:joystick_removed(p1)
-    d:gamepadpressed(p2, "a")
-    local raw = d:sample()
-    assert.are.equal(2, raw.events[1].player)
-    assert.is_nil(raw.pads[1])
-    assert.is_not_nil(raw.pads[2])
-  end)
+  it(
+    "never shifts P2 into P1 when the first pad is removed (G6 fix of the G5 reassignment)",
+    function()
+      local p1, p2 = fake_pad(1), fake_pad(2)
+      joysticks = { p1, p2 }
+      local d = devices_mod.new(bindings)
+      d:sample()
+      d:joystick_removed(p1)
+      d:gamepadpressed(p2, "a")
+      local raw = d:sample()
+      assert.are.equal(2, raw.events[1].player)
+      assert.is_nil(raw.pads[1])
+      assert.is_not_nil(raw.pads[2])
+    end
+  )
 
   it("end-to-end with the mapper: D then W between ticks yields up", function()
     local mapper = require("src.input.mapper")

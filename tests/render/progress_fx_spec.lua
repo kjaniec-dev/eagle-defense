@@ -185,8 +185,6 @@ describe("progress_fx: shovel warning window and HUD bar", function()
 end)
 
 describe("progress_fx stun tint (G6)", function()
-  local pfx = require("src.render.progress_fx")
-
   it("a stunned player gets the ice ramp, steady in every flash mode and tick", function()
     for _, mode in ipairs({ "full", "reduced", "off" }) do
       for _, tick in ipairs({ 0, 5, 12, 33, 100 }) do

@@ -133,24 +133,27 @@ describe("friendly fire stuns the partner (rules 3)", function()
     assert.are.equal(1, #w.bullets)
   end)
 
-  it("loses a fire press during the stun and does not auto-repeat a held fire afterwards", function()
-    local w, _, p2 = duel()
-    shoot(w, 1, p2)
-    idle(w, 1)
-    for _ = 1, D - 1 do
-      S.run(w, 1, H.frame(nil, { fire = true, press = true }))
+  it(
+    "loses a fire press during the stun and does not auto-repeat a held fire afterwards",
+    function()
+      local w, _, p2 = duel()
+      shoot(w, 1, p2)
+      idle(w, 1)
+      for _ = 1, D - 1 do
+        S.run(w, 1, H.frame(nil, { fire = true, press = true }))
+      end
+      -- the press of the last stunned tick is lost too, and nothing was buffered
+      local ev = S.run(w, 1, H.frame(nil, { fire = true, press = true }))
+      assert.are.equal(0, #of_type(ev, "shot"))
+      -- fire only HELD (no new press) after the stun: still no shot
+      ev = S.run(w, 5, H.frame(nil, { fire = true }))
+      assert.are.equal(0, #of_type(ev, "shot"))
+      -- a fresh press shoots
+      ev = S.run(w, 1, H.frame(nil, { fire = true, press = true }))
+      assert.are.equal(1, #of_type(ev, "shot"))
+      assert.are.equal(2, of_type(ev, "shot")[1].tank)
     end
-    -- the press of the last stunned tick is lost too, and nothing was buffered
-    local ev = S.run(w, 1, H.frame(nil, { fire = true, press = true }))
-    assert.are.equal(0, #of_type(ev, "shot"))
-    -- fire only HELD (no new press) after the stun: still no shot
-    ev = S.run(w, 5, H.frame(nil, { fire = true }))
-    assert.are.equal(0, #of_type(ev, "shot"))
-    -- a fresh press shoots
-    ev = S.run(w, 1, H.frame(nil, { fire = true, press = true }))
-    assert.are.equal(1, #of_type(ev, "shot"))
-    assert.are.equal(2, of_type(ev, "shot")[1].tank)
-  end)
+  )
 
   it("does not turn the tank in place and does not snap it", function()
     local w, _, p2 = duel()
@@ -175,7 +178,10 @@ describe("friendly fire stuns the partner (rules 3)", function()
     idle(w, D + 5)
     for slot = 1, 2 do
       local p = w.prog.players[slot]
-      assert.are.same(before[slot], { p.lives, p.score, p.kills[1], p.pickups, S.player(w, slot).level })
+      assert.are.same(
+        before[slot],
+        { p.lives, p.score, p.kills[1], p.pickups, S.player(w, slot).level }
+      )
     end
     assert.are.equal(0, p2.hits)
     assert.is_true(p2.present)
@@ -464,21 +470,24 @@ describe("precedence between a friendly and a hostile bullet (G1 clarification 4
     )
   end
 
-  it("friendly in sub-step 1, hostile in sub-step 2 of the same tick: life lost, no stun", function()
-    local w, _, p2 = duel()
-    local e = parked_enemy(w)
-    shoot(w, 1, p2, 30)
-    hostile(w, e, p2, 92, 170, 100) -- speed 100: two sub-steps, reaches in the second
-    local ev = S.run(w, 1, IDLE)
-    local hits = of_type(ev, "tank_hit")
-    assert.are.equal(2, #hits)
-    assert.is_true(hits[1].friendly)
-    assert.is_false(hits[2].friendly)
-    assert.are.equal(0, #of_type(ev, "player_stunned"))
-    assert.are.equal(w.tuning.start_lives - 1, w.prog.players[2].lives)
-    assert.are.equal(0, p2.stun)
-    assert.is_false(p2.stun_pending)
-  end)
+  it(
+    "friendly in sub-step 1, hostile in sub-step 2 of the same tick: life lost, no stun",
+    function()
+      local w, _, p2 = duel()
+      local e = parked_enemy(w)
+      shoot(w, 1, p2, 30)
+      hostile(w, e, p2, 92, 170, 100) -- speed 100: two sub-steps, reaches in the second
+      local ev = S.run(w, 1, IDLE)
+      local hits = of_type(ev, "tank_hit")
+      assert.are.equal(2, #hits)
+      assert.is_true(hits[1].friendly)
+      assert.is_false(hits[2].friendly)
+      assert.are.equal(0, #of_type(ev, "player_stunned"))
+      assert.are.equal(w.tuning.start_lives - 1, w.prog.players[2].lives)
+      assert.are.equal(0, p2.stun)
+      assert.is_false(p2.stun_pending)
+    end
+  )
 
   it("hostile in sub-step 1, friendly later: the friendly bullet passes through", function()
     local w, _, p2 = duel()
@@ -649,18 +658,30 @@ describe("the stun state hash and the invariant checks", function()
       return table.concat(sim.violations(w), "; ")
     end
     assert.are.equal("", bad(function() end))
-    assert.matches("stun %d+ outside", bad(function(w, p2)
-      p2.stun = w.tuning.stun_ticks + 1
-    end))
-    assert.matches("stun %-1 outside", bad(function(_, p2)
-      p2.stun = -1
-    end))
-    assert.matches("stun_pending left over", bad(function(_, p2)
-      p2.stun_pending = true
-    end))
-    assert.matches("stunned but not present", bad(function(_, p2)
-      p2.stun, p2.present = 5, false
-    end))
+    assert.matches(
+      "stun %d+ outside",
+      bad(function(w, p2)
+        p2.stun = w.tuning.stun_ticks + 1
+      end)
+    )
+    assert.matches(
+      "stun %-1 outside",
+      bad(function(_, p2)
+        p2.stun = -1
+      end)
+    )
+    assert.matches(
+      "stun_pending left over",
+      bad(function(_, p2)
+        p2.stun_pending = true
+      end)
+    )
+    assert.matches(
+      "stunned but not present",
+      bad(function(_, p2)
+        p2.stun, p2.present = 5, false
+      end)
+    )
     -- under rules 2 any stun at all is a violation
     local w2 = duel({ rules = 2 })
     S.player(w2, 2).stun = 3
@@ -685,7 +706,10 @@ describe("the stun state hash and the invariant checks", function()
     )
     -- a tank lost in that tick is exempt
     p2.x = p2.x + 9
-    assert.are.same({}, stun.hold_violations(w, before, { { type = "player_life_lost", slot = 2 } }))
+    assert.are.same(
+      {},
+      stun.hold_violations(w, before, { { type = "player_life_lost", slot = 2 } })
+    )
     assert.is_nil(stun.snapshot(duel()))
   end)
 end)

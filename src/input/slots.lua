@@ -171,7 +171,14 @@ function Slots:button(pad, kind, name)
     return nil
   end
   if rec.state == "active" then
-    return { kind = kind, device = "pad", player = rec.slot, name = name, rec = rec, epoch = rec.epoch }
+    return {
+      kind = kind,
+      device = "pad",
+      player = rec.slot,
+      name = name,
+      rec = rec,
+      epoch = rec.epoch,
+    }
   elseif rec.state == "unassigned" and rec.armed and kind == "press" and self.fire[name] then
     local s = vacant_slot(self)
     if s then

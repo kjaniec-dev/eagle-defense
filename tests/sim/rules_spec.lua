@@ -1,5 +1,6 @@
 -- The rules-profile registry and its entry points (G5_PLAN §4.1, §7.1, §10
--- C1; G6_PLAN §6.1, C4: rules 3 added, 4 is the next unknown): every unknown profile is rejected with a message that names the value
+-- C1; G6_PLAN §6.1, C4: rules 3 added, 4 is the next unknown): every unknown profile
+-- is rejected with a message that names the value
 -- and the supported set, and nothing ever falls back to a default. Replay
 -- header validation of rules, carry and item_kinds.
 
@@ -83,7 +84,10 @@ describe("rules registry", function()
       { false, true, true },
       { rules.has_progression(1), rules.has_progression(2), rules.has_progression(3) }
     )
-    assert.are.same({ false, false, true }, { rules.has_stun(1), rules.has_stun(2), rules.has_stun(3) })
+    assert.are.same(
+      { false, false, true },
+      { rules.has_stun(1), rules.has_stun(2), rules.has_stun(3) }
+    )
     -- no profile (an arena) has neither
     assert.is_false(rules.has_progression(nil))
     assert.is_false(rules.has_stun(nil))
@@ -153,7 +157,22 @@ describe("every entry point rejects an unknown profile and never falls back", fu
   end)
 
   it("--rules=", function()
-    for _, bad in ipairs({ "0", "4", "2.5", "02", "03", "+2", "+3", "-1", "1e0", "0x2", "0x3", "two", "", " 2" }) do
+    for _, bad in ipairs({
+      "0",
+      "4",
+      "2.5",
+      "02",
+      "03",
+      "+2",
+      "+3",
+      "-1",
+      "1e0",
+      "0x2",
+      "0x3",
+      "two",
+      "",
+      " 2",
+    }) do
       local ok, err = pcall(args.parse, { "--stage=1", "--rules=" .. bad })
       assert.is_false(ok, bad)
       assert.is_truthy(err:find("--rules: unsupported rules profile", 1, true), err)
@@ -298,24 +317,27 @@ describe("world.new and the profile", function()
     assert.is_nil(sim.new({ arena = "g1_arena", tuning = ACTIVE.values }).prog)
   end)
 
-  it("rules 3 builds the rules-2 world plus the stun state, and hashes apart from rules 2", function()
-    local w2, w3 = new({ rules = 2 }), new({ rules = 3 })
-    assert.are.equal(3, w3.rules)
-    assert.is_table(w3.prog)
-    assert.are.same({}, w3.item_kinds)
-    for _, t in ipairs(w3.tanks) do
-      assert.are.equal(0, t.stun)
-      assert.is_false(t.stun_pending)
+  it(
+    "rules 3 builds the rules-2 world plus the stun state, and hashes apart from rules 2",
+    function()
+      local w2, w3 = new({ rules = 2 }), new({ rules = 3 })
+      assert.are.equal(3, w3.rules)
+      assert.is_table(w3.prog)
+      assert.are.same({}, w3.item_kinds)
+      for _, t in ipairs(w3.tanks) do
+        assert.are.equal(0, t.stun)
+        assert.is_false(t.stun_pending)
+      end
+      -- the profile participates in the hash (no claim about a finite hash)
+      assert.are_not.equal(sim.hash(w2), sim.hash(w3))
+      assert.are.equal(sim.hash(w3), sim.hash(new({ rules = 3 })))
+      -- carry and item_kinds are accepted under rules 3 as under rules 2
+      local c = { carry(2, 100, 1), carry(3, 0, 0) }
+      local w = new({ rules = 3, carry = c, item_kinds = { "helmet" } })
+      assert.are.same({ "helmet" }, w.item_kinds)
+      assert.are.equal(2, w.prog.players[1].lives)
     end
-    -- the profile participates in the hash (no claim about a finite hash)
-    assert.are_not.equal(sim.hash(w2), sim.hash(w3))
-    assert.are.equal(sim.hash(w3), sim.hash(new({ rules = 3 })))
-    -- carry and item_kinds are accepted under rules 3 as under rules 2
-    local c = { carry(2, 100, 1), carry(3, 0, 0) }
-    local w = new({ rules = 3, carry = c, item_kinds = { "helmet" } })
-    assert.are.same({ "helmet" }, w.item_kinds)
-    assert.are.equal(2, w.prog.players[1].lives)
-  end)
+  )
 
   it("validates carry and item_kinds, copying item_kinds", function()
     local kinds = { "helmet", "shovel" }
@@ -366,20 +388,23 @@ describe("replay header: rules", function()
     assert.matches("tuning_id mismatch", err)
   end)
 
-  it("a rules-3 stage replay checks the rules-3 tuning id and accepts carry and item_kinds", function()
-    local r = stage_replay({ rules = 3, tuning_id = ACTIVE.ids[3] })
-    r.carry = { carry(2, 100, 1), carry(3, 0, 0) }
-    r.item_kinds = { "star" }
-    assert.is_true(replay.check(r))
-    local res = assert(replay.run(r, ACTIVE, OPTS))
-    assert.are.equal(3, res.world.rules)
-    for _, id in ipairs({ ACTIVE.ids[1], ACTIVE.ids[2] }) do
-      local bad, err = replay.run(stage_replay({ rules = 3, tuning_id = id }), ACTIVE, OPTS)
-      assert.is_nil(bad)
-      assert.matches("tuning_id mismatch", err)
-      assert.matches(ACTIVE.ids[3], err)
+  it(
+    "a rules-3 stage replay checks the rules-3 tuning id and accepts carry and item_kinds",
+    function()
+      local r = stage_replay({ rules = 3, tuning_id = ACTIVE.ids[3] })
+      r.carry = { carry(2, 100, 1), carry(3, 0, 0) }
+      r.item_kinds = { "star" }
+      assert.is_true(replay.check(r))
+      local res = assert(replay.run(r, ACTIVE, OPTS))
+      assert.are.equal(3, res.world.rules)
+      for _, id in ipairs({ ACTIVE.ids[1], ACTIVE.ids[2] }) do
+        local bad, err = replay.run(stage_replay({ rules = 3, tuning_id = id }), ACTIVE, OPTS)
+        assert.is_nil(bad)
+        assert.matches("tuning_id mismatch", err)
+        assert.matches(ACTIVE.ids[3], err)
+      end
     end
-  end)
+  )
 
   it("arena replays must not carry rules, whatever its value", function()
     for _, v in ipairs({ 1, 2, 3 }) do

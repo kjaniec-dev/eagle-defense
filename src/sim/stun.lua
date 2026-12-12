@@ -148,7 +148,7 @@ function M.hold_violations(w, before, tick_events)
       for _, t in ipairs(w.tanks) do
         if t.id == b.id and t.kind == "player" then
           if t.x ~= b.x or t.y ~= b.y or t.facing ~= b.facing then
-            out[#out + 1] = ("player %d: moved or turned while stunned (%d,%d %s -> %d,%d %s)"):format(
+            out[#out + 1] = ("player %d: moved or turned in a stun (%d,%d %s -> %d,%d %s)"):format(
               b.slot,
               b.x,
               b.y,

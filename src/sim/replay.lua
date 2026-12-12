@@ -154,7 +154,9 @@ function M.check(replay, active)
   if not stage and replay.rules ~= nil then
     return nil, "replay: an arena replay must not carry rules (a rules profile needs a stage)"
   end
-  if not rules_mod.has_progression(profile) and (replay.carry ~= nil or replay.item_kinds ~= nil) then
+  if
+    not rules_mod.has_progression(profile) and (replay.carry ~= nil or replay.item_kinds ~= nil)
+  then
     return nil, "replay: carry and item_kinds belong to rules 2 and later stage replays"
   end
   local required = stage and { "name", "tuning_id" } or { "name", "arena", "tuning_id" }

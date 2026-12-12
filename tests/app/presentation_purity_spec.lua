@@ -78,7 +78,9 @@ local function new_state(r)
     rules = r.stage and (r.rules or 1) or nil,
     -- a rules-2 or rules-3 golden is opened at its recorded entry state (as the app and
     -- render-check do); rules-1 files have none
-    entry = rules_mod.has_progression(r.rules) and { carry = r.carry, item_kinds = r.item_kinds, seed = r.seed } or nil,
+    entry = rules_mod.has_progression(r.rules)
+        and { carry = r.carry, item_kinds = r.item_kinds, seed = r.seed }
+      or nil,
     read_level = levels.read_arena,
     read_stage = levels.read_stage,
     quit = function() end,
@@ -117,25 +119,28 @@ describe("presentation purity (eleven goldens, full presentation attached)", fun
     names[#names + 1] = path:match("([^/]+)%.lua$")
   end
 
-  it("covers all eleven legacy goldens, the three rules-2 G5 and the three rules-3 G6 goldens", function()
-    local legacy, g5, g6, stages = 0, 0, 0, 0
-    for _, name in ipairs(names) do
-      if name:find("_g5_", 1, true) then
-        g5 = g5 + 1
-      elseif name:find("_g6_", 1, true) then
-        g6 = g6 + 1
-      else
-        legacy = legacy + 1
-        if name:match("^stage") then
-          stages = stages + 1
+  it(
+    "covers all eleven legacy goldens, the three rules-2 G5 and the three rules-3 G6 goldens",
+    function()
+      local legacy, g5, g6, stages = 0, 0, 0, 0
+      for _, name in ipairs(names) do
+        if name:find("_g5_", 1, true) then
+          g5 = g5 + 1
+        elseif name:find("_g6_", 1, true) then
+          g6 = g6 + 1
+        else
+          legacy = legacy + 1
+          if name:match("^stage") then
+            stages = stages + 1
+          end
         end
       end
+      assert.are.equal(11, legacy)
+      assert.are.equal(2, stages)
+      assert.are.equal(3, g5)
+      assert.are.equal(3, g6)
     end
-    assert.are.equal(11, legacy)
-    assert.are.equal(2, stages)
-    assert.are.equal(3, g5)
-    assert.are.equal(3, g6)
-  end)
+  )
 
   local stub, restore
   before_each(function()

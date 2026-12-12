@@ -259,13 +259,16 @@ end)
 describe("G6 fuzz (rules 3 gate tier)", function()
   local summary
 
-  it("runs 2 stages x 1P/2P x 2 seeds x 3000 ticks with every invariant held, 14b included", function()
-    summary = fuzz.tier("gate", { rules = 3 })
-    assert.are.equal(3, summary.rules)
-    assert.are.equal(8, #summary.cells)
-    assert.are.equal(8 * 3000, summary.totals.ticks)
-    assert.are.equal(4, summary.determinism_cells)
-  end)
+  it(
+    "runs 2 stages x 1P/2P x 2 seeds x 3000 ticks with every invariant held, 14b included",
+    function()
+      summary = fuzz.tier("gate", { rules = 3 })
+      assert.are.equal(3, summary.rules)
+      assert.are.equal(8, #summary.cells)
+      assert.are.equal(8 * 3000, summary.totals.ticks)
+      assert.are.equal(4, summary.determinism_cells)
+    end
+  )
 
   it("stuns for real: friendly fire stuns, refreshes, and the G5 systems still run", function()
     summary = summary or fuzz.tier("gate", { rules = 3 })

@@ -54,7 +54,10 @@ describe("golden file manifest", function()
     local extra = {}
     for _, name in ipairs(names_in_dir()) do
       if not MANIFEST[name] then
-        assert.is_truthy(name:find("_g6_", 1, true), name .. ": an unlisted golden must be a G6 fixture")
+        assert.is_truthy(
+          name:find("_g6_", 1, true),
+          name .. ": an unlisted golden must be a G6 fixture"
+        )
         extra[#extra + 1] = name
       end
     end

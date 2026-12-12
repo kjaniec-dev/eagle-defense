@@ -43,7 +43,8 @@ end
 --             stage's player count; in 1P the P2 tank does not exist
 --             (G4_PLAN §15.5),
 --   rules   = 1 | 2 | 3, the rules profile (src/sim/rules.lua; default 1, the
---             frozen G4 behaviour; 3 adds the G6 friendly-fire stun). Campaign battlefields only: arenas
+--             frozen G4 behaviour; 3 adds the G6 friendly-fire stun). Campaign battlefields only:
+--             arenas
 --             reject any `rules`, 1 included (G5_PLAN §4.1). An unknown
 --             value is an assertion failure, never a fallback.
 --   carry, item_kinds = rules 2 and 3, validated here (src/sim/campaign.lua):
