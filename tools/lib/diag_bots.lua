@@ -20,7 +20,10 @@ local HALF = math.floor(T / 2)
 local H = units.SNAP -- one half-tile
 
 M.THREAT_RANGE = 6 * H
-M.POST_SLACK = stage_bot.ALIGN
+-- Turning is also a driving step, so the post has hysteresis: it is reached
+-- within POST_REACH and left only beyond POST_SLACK.
+M.POST_REACH = math.floor(H / 2)
+M.POST_SLACK = 2 * H
 M.DETOUR_TICKS = 24
 M.SHOT_HALF_WIDTH = math.floor(H / 2)
 
@@ -106,7 +109,9 @@ local function guard_input(self, w, me, threat, last)
   end
 
   local px, py = me.spawn_x - me.x, me.spawn_y - me.y
-  if math.abs(px) < M.POST_SLACK and math.abs(py) < M.POST_SLACK then
+  local slack = self.holding[slot] and M.POST_SLACK or M.POST_REACH
+  self.holding[slot] = math.abs(px) < slack and math.abs(py) < slack
+  if self.holding[slot] then
     -- at the post: fire up the own lane
     if me.facing ~= "up" then
       return { dir = "up" }
@@ -152,7 +157,7 @@ local function frame(self, w)
         self.bot.last[t.slot] = { x = t.x, y = t.y, dir = spec.dir, moved = spec.dir ~= nil }
         self.bot.detour[t.slot] = nil
       else
-        self.detour[t.slot] = nil
+        self.detour[t.slot], self.holding[t.slot] = nil, nil
       end
     end
   end
@@ -162,7 +167,13 @@ end
 -- A new bot of the given name; `bot:frame(w)` returns the next InputFrame.
 function M.new(name)
   local guard = assert(M.GUARDS[name], "diag_bots: unknown bot " .. tostring(name))
-  return { bot = stage_bot.new({ collect = true }), guard = guard, detour = {}, frame = frame }
+  return {
+    bot = stage_bot.new({ collect = true }),
+    guard = guard,
+    detour = {},
+    holding = {},
+    frame = frame,
+  }
 end
 
 return M

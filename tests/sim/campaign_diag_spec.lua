@@ -20,7 +20,7 @@ local U = 128 -- units per half-tile
 -- Changing seeds, budgets, thresholds, bots or profiles changes these
 -- fingerprinted files: that needs its own commit that states the reason and
 -- re-runs the affected diagnostics (G7_PLAN §6.3).
-local FINGERPRINT = "8f03f610000aca7f1a2bd308d1a0109da9ec00192a1550d294626988b0a56feb"
+local FINGERPRINT = "c20218dd81bf3c2becd447d6d9f2ae3654340e884fe76cd4d7596d38dfa1dcad"
 
 -- `fn` replaces module[name] while body runs; body's result is returned.
 local function patched(module, name, fn, body)
@@ -275,6 +275,27 @@ describe("campaign diagnostics: bots", function()
     local f = bots.new("GUARD"):frame(w)
     assert.are.equal("right", f[1].dir)
     assert.is_false(f[1].fire_pressed)
+  end)
+
+  -- Regression: turning is also a driving step, so a bot that reaches its
+  -- post from above must not be pushed out of it again by facing up.
+  it("GUARD settles on its post and fires up its lane, from either side", function()
+    for _, offset in ipairs({ -100, 0 }) do
+      local w, me = arranged(12, 12)
+      me.y = me.spawn_y + offset
+      local bot = bots.new("GUARD")
+      local shots = 0
+      for _ = 1, 120 do
+        w.prog.clock = 100 -- the threat stays where the test put it
+        sim.step(w, bot:frame(w))
+        for _, e in ipairs(w.events:drain()) do
+          shots = shots + ((e.type == "shot" and e.tank == me.id) and 1 or 0)
+        end
+      end
+      assert.is_true(shots >= 2, "offset " .. offset .. ": " .. shots .. " shots")
+      assert.are.equal("up", me.facing)
+      assert.is_true(math.abs(me.y - me.spawn_y) < 2 * U)
+    end
   end)
 
   it("PAIR runs HUNT in slot 1 and GUARD in slot 2", function()
