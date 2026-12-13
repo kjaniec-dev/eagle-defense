@@ -1,14 +1,16 @@
--- The 14 golden replay files that existed before G6 are frozen byte for byte
--- (G6_PLAN §6.4, owner clarification C4). tests/fixtures/replays.sha256.lua
--- holds their sha256, taken from the unmodified G5 baseline (main 6bfb3d8) by
--- tools/freeze_g6_baseline.lua. Any edit or regeneration of one of them fails
--- here; the new rules-3 fixtures (*_g6_*) are new files, outside the manifest.
+-- All 17 golden replay files that existed before G7 are frozen byte for byte
+-- (G7_PLAN §2.7, clarification F2): the 14 pre-G6 files in
+-- tests/fixtures/replays.sha256.lua (from main 6bfb3d8, G6_PLAN §6.4) and the
+-- three rules-3 G6 files in tests/fixtures/replays_g6.sha256.lua (from main
+-- 4c055af, tools/freeze_g7_baseline.lua). Any edit or regeneration of one of
+-- them fails here; later fixtures must be *_g7_* files.
 
 local fs = require("tools.lib.fs")
 local sha256 = require("tools.lib.sha256")
 
 local DIR = "tests/fixtures/replays/"
 local MANIFEST = assert(loadfile("tests/fixtures/replays.sha256.lua"))()
+local G6_MANIFEST = assert(loadfile("tests/fixtures/replays_g6.sha256.lua"))()
 
 local function names_in_dir()
   local names = {}
@@ -50,25 +52,48 @@ describe("golden file manifest", function()
     table.sort(names)
     assert.are.equal(14, #names)
     assert.are.equal(3, rules2)
-    -- every manifest file is present; every other file is a new G6 fixture
-    local extra = {}
-    for _, name in ipairs(names_in_dir()) do
-      if not MANIFEST[name] then
-        assert.is_truthy(
-          name:find("_g6_", 1, true),
-          name .. ": an unlisted golden must be a G6 fixture"
-        )
-        extra[#extra + 1] = name
-      end
-    end
     for _, name in ipairs(names) do
       assert.is_truthy(fs.read(DIR .. name .. ".lua"), name .. " is missing")
     end
-    assert.is_true(#extra >= 3) -- the three rules-3 fixtures of WP3
+  end)
+
+  it("lists exactly the three G6 goldens in the second manifest", function()
+    local names = {}
+    for name in pairs(G6_MANIFEST) do
+      names[#names + 1] = name
+    end
+    table.sort(names)
+    assert.are.same(
+      { "stage01_g6_friendly_fire", "stage01_g6_solo", "stage02_g6_stun_hostile" },
+      names
+    )
+  end)
+
+  it("freezes 17 files; every other file in the directory is a G7 fixture", function()
+    local frozen = 0
+    for _, name in ipairs(names_in_dir()) do
+      if MANIFEST[name] or G6_MANIFEST[name] then
+        frozen = frozen + 1
+      else
+        assert.is_truthy(name:find("_g7_", 1, true), name .. ": an unlisted golden must be _g7_")
+      end
+    end
+    assert.are.equal(17, frozen)
+    for name in pairs(G6_MANIFEST) do
+      assert.is_nil(MANIFEST[name])
+      assert.is_truthy(fs.read(DIR .. name .. ".lua"), name .. " is missing")
+    end
   end)
 
   for name, want in pairs(MANIFEST) do
     it(name .. " is byte for byte the G5 baseline file", function()
+      local text = assert(fs.read(DIR .. name .. ".lua"))
+      assert.are.equal(want, sha256.hex(text))
+    end)
+  end
+
+  for name, want in pairs(G6_MANIFEST) do
+    it(name .. " is byte for byte the G6 baseline file", function()
       local text = assert(fs.read(DIR .. name .. ".lua"))
       assert.are.equal(want, sha256.hex(text))
     end)

@@ -12,10 +12,10 @@
 -- never written. The 11 legacy goldens are never regenerated in G5: this tool
 -- REFUSES to rewrite an existing rules-1 (legacy) fixture whose regenerated
 -- text differs from the file (it still reports an up-to-date one), whatever
--- the reason. The three rules-2 G5 goldens (`_g5_`) are frozen in G6 as well:
--- the tool refuses to rewrite them (G6_PLAN §6.4, C4). Only the rules-3 G6
--- fixtures (tools/gen_g6_replay_inputs.lua; rules 2 and 3 fixtures that are not
--- frozen) can be created or regenerated, with a call-out in the PR.
+-- the reason. All 17 goldens that existed before G7 are frozen
+-- (tools/lib/frozen.lua): the tool refuses to rewrite any of them
+-- (G7_PLAN §2.7). Only later fixtures (`_g7_`) can be created or
+-- regenerated, with a call-out in the PR.
 --
 --   --check  only verify; exit 1 when a fixture is out of date
 --
@@ -36,6 +36,7 @@ local serialize = require("src.core.serialize")
 local tuning = require("src.sim.tuning")
 local replay = require("src.sim.replay")
 local levels = require("tools.lib.levels")
+local frozen = require("tools.lib.frozen")
 
 local DIR = "tests/fixtures/replays"
 
@@ -103,18 +104,18 @@ local function main(argv)
             .. "regenerated in G5 (G5_PLAN §7.2)\n"
         )
         failed = failed + 1
-      elseif path:find("_g5_", 1, true) then
+      elseif frozen.is_frozen(path) then
         io.stderr:write(
           path,
-          ": refusing to rewrite a rules-2 G5 golden; the 14 files that existed before G6 "
-            .. "stay byte for byte as they are (G6_PLAN §6.4)\n"
+          ": refusing to rewrite a frozen golden; the 17 files that existed before G7 "
+            .. "stay byte for byte as they are (G7_PLAN §2.7)\n"
         )
         failed = failed + 1
       elseif check_only then
         io.stderr:write(path, ": out of date; run luajit tools/update_goldens.lua\n")
         failed = failed + 1
       else
-        local f = assert(io.open(path, "wb"))
+        local f = assert(frozen.open_write(path))
         f:write(out)
         f:close()
         print(("goldens: %s REGENERATED (%d checkpoints)"):format(path, #updated.checkpoints))

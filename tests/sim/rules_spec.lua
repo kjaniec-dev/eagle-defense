@@ -182,6 +182,20 @@ describe("every entry point rejects an unknown profile and never falls back", fu
 end)
 
 describe("the rules-aware tuning id", function()
+  it("pins all three identities literally (G7_PLAN §2.7)", function()
+    local want = { "26a231f3", "15bc6fa1", "cb459ac5" }
+    for r = 1, 3 do
+      assert.are.equal(want[r], ACTIVE.ids[r])
+      assert.are.equal(want[r], tuning.id(ACTIVE.values, ACTIVE.version, r))
+    end
+    -- G7 adds no tuning key: the key set is the G6 one
+    local keys = 0
+    for _ in pairs(ACTIVE.values) do
+      keys = keys + 1
+    end
+    assert.are.equal(44, keys)
+  end)
+
   it("keeps the frozen ids and gives rules 3 its own (G6_PLAN §6.2)", function()
     assert.are.equal("26a231f3", ACTIVE.ids[1])
     assert.are.equal("15bc6fa1", ACTIVE.ids[2])

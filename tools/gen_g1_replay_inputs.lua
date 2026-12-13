@@ -10,6 +10,7 @@
 -- (lane entries, wall contacts, the duel position). Waits and fire-only
 -- segments are in ticks and do not depend on the speed.
 package.path = "./?.lua;" .. package.path
+local frozen = require("tools.lib.frozen")
 local replay = require("src.sim.replay")
 local serialize = require("src.core.serialize")
 local rng = require("src.core.rng")
@@ -50,7 +51,7 @@ local function write(r)
     frames = replay.compress(r.codes),
     checkpoints = {},
   }
-  local f = assert(io.open("tests/fixtures/replays/" .. r.name .. ".lua", "wb"))
+  local f = assert(frozen.open_write("tests/fixtures/replays/" .. r.name .. ".lua"))
   f:write(serialize.encode(t))
   f:close()
   print(r.name, #r.codes, #t.frames)
