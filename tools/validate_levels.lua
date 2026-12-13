@@ -5,13 +5,16 @@
 -- its location: levels/NN.lua with the campaign profile (and id = NN),
 -- levels/arenas/<name>.lua with the arena profile (and name = <name>). Any
 -- other file under levels/ is an error, except hidden files (.DS_Store,
--- editor swap files), which are not shipped data. Exits 1 on any problem.
+-- editor swap files), which are not shipped data. The tree check also runs
+-- the campaign catalog rules and the content rules of G7
+-- (tools/lib/campaign_lint.lua; warnings do not fail). Exits 1 on any problem.
 
 package.path = "./?.lua;" .. package.path
 local fs = require("tools.lib.fs")
 local levels = require("tools.lib.levels")
 local level = require("src.sim.level")
 local campaign = require("src.sim.campaign")
+local lint = require("tools.lib.campaign_lint")
 
 local M = {}
 
@@ -73,13 +76,40 @@ end
 
 -- The campaign order (config/campaign.lua, G5_PLAN §6.1): every listed
 -- stage must exist as levels/NN.lua. Returns a list of problems.
-function M.check_campaign(cfg, exists)
+function M.check_campaign(cfg, exists, opts)
   cfg = cfg or require("config.campaign")
   exists = exists or function(id)
     return fs.read(("levels/%02d.lua"):format(id)) ~= nil
   end
-  local ok, err = campaign.check_config(cfg, exists)
+  local ok, err = campaign.check_config(cfg, exists, opts)
   return ok and {} or { "config/campaign.lua: " .. tostring(err) }
+end
+
+-- The campaign content rules (tools/lib/campaign_lint.lua, G7) over every
+-- levels/NN.lua. Returns { errors, warnings }, each prefixed by the file.
+-- Load problems are not repeated here: check_tree reports them.
+function M.check_content(dir)
+  local out = { errors = {}, warnings = {} }
+  local names = {}
+  for _, path in ipairs(fs.list_files(dir or "levels")) do
+    local profile = levels.profile_of(path)
+    if profile == "campaign" then
+      local res = lint.check_stage(assert(fs.read(path)))
+      if res.id then
+        names[#names + 1] = { id = res.id, name = res.name }
+        for _, e in ipairs(res.errors) do
+          out.errors[#out.errors + 1] = path .. ": " .. e
+        end
+        for _, w in ipairs(res.warnings) do
+          out.warnings[#out.warnings + 1] = path .. ": " .. w
+        end
+      end
+    end
+  end
+  for _, e in ipairs(lint.check_names(names)) do
+    out.errors[#out.errors + 1] = e
+  end
+  return out
 end
 
 local function main(argv)
@@ -110,6 +140,13 @@ local function main(argv)
     problems, n = M.check_tree()
     for _, p in ipairs(M.check_campaign()) do
       problems[#problems + 1] = p
+    end
+    local content = M.check_content()
+    for _, p in ipairs(content.errors) do
+      problems[#problems + 1] = p
+    end
+    for _, w in ipairs(content.warnings) do
+      print("levels: warning: " .. w)
     end
   end
   if #problems > 0 then
