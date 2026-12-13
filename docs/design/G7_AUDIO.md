@@ -1,4 +1,25 @@
-# G7 — Audio design: runtime, sound effects and music (v1, for owner review)
+# G7 — Audio design: runtime, sound effects and music (v1, approved with clarifications)
+
+**Approved with clarifications** (S-1 … S-11, master plan review of `b9074f6`). Owner clarification
+**F3** (`docs/plans/G7_PLAN.md` §11) governs wherever it differs from the text below:
+
+- **Encoder (S-1).** A pinned, checksummed, commercially suitable authoring-time OGG Vorbis encoder
+  installed in the developer tooling environment is approved; sandbox-side encoding is preferred and no
+  manual encoding on the owner's Mac is required. Record the exact version, source, licence, settings
+  and hashes. Probe OGG decoding and streaming in LÖVE 11.5 before producing the music inventory. The
+  FLAC fallback is **not** automatically authorised if it needs a substantial package-size increase:
+  report a material encoder blocker before changing the delivery format. Native playback is verified in
+  the final native session, not before music is produced.
+- **Voice cap.** The global cap of 24 SFX voices counts every allocated voice, including fading or
+  retiring voices and tread loops. Stealing reuses voices and never allocates unbounded transient
+  sources.
+- **Frozen overlays.** Audio transitions and ramps keep advancing while a stage result is frozen,
+  using application ticks or time where the simulation does not run.
+- **Determinism.** Deterministic mapping and cue requests are a different claim from native backend
+  playback timing, which is not deterministic.
+- **Failure.** Audio-disabled and device-unavailable states fail safely, and F12 behaves coherently
+  with backend availability (it never claims audio that the backend cannot produce).
+- Simulation purity and gameplay determinism are preserved.
 
 Companion to `docs/plans/G7_PLAN.md` (package **G7-D audio runtime and SFX**, package **G7-E music**,
 technical decisions T-6, T-7 and T-8) and `docs/design/G7_CAMPAIGN.md` (chapters and stages). This

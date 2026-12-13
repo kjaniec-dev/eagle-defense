@@ -74,6 +74,8 @@ The G1 independent art review found these strengths: brick, steel, water, palett
 
 Brick, steel, water, forest and ice have **the same shape language** in every environment, so a player who has learned one environment can read all five. Only the texture and tint change.
 
+The G7 specification is `docs/design/G7_ENVIRONMENTS.md` (approved with clarification F4: palette, LUT and frozen shared assets unchanged; readability is validated on rendered content, never silently weakened; fixtures and decoration are presentation-only). The new art arrives in G7-B2/B3; G7-A only carries the environment name to the HUD.
+
 ## 5. IP distance (original identity)
 
 We share game *mechanics* with the reference games, but never their *look*:

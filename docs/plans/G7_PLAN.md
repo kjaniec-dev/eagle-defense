@@ -1,6 +1,6 @@
-# G7 — Campaign and audiovisual completion: master plan (v1, for owner review)
+# G7 — Campaign and audiovisual completion: master plan (v1, approved with clarifications)
 
-Status: **plan v1 for owner review** (2026-12-13). Baseline `main` at `4c055af6b83381c916db28f8cf2036b0b578180b` (G6 squash-merged from PR #10; **G6 closed**: native keyboard gameplay A1–A5 and B5 PASS, `stun_ticks = 180` approved, artwork and HUD approved, physical controller rows NOT TESTED, no tuning changes). Plan branch: `g7/plan` (documentation only). Nothing in this document is implemented, and G8 is not started.
+Status: **APPROVED WITH CLARIFICATIONS** (owner master-plan review of Draft PR #11 at `b9074f698172bc2f6bf9f3c9453e08379ece54b8`). All 39 recommended defaults are approved (T-1…T-12, C-1…C-7, V-1…V-9, S-1…S-11), subject to the clarifications F1–F6 in §11, which **govern wherever they differ** from the text below. The complete 50-stage design and the five chapter identities are preserved. Sonnet is the primary implementation developer; Opus only for genuinely difficult blockers; no Fable work is required. Baseline `main` at `4c055af6b83381c916db28f8cf2036b0b578180b` (G6 squash-merged from PR #10; **G6 closed**: native keyboard gameplay A1–A5 and B5 PASS, `stun_ticks = 180` approved, artwork and HUD approved, physical controller rows NOT TESTED, no tuning changes). G8 is not started.
 
 Workflow: **Product First / Fast Track**, as in G5 and G6. Plan → owner review → autonomous implementation by **Sonnet** (Opus only for a genuinely difficult technical blocker; Fable only for genuinely difficult shader work, and none is expected, §5.1) → focused tests per package → **one consolidated sandbox gate per package** → independently reviewable Draft PRs → one consolidated art approval, one consolidated listening review, **one bounded native session** → merge to `main` only on explicit owner authorisation.
 
@@ -124,7 +124,7 @@ Two invariants link them in G7 (campaign v1):
 
 1. `levels/01.lua` and `levels/02.lua` stay **byte for byte** (sha256 pinned by a new spec). Their names, environments (`classic`) and comments are retained. The "provisional" status is recorded in G7_CAMPAIGN and in the catalog, not by editing the files. The campaign design adopts them as stages 01 and 02 of Classic Brick. Rewriting them is not needed: they are original and valid, and stage 02's ice and water fit an early terrain-introduction stage.
 2. Stages 03–50 are **new files** `levels/03.lua` … `levels/50.lua`, written from G7_CAMPAIGN. Before the content freeze they may change freely, and a development recording of such a stage simply stops verifying (the runner's `stage_id mismatch` message says to re-author).
-3. At the **content freeze** (end of G7-C, §3) a lock file pins every stage's file sha256 and its 1P and 2P `stage_id`. From then on a change to authoritative content is a new content version (§2.6), never a silent edit.
+3. After **balance approval** (F2, §11) the production lock pins every stage's file sha256 and its 1P and 2P `stage_id`. From then on a change to authoritative content needs explicit approval and a compatible resolution strategy (§2.6), never a silent edit. Before that, C2 delivers a validated candidate with its candidate manifest.
 
 **Why this preserves every historical replay independently of the catalog.** `replay.resolve` → `resolve_stage` reads `levels/NN.lua` through `opts.resolve_stage` and compares `stage_id`. It never reads `config/campaign.lua`, the order, the chapter table or the catalog size. Rules-1 (`stage01_win`, `stage02_loss`), rules-2 (`_g5_`) and rules-3 (`_g6_`) recordings depend only on (rules, tuning id, stage number, `stage_id`, seed, carry, item_kinds, frames). None of these changes when stages 03–50 are added. The runner keeps rejecting a mismatched `stage_id`, so a stage whose content changed can never be replayed as if it were the old one.
 
@@ -150,7 +150,11 @@ return {
 - `campaign.check_config` gains: `version` is a positive integer; `stages[i] == i`; `chapters` are contiguous, ten stages each, cover 1..`target`, and follow the approved order; `campaign.chapter_of(n)` is a pure helper (used by validators, the HUD and the dev chapter jump).
 - `tools/validate_levels.lua` gains: each listed stage's `env` equals its chapter's env; names are non-empty and unique across the campaign.
 - **Partial catalog during development:** `stages` lists only the files that exist (G7-A keeps `{1, 2}`; G7-C extends it). The **completeness rule** `#stages == target == 50` is switched on in G7-F, together with the lock.
-- **Lock file** `tests/fixtures/campaign_v1.lock.lua`, written once at the content freeze by `tools/freeze_campaign.lua` and never regenerated afterwards: per stage the file sha256, `stage_id` for 1P and 2P, `env` and `name`. `tests/sim/campaign_lock_spec.lua` recomputes everything and fails on any difference. Until the freeze, the lock covers stages 01 and 02 only, which G7-A pins at once.
+- **Two identity files (F2), both written by `tools/freeze_campaign.lua`,** per stage the file sha256, `stage_id` for 1P and 2P, `env` and `name`:
+  - `tests/fixtures/campaign_v1.lock.lua`, the **immutable production lock**. An entry is only ever appended (`--lock --stages=…`), never rewritten. G7-A locks stages 01 and 02; stages 03–50 are appended after balance approval.
+  - `tests/fixtures/campaign_v1.candidate.lua`, the **candidate identity manifest** of a fully validated content candidate (`--candidate`, written by C2, integrated and validated by F). It may be rewritten after an approved balance correction; no new campaign version is needed for an unreleased candidate.
+
+  `tests/sim/campaign_lock_spec.lua` recomputes every entry of both files and fails on any difference.
 
 ### 2.4 Why `rules = 4` is not needed, and the exact condition under which it would be (T-3)
 
@@ -260,7 +264,7 @@ Every package: Sonnet is the developer. Focused specs run alone while developing
 #### G7-C1 / G7-C2 Stages (two PRs, M and L)
 
 - **Purpose.** Author stages 03–20 (C1) and 21–50 (C2) from G7_CAMPAIGN, and balance them with the diagnostics.
-- **In scope.** `levels/NN.lua` files (original layouts, never traced); `config/campaign.lua` `stages` extended; per-stage optional fields only if a `C-n` approves them (§2.4); diagnostic reports per PR under `docs/evidence/G7/diag/`; balance iterations confined to roster, sequence and layout. C2 closes with the **content freeze**: the lock for all 50 stages and the completeness rule switched on (this step may equally open F; the choice is the implementer's, stated in the PR).
+- **In scope.** `levels/NN.lua` files (original layouts, never traced); `config/campaign.lua` `stages` extended; per-stage optional fields only if a `C-n` approves them (§2.4); diagnostic reports per PR under `docs/evidence/G7/diag/`; balance iterations confined to roster, sequence and layout. C2 closes with a **fully validated content candidate and its candidate identity manifest** (F2); the production lock and the completeness rule follow in F after balance approval.
 - **Out of scope.** Tuning keys, rules, bots or seeds tuned to make outcomes look good (the owner's explicit prohibition).
 - **Acceptance.** Every file passes all validators. The diagnostics gate tier is green. The extended diagnostics run for the PR's stages, and its hard failures are zero. Soft indicators are reported against G7_CAMPAIGN's targets, with every exceedance explained or fixed. Names and environments match the matrix.
 - **Evidence.** Validator output, diagnostic report (sandbox, deterministic), and a stage-by-stage table of the indicators.
@@ -283,7 +287,7 @@ Every package: Sonnet is the developer. Focused specs run alone while developing
 #### G7-F Integration, freeze and final validation (one PR, M)
 
 - **Purpose.** Prove the whole campaign works and prepare acceptance.
-- **In scope.** The content freeze, if C2 did not do it. Four `_g7_` goldens (T-9): new files from `tools/gen_g7_replay_inputs.lua`, not required to be victories. Extended diagnostics (all 50 stages, 1P/2P, the seed count of T-10). The extended fuzz over all stages under rules 3. Chapter-boundary integration tests. Stage 50 → Campaign Complete in the real app state. Per-environment structural performance and memory figures (§7). `tools/g7_mutations.sh`. Final review sheets. `docs/acceptance/G7-macos.md`; `docs/evidence/G7.md`; the contract amendments (§10); the final PR from `g7/integration` to `main`.
+- **In scope.** Integration and validation of the content candidate, bounded balance corrections from owner acceptance, then the final production lock and the completeness rule (F2). Four `_g7_` goldens (T-9) generated against the final approved content: new files from `tools/gen_g7_replay_inputs.lua`, not required to be victories. Extended diagnostics (all 50 stages, 1P/2P, the seed count of T-10). The extended fuzz over all stages under rules 3. Chapter-boundary integration tests. Stage 50 → Campaign Complete in the real app state. Per-environment structural performance and memory figures (§7). `tools/g7_mutations.sh`. Final review sheets. `docs/acceptance/G7-macos.md`; `docs/evidence/G7.md`; the contract amendments (§10); the final PR from `g7/integration` to `main`.
 - **Acceptance.** Every item of §6 is green, the evidence classes are separated, and every mutation is detected.
 
 ### 3.4 PR boundaries and expected sizes
@@ -365,7 +369,7 @@ The stage plate shows the stage number and name (existing). The environment labe
 |---|---|
 | `--stage=N` (1..50) | direct entry; derived from the order, so all 50 work once listed |
 | F6 | fresh session at the next stage, 50 → 1 (existing) |
-| **Shift+F6** (new) | fresh session at the first stage of the next chapter: 1–10 → 11, …, 41–50 → 1 |
+| **Shift+F6** (new) | fresh session at the first stage of the next chapter: 1–10 → 11, …, 41–50 → 1. With a partial catalog it wraps to the first listed stage when no later chapter is listed |
 | `--lives/--score/--level/--powerups` | existing dev entry (G5); used for quick native transition and finale checks |
 | **`--env=<name>`** (new, dev only) | presentation override for art comparison: renders the chosen stage in another environment; never recorded (the environment is not in the header), shown in the debug strip, refused in automated modes except the review-sheet tool |
 | F8 | saves the current stage recording, any stage 01–50 (`stageNN-…`), with its entry carry; unchanged |
@@ -453,7 +457,7 @@ config/audio.lua      Data: cue table (file, voices, priority, gain, cooldown), 
 |---|---|---|
 | L0 data | strict parsing, dimensions, legal terrain (no `X`), markers, canonical HQ and spawn placement, HQ enclosure, enemy-to-HQ reachability, player-spawn reachability, V-S connectivity, roster sum and sequence consistency, environment equals chapter, identity equals position, unique names, completeness (F), lock (after the freeze) | `make validate` + specs; about 1.1 ms per file |
 | L1 simulation invariants | world invariants 3–14, terrain invariant 9, bullet rise 4b and stun 14b every tick, under the bot and under random play | fuzz gate tier (representative stages, §6.3) in `make check`; extended tier over all 50 in F |
-| L2 deterministic diagnostics | multi-seed 1P/2P runs with the stage bot; hard failures vs soft indicators (§6.3) | gate tier in `make check`; extended outside |
+| L2 deterministic diagnostics | 1P/2P runs with the diagnostic bots; blocking structural failures vs flags (§6.3) | gate tier in `make check`; extended outside |
 | L3 integration | session chain across the four boundaries, stage 50 → complete, dev selectors, F8 on stages of every chapter, carry exactness, audio signals | specs (app state with test doubles) |
 | L4 real app | smoke (historical pins + one non-Classic pin), render check (F6 sweep across 50 stages, stale-env fault), shader check (identity and LUT per environment) | `make check` (sandbox) |
 | L5 audio | mapping, mixer, cadence, purity, reproducibility | `make check`; `music-check` at E and F |
@@ -463,22 +467,24 @@ config/audio.lua      Data: cue table (file, voices, priority, gain, cooldown), 
 
 The lock (§2.3) pins every stage's bytes and ids. Four `_g7_` goldens pin representative new content end to end (T-9). They are rules 3, one per new environment (stages chosen by G7_CAMPAIGN, for example one mid-chapter stage each), mixed 1P/2P, and some include an entry carry. Like `_g6_`, they replay in a second LuaJIT process and at 24 px and 32 px presentation, and run through the cadence and purity specs. Their outcome is whatever the generator's scripted and bot input produces: **no seed scan for victories**.
 
-### 6.3 Multi-seed diagnostics (indicator design in G7_CAMPAIGN; placement and gating here)
+### 6.3 Multi-seed diagnostics (unified contract, F1)
 
-- **Tool:** `tools/campaign_diag.lua`, pure LuaJIT (sim + `src/app/stage_bot.lua` with `collect = true`, plus fuzz-style random segments as in `g4_fuzz`). Throughput measured on this baseline: **90k–145k ticks/s** (sandbox, stages 01/02, 1P/2P).
-- **Per run it records** the indicators G7_CAMPAIGN defines. Candidates: stage duration, player losses, HQ loss, enemy occupancy (mean and peak), spawn blockage (ticks and count), the longest interval without a kill, the fraction of enemies that ever leave the spawn rows, power-ups dropped and collected, and carry in/out. It also runs a **chained** mode (stage N's `carry_out` feeds N+1) to observe resource carry until defeat.
-- **Hard failures** (gate-capable, structural, never about difficulty):
-  - an enemy that cannot leave its spawn area (inaccessible);
-  - a spawn point blocked for longer than a bound with no tank on it;
-  - an invariant violation;
-  - a spawner that makes no progress in a window;
-  - a stage that exceeds a tick cap with roster left while no tank moves (stalled);
-  - a non-deterministic rerun.
-  
-  Their exact bounds are fixed in G7_CAMPAIGN, or by A with conservative defaults.
-- **Soft indicators:** comparisons with the curve and its neighbours ("unreasonable spike") are **reported, never gating**. They inform human balance judgement. The bot is a diagnostic: its win rate is not a difficulty measure (on stages 01/02 it loses most runs; the owner judged G5 balance as "challenging but fair"). **Bots, seeds and fixtures are never adjusted to manufacture results.**
-- **Gate tier** (`tests/sim/campaign_diag_spec.lua`, in `make check`): every listed stage × {1P, 2P} × 1 seed × 2,400 ticks, hard checks only. About 240k ticks plus invariants, **≈ 10–20 s** at 50 stages.
-- **Extended tier** (`make campaign-diag`, in C1/C2 and F): 50 × {1P, 2P} × 16 seeds (T-10) × up to 36,000 ticks. A typical run ends within 2,000–8,000 ticks, so ≈ 8–15 M ticks ≈ **2–4 min** sandbox. A seeded summary goes to `docs/evidence/G7/diag/`.
+This section and `docs/design/G7_CAMPAIGN.md` §F.3 state one contract. The tool is `tools/campaign_diag.lua` (pure LuaJIT, sandbox evidence).
+
+**Gate tier** (`tests/sim/campaign_diag_spec.lua`, in `make check`): **every listed stage × {1P, 2P} × one fixed seed (campaign seed 1) × 2,400 ticks**, rules 3, fresh entry, `src/app/stage_bot.lua` (`collect = true`), **structural checks only**.
+
+**Extended tier** (`make campaign-diag`, outside `make check`): fixed seeds **1–16** × entry profiles E0, E1, E2 × the generic bots (1P: HUNT, GUARD; 2P: HUNT, PAIR), plus 2P-solo (E1, GUARD), plus the 1 → last chain under E2; budget `max(3 × T1P, 10,800)` ticks (T2P in 2P). Run in C and F; its runtime is measured before the full 50-stage cross-product is committed to, and each report states the exact executed matrix and coverage. It is not repeated after unrelated documentation or presentation changes.
+
+**Blocking (proven structural failures):**
+
+- invalid content: the authoritative level validator and V-S contract, the catalog and content rules, and the creative lint L1–L9 for stages 03–50 (for 01/02 lint findings are reported only);
+- an invariant violation or a simulation error;
+- a determinism failure (a rerun of the same inputs gives a different result);
+- a proven structural deadlock: a static reachability failure, or a breach of the spawner contract (roster left, fewer enemies than the cap, cooldown 0 and no pending marker after a tick).
+
+**Flags (investigate; never proof of a broken level, never automatically fixed):** long enemy lifetimes, idle enemies, long or frequent spawn deferrals, windows without progress, bot timeouts, failed drops, low win rates, difficulty spikes and the S1–S7 indicators of G7_CAMPAIGN §F.3. A stage is never changed merely to satisfy weak bot behaviour.
+
+**Frozen instruments.** Seeds, seed policy, bots, entry profiles, budgets and thresholds are frozen before balancing starts (a spec pins them, including the fingerprint of the instrument files); a change needs a separate commit that states the reason and re-runs the affected diagnostics. **Bots, seeds and fixtures are never adjusted to manufacture results.** The bot is a diagnostic: its win rate is not a difficulty measure.
 
 ### 6.4 Real-app checks
 
@@ -512,15 +518,17 @@ Risk: the gate approaches 15 minutes. Mitigations: catalog-size independence use
 | # | Entry | Check |
 |---|---|---|
 | E1–E5 | `love . --stage=N --players=1` (or 2) for one representative stage per environment (from G7_CAMPAIGN) | art readability on a real display: tanks, bullets, power-ups, HQ, forest concealment and terrain legibility; the environment's look; its music theme and SFX audible and balanced |
-| T1 | `--stage=10 --lives=9 --level=3 --powerups=grenade,grenade,grenade` | clear stage 10 → tally → stage 11: environment, label and music switch cleanly; no stale art or sound; carry correct |
-| T2 | the same at `--stage=40` | 40 → 41 (dusk and fire profile) |
-| T3 | `--stage=50` with the same dev entry | stage 50 victory → Campaign Complete with its cue |
+| T1 | optional dev entry at `--stage=10` (`--lives=9 --level=3 --powerups=grenade,grenade,grenade`), or a naturally reached transition | a chapter transition: environment, label and music switch cleanly; no stale art or sound; carry correct. Not observed → NOT TESTED natively (automated tests prove it, F5) |
+| T2 | the same, optionally at `--stage=40` | 40 → 41 (dusk and fire profile) |
+| T3 | optional dev entry at `--stage=50` | stage 50 victory → Campaign Complete with its cue; not required: automated tests prove completion (F5) |
 | A1 | any stage, 2P keyboard | simultaneous events (grenade, multiple kills): no clipping or overload; panning left and right plausible |
 | A2 | `--audio=off`, then F12 cycling (T-8) | silent fallback works; no error |
 | P1 | F3 overlay during E1–E5 | FPS and draw calls observed and recorded; no claim beyond that session |
 | C1 | optional | physical controller rows, only if the owner has pads (still an open release requirement) |
 
 Sandbox evidence covers what the session does not: all four boundaries, all 50 stages and every validator.
+
+Per F5 the owner is not required to clear difficult chapter finales repeatedly: acceptance prioritises representative gameplay, readability, sound quality and naturally reached transitions, and records unobserved scenarios as NOT TESTED. No display change, native soak, repeated full gate or controller purchase is required.
 
 ### 6.8 Consolidated art approval and listening review
 
@@ -624,7 +632,7 @@ The full options, rationale and consequences are in the source documents; this t
 | S-10 | Audio in arenas | SFX only, no music |
 | S-11 | Listening bundle location | Generated into `build/listening/` with a committed README of hashes and loudness |
 
-**Orchestrator note on T-4.** The "pre-authorised to merge into `g7/integration`" wording is a **proposal**, not an authorisation: nothing is merged anywhere until the owner approves T-4, and `main` is touched only on a separate explicit authorisation (AGENTS.md).
+**T-4 is approved as stated in F6 (§11):** package PRs may merge into `g7/integration` after independent approval of the exact current HEAD; `main` is touched only on a separate explicit owner authorisation.
 
 ## 9. Complexity, risks and non-goals
 
@@ -752,3 +760,20 @@ App (signals, not sim events): stage start or install, `tally`, `over`, `complet
 | Spawn interval | `max(60, 180 − 4·(N − 1))`, ×75 % in 2P; floor reached at stage 31 | `stage.interval` (unchanged); tuning keys frozen |
 | Frozen atlases | `units`, `terrain` (Classic), `fx`, `ui` `frozen_rgba_sha256` in `art/src/atlases.lua` | `make art-check` |
 | Master palette | 48 / 48 colours; composite loop fixed at 48 | `art/palette.gpl`, `composite.glsl` (unchanged) |
+
+## 11. Owner approval and final clarifications (F1–F6)
+
+Master plan review of `b9074f698172bc2f6bf9f3c9453e08379ece54b8`: **APPROVED WITH CLARIFICATIONS**. All 39 recommended defaults (T1–T12, C1–C7, V1–V9, S1–S11) are approved, subject to the following. The master planning phase is finished.
+
+**F1 — Unified diagnostic contract.** Resolved in §6.3 and G7_CAMPAIGN §F.3. The gate tier is the lightweight one (every listed stage, both player counts, one fixed seed, 2,400 ticks, structural checks only). The extended tier uses fixed seeds 1–16 outside `make check` with the richer entry profiles and generic bots. Runtime is measured before committing to the full cross-product, and the exact executed matrix and coverage are reported. Proven structural failures block; heuristic indicators are flags. Instruments and seed policy are frozen before balancing. New creative authoring constraints apply to stages 03–50; 01/02 stay byte for byte, and incompatibilities with the new lint rules are reported, not fixed. The authoritative level validator and V-S contract are unchanged.
+
+**F2 — Content freeze timing.** G7-A freezes stages 01 and 02 and all 17 existing goldens. For stages 03–50: C2 produces a fully validated candidate and candidate identity manifest; F integrates and validates it; bounded balance corrections from owner acceptance are allowed before the final production lock; new G7 fixtures are generated or updated against the final approved content. The immutable production campaign lock becomes final after balance approval. An approved balance correction of an unreleased candidate needs no new campaign content version. Existing historical fixtures and identities are never modified. A later change to frozen production content needs explicit approval and a compatible resolution strategy.
+
+**F3 — Audio production and runtime.** A pinned, checksummed, commercially suitable authoring-time OGG Vorbis encoder is approved in the developer tooling environment; sandbox-side encoding is preferred and no manual encoding on the owner's Mac is required. The exact tool version, source, licence, settings and hashes are recorded. OGG decoding and streaming are probed in the supported LÖVE runtime before the complete music inventory is produced. The FLAC fallback is not automatically authorised if it needs a substantial package-size increase: a material encoder blocker is reported before the delivery format changes. Native playback is verified in the final native session, not as a prerequisite to producing music. Runtime clarifications are in G7_AUDIO (header).
+
+**F4 — Environment readability.** V1–V9 are approved; see G7_ENVIRONMENTS (header).
+
+**F5 — Owner acceptance and review workload.** One consolidated art approval, one listening review and one native gameplay session of about 40 minutes. The owner is not required to clear difficult chapter finales repeatedly to prove integration. Automated tests prove every chapter boundary, exact carry and stage-50 completion. Native acceptance prioritises representative gameplay, readability, sound quality and naturally reached transitions; unobserved scenarios are recorded as NOT TESTED natively. No mandatory display change, native soak, repeated full native gate or controller purchase. All earlier pre-release risks stay open.
+
+**F6 — Integration workflow (T4).** `g7/integration` is created from the exact reviewed planning tree, preserving its history; package branches target it; the documentation-only planning PR is superseded without a separate merge into `main`. Each package gets one consolidated independent review and a bounded fix pass if needed. A package PR may merge into `g7/integration` after independent approval of the exact current HEAD, using an exact-HEAD guard; material changes after the review are verified before the merge. No separate owner authorisation is needed for internal packages; no self-approval replaces the independent review; no merge into `main` without separate explicit owner authorisation. Integration history stays clean and evidence stays package-specific. Development uses focused tests and the consolidated gate strategy.
+

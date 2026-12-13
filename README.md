@@ -58,6 +58,7 @@ runtime only; a double-clicked macOS app does not inherit your shell environment
 ```sh
 love . --stage=1 --players=2      # a campaign session from stage 01 (rules 3, the default: G5 plus the friendly-fire stun)
 love . --rules=3                  # the same, from the first stage of config/campaign.lua
+love . --stage=1 --env=winter     # development: another environment's presentation (label only until G7-B); never recorded
 love . --stage=1 --rules=2        # the G5 rules (no friendly-fire stun)
 love . --stage=1 --rules=1        # the frozen G4 stage rules: no lives, tally or session
 love . --stage=1 --lives=1 --score=19800 --level=3 --powerups=helmet,shovel,clock
@@ -73,6 +74,7 @@ love . --stage=1 --lives=1 --score=19800 --level=3 --powerups=helmet,shovel,cloc
 | Restart after `GAME OVER` or `CAMPAIGN COMPLETE` (a new campaign: default lives, score 0, level 0) | R |
 | Retry the current stage from its entry state | F2 |
 | Fresh session at the next stage of the campaign order | F6 |
+| Fresh session at the first stage of the next chapter (development) | Shift+F6 |
 | Fresh-session start level 0 → 1 → 2 → 3 (restarts at the current stage) | F7 |
 | Save the current stage's recording (its entry carry; in the tally or an end screen the finished stage in full) | F8 |
 
