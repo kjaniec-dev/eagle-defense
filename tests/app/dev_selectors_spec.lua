@@ -209,18 +209,21 @@ describe("environment metadata (--env)", function()
 
   it("overrides the presentation only: the simulation and the recording are identical", function()
     local plain = new_state({ read_stage = levels.read_stage })
-    local themed = new_state({ read_stage = levels.read_stage, env = "winter" })
-    assert.are.equal("winter", themed:view_model().env)
-    assert.are.equal("winter", themed:view_model().env_override)
     play(plain, 600)
-    play(themed, 600)
-    assert.are.equal(sim.hash(plain.world), sim.hash(themed.world))
-    assert.are.equal(
-      serialize.encode(plain.recording.header),
-      serialize.encode(themed.recording.header)
-    )
-    themed:keypressed("f2")
-    assert.are.equal("winter", themed:view_model().env)
+    for _, env in ipairs(campaign.CHAPTER_ENVS) do
+      local themed = new_state({ read_stage = levels.read_stage, env = env })
+      assert.are.equal(env, themed:view_model().env)
+      assert.are.equal(env, themed:view_model().env_override)
+      play(themed, 600)
+      assert.are.equal(sim.hash(plain.world), sim.hash(themed.world), env)
+      assert.are.equal(
+        serialize.encode(plain.recording.header),
+        serialize.encode(themed.recording.header),
+        env
+      )
+      themed:keypressed("f2")
+      assert.are.equal(env, themed:view_model().env)
+    end
   end)
 
   it("has no environment in an arena", function()

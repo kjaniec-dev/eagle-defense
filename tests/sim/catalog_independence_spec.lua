@@ -66,6 +66,16 @@ describe("replay resolution and the campaign catalog", function()
     with_catalog({}, verify_all)
   end)
 
+  it("gives the same checkpoints under orders of 1, 2 and 50 stages", function()
+    for _, n in ipairs({ 1, 2, 50 }) do
+      local order = {}
+      for i = 1, n do
+        order[i] = i
+      end
+      with_catalog({ version = 1, stages = order, target = 50, chapters = {} }, verify_all)
+    end
+  end)
+
   it("gives the same checkpoints under a shuffled 50-stage order", function()
     local order = {}
     for i = 1, 50 do
