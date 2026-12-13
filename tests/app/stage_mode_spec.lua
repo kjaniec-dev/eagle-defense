@@ -92,6 +92,7 @@ describe("stage mode", function()
     assert.are.equal(1, args.parse({ "--stage=1" }).players)
     for _, bad in ipairs({
       { "--stage=3" },
+      { "--stage=51" },
       { "--stage=0" },
       { "--stage=1", "--players=3" },
       { "--players=2" },

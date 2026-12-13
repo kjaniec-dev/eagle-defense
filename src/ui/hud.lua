@@ -127,6 +127,21 @@ function M.stage_numbers(w)
   }
 end
 
+-- A stage names its environment by its metadata (G7_PLAN §2.6).
+M.ENV_LABELS = {
+  classic = "CLASSIC BRICK",
+  countryside = "COUNTRYSIDE",
+  industrial = "INDUSTRIAL",
+  winter = "WINTER",
+  stronghold = "STRONGHOLD",
+}
+
+-- The plate label: the environment `env` of a stage, else (arenas) the
+-- terrain the field was loaded with.
+function M.environment_label(env, census)
+  return env and M.ENV_LABELS[env] or M.environment(census)
+end
+
 function M.environment(census)
   for _, e in ipairs(M.ENVIRONMENTS) do
     for _, name in ipairs(e.terrain) do
@@ -445,7 +460,7 @@ local function draw_plates(lg, st, p, slot, f)
     label(lg, "STAGE", bx + 18, by + 8)
     value_right(lg, pad(w.stage, 2), bx + b[4] - 6, by + 5, "num", "white")
     value(lg, st.stage_name or "", bx + 6, by + 20, "big", "white")
-    label(lg, M.environment(st.pres.terrain_at_load), bx + 6, by + 32, f.label)
+    label(lg, M.environment_label(st.env, st.pres.terrain_at_load), bx + 6, by + 32, f.label)
     if w.prog then
       -- G5: the global effect bars (drawn above) replace the time and the
       -- player count
@@ -717,6 +732,10 @@ function M.draw_debug(lg, st)
       (st.flash or "full"):upper()
     )
     local x = text.draw(lg, line, 166, 350, "small", "gold4")
+    if st.env_override then
+      -- the --env dev override (G7): the plate shows it, this marks it as such
+      x = text.draw(lg, "  ENV " .. st.env_override:upper() .. "*", x, 350, "small", "gold5")
+    end
     if st.modified then
       x = text.draw(lg, "  TUNING MODIFIED", x, 350, "small", "red")
     end

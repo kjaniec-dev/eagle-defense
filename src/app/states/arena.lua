@@ -65,6 +65,8 @@
 --       recordings debug_tuned
 --   F6  switch arena (g2_terrain -> g1_arena -> g3_showcase -> g2_terrain);
 --       keeps the F7 level and the F5 copy, restarts
+--   Shift+F6  (stages; G7 dev selector) a fresh session at the first stage of
+--       the next chapter, wrapping to the first; in an arena it is F6
 --   F7  players' upgrade level 0 -> 1 -> 2 -> 3 -> 0; restarts the current
 --       arena; recorded as player_level, never debug tuning
 --   F8  save the recording (arena, arena_id, player_level) to the save
@@ -225,6 +227,7 @@ function M.new(ctx)
   function state:plan(stage, sess)
     local active = self.edit:active()
     local plan = { stage = stage, active = active, players = self.players, flash = self.flash }
+    plan.env = ctx.env -- the --env override (presentation only; never in plan.sim)
     if has_prog(self.rules) then
       plan.sim = campaign.world_opts(sess, self.rules)
       plan.seed = plan.sim.seed
@@ -250,6 +253,8 @@ function M.new(ctx)
     local plan = parts.plan
     if step == "read_parse" then
       parts.built = timed(prof, step, level.load_stage, plan.stage, ctx.read_stage)
+      -- the environment the stage is presented in (G7_PLAN §2.6)
+      parts.env = plan.env or parts.built.meta.env
     elseif step == "world" then
       timed(prof, step, function()
         local opts = {}
@@ -297,6 +302,7 @@ function M.new(ctx)
     self.recording = parts.recording
     self.pres = parts.pres
     self.stage_name = parts.name
+    self.env = parts.env
     self.counts = { shots = 0, cancels = 0, destroyed = 0 }
     if self.pres.fx and parts.plan.flash ~= self.flash then
       fxm.set_flash(self.pres.fx, self.flash) -- F10 pressed while it was prepared
@@ -332,6 +338,7 @@ function M.new(ctx)
       local prof = prof_new(("arena %s %s"):format(self.arena_name, reason))
       local active = self.edit:active()
       local seed = M.SEED + self.restarts
+      self.env = nil -- arenas have no environment metadata
       local built = timed(prof, "read_parse", level.load_arena, self.arena_name, ctx.read_level)
       timed(prof, "world", function()
         self.world = sim.new({
@@ -725,6 +732,9 @@ function M.new(ctx)
   end
 
   function state:keypressed(key)
+    if key == "shift_f6" and not self.stage then
+      key = "f6"
+    end
     local edit = self.edit
     local changed = false
     if key == "f2" then
@@ -748,6 +758,14 @@ function M.new(ctx)
         self.stage = M.next_stage(self.stage)
       end
       self.start_reason = "F6 stage"
+      self:start()
+    elseif key == "shift_f6" then
+      if has_prog(self.rules) then
+        self:fresh_session(campaign.next_chapter_stage(self.session, self.session.stage))
+      else
+        self.stage = campaign.next_chapter_stage({ stages = M.STAGES }, self.stage)
+      end
+      self.start_reason = "Shift+F6 chapter"
       self:start()
     elseif key == "f6" then
       self.arena_name = M.next_arena(self.arena_name)
@@ -835,6 +853,8 @@ function M.new(ctx)
       pad_status = self.pad_status,
       title = self.stage and ("STAGE %02d"):format(self.stage) or M.TITLES[self.arena_name],
       stage_name = self.stage_name,
+      env = self.env,
+      env_override = self.env and ctx.env or nil,
       overlay = self.overlay,
       probe = self.probe,
     }
