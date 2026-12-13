@@ -1,10 +1,12 @@
 -- CLI: luajit tools/check_assets.lua
--- Verifies assets/manifest.lua covers every file under assets/.
+-- Verifies assets/manifest.lua covers every file under assets/, with complete
+-- provenance and the sha256 of each shipped file.
 
 package.path = "./?.lua;" .. package.path
 local assets = require("tools.lib.assets")
 local fs = require("tools.lib.fs")
 local serialize = require("src.core.serialize")
+local sha256 = require("tools.lib.sha256")
 
 local text = assert(fs.read("assets/manifest.lua"), "assets/manifest.lua missing")
 local manifest, err = serialize.decode(text)
@@ -14,7 +16,9 @@ if not manifest then
 end
 
 local files = fs.list_files("assets")
-local problems = assets.check(files, manifest)
+local problems = assets.check(files, manifest, function(path)
+  return sha256.hex(assert(fs.read(path)))
+end)
 if #problems > 0 then
   for _, p in ipairs(problems) do
     io.stderr:write(p, "\n")

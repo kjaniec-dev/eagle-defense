@@ -17,6 +17,21 @@ Every file shipped under `assets/` is listed here and in `assets/manifest.lua`. 
 | `assets/sprites/light_lut.png` | Generated palette-ramp light LUT, 48 × 8 (G3 R3, C2): row 3 is the master palette, other rows move each colour along its lighting chain; every texel is a master-palette colour | `love tools/build_sprites` (`tools/lib/lightlut.lua`) | Proprietary (`NOTICE.md`) | `art/src/light_ramps.lua`; `art/palette.gpl` | No |
 | `assets/sprites/palette.lua` | Generated runtime copy of the master palette (names and RGB) | `love tools/build_sprites` | Proprietary (`NOTICE.md`) | `art/palette.gpl` | No |
 
+## AI-assisted content register
+
+For the Steam AI-content disclosure (G9). Every file whose manifest entry has `ai_assisted = true` is listed. The model is Claude (Anthropic); the exact model version was not recorded for the content below.
+
+| Files | What | Made by | Human review |
+|---|---|---|---|
+| `assets/sprites/units.png`, `assets/sprites/units.lua` | Unit sprites and their quad metadata | AI agent (Claude) writing source data and generator code in this repository | Owner art approval, G3 (2026-12-06) |
+| `assets/sprites/terrain.png`, `assets/sprites/terrain.lua` | Classic terrain atlas and its quad metadata | AI agent (Claude) writing source data and generator code in this repository | Owner art approval, G3 (2026-12-06) |
+| `assets/sprites/fx.png`, `assets/sprites/fx.lua` | Effects atlas and its quad metadata | AI agent (Claude) writing source data and generator code in this repository | Owner art approval, G3 (2026-12-06) |
+| `assets/sprites/ui.png`, `assets/sprites/ui.lua` | Bitmap font, HUD icons and their quad metadata | AI agent (Claude) writing source data and generator code in this repository | Owner art approval, G3 (2026-12-06) |
+| `assets/sprites/light_lut.png`, `assets/sprites/palette.lua` | Light LUT and the runtime palette | AI agent (Claude) writing source data and generator code in this repository | Owner art approval, G3 (2026-12-06) |
+| `assets/sprites/items.png`, `assets/sprites/items.lua` | Power-up, shield and effect icons | AI agent (Claude) writing source data and generator code in this repository | Independent reviewer's sandbox PNG-sheet approval, accepted by the owner with G5 (2026-12-11); not native art validation |
+
+`reproducibility = "bit-exact"` means `make art-check` rebuilds the decoded RGBA pixels and quad metadata identically from the sources; the file bytes themselves are pinned by the manifest `sha256`.
+
 ## Sources (not shipped)
 
 - `art/` holds the sources. It is outside `assets/` and is never packed into the `.love` (`tools/build_love.sh` packs only `main.lua conf.lua src config levels assets`).
