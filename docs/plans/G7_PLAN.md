@@ -1,8 +1,8 @@
 # G7 — Campaign and audiovisual completion: master plan (v1, approved with clarifications)
 
-Status: **APPROVED WITH CLARIFICATIONS** (owner master-plan review of Draft PR #11 at `b9074f698172bc2f6bf9f3c9453e08379ece54b8`). All 39 recommended defaults are approved (T-1…T-12, C-1…C-7, V-1…V-9, S-1…S-11), subject to the clarifications F1–F6 in §11, which **govern wherever they differ** from the text below. The complete 50-stage design and the five chapter identities are preserved. Sonnet is the primary implementation developer; Opus only for genuinely difficult blockers; no Fable work is required. Baseline `main` at `4c055af6b83381c916db28f8cf2036b0b578180b` (G6 squash-merged from PR #10; **G6 closed**: native keyboard gameplay A1–A5 and B5 PASS, `stun_ticks = 180` approved, artwork and HUD approved, physical controller rows NOT TESTED, no tuning changes). G8 is not started.
+Status: **APPROVED WITH CLARIFICATIONS** (owner master-plan review of Draft PR #11 at `b9074f698172bc2f6bf9f3c9453e08379ece54b8`). All 39 recommended defaults are approved (T-1…T-12, C-1…C-7, V-1…V-9, S-1…S-11), subject to the clarifications F1–F6 in §11, which **govern wherever they differ** from the text below. The complete 50-stage design and the five chapter identities are preserved. At the G7-A handoff the owner designated Codex GPT-6.2 High as the primary implementation developer. ChatGPT performs independent technical reviews. The owner performs native gameplay acceptance. Baseline `main` at `4c055af6b83381c916db28f8cf2036b0b578180b` (G6 squash-merged from PR #10; **G6 closed**: native keyboard gameplay A1–A5 and B5 PASS, `stun_ticks = 180` approved, artwork and HUD approved, physical controller rows NOT TESTED, no tuning changes). G8 is not started.
 
-Workflow: **Product First / Fast Track**, as in G5 and G6. Plan → owner review → autonomous implementation by **Sonnet** (Opus only for a genuinely difficult technical blocker; Fable only for genuinely difficult shader work, and none is expected, §5.1) → focused tests per package → **one consolidated sandbox gate per package** → independently reviewable Draft PRs → one consolidated art approval, one consolidated listening review, **one bounded native session** → merge to `main` only on explicit owner authorisation.
+Workflow: **Product First / Fast Track**, as in G5 and G6. Plan → owner review → autonomous implementation by **Codex GPT-6.2 High** → focused tests per package → **one consolidated sandbox gate per package** → independently reviewable Draft PRs → one consolidated art approval, one consolidated listening review, **one bounded native session** → merge to `main` only on explicit owner authorisation.
 
 Companion documents (written in parallel; this plan references them and does not duplicate them):
 
@@ -232,7 +232,7 @@ Once locked, changing stage N needs an owner decision. Option B's content-addres
 
 ### 3.3 Package details
 
-Every package: Sonnet is the developer. Focused specs run alone while developing, then **one consolidated sandbox gate** (`make check`) runs on the finished package. Each package becomes a Draft PR against `g7/integration`, receives one independent review (outside the repository) and one fix pass. Escalate to Opus only for a genuinely difficult blocker. No shader work is planned, so Fable is not assigned (§5.1).
+Codex performs implementation and runs focused specs during development, followed by **one consolidated sandbox gate** (`make check`) per package. Each package becomes a Draft PR against `g7/integration`, receives one independent review from ChatGPT and one fix pass.
 
 #### G7-A Foundation (one PR, M)
 
@@ -484,7 +484,7 @@ This section and `docs/design/G7_CAMPAIGN.md` §F.3 state one contract. The tool
 
 **Flags (investigate; never proof of a broken level, never automatically fixed):** long enemy lifetimes, idle enemies, long or frequent spawn deferrals, windows without progress, bot timeouts, failed drops, low win rates, difficulty spikes and the S1–S7 indicators of G7_CAMPAIGN §F.3. A stage is never changed merely to satisfy weak bot behaviour.
 
-**Frozen instruments.** Seeds, seed policy, bots, entry profiles, budgets and thresholds are frozen before balancing starts (a spec pins them, including the fingerprint of the instrument files); a change needs a separate commit that states the reason and re-runs the affected diagnostics. **Bots, seeds and fixtures are never adjusted to manufacture results.** The bot is a diagnostic: its win rate is not a difficulty measure.
+**Frozen instruments.** Seeds, seed policy, bots, entry profiles, budgets and thresholds are frozen before balancing starts (a spec pins them, including the fingerprint of the instrument files); a change needs a separate commit that states the reason and re-runs the affected diagnostics. **Bots, seeds and fixtures are never adjusted to manufacture results.** The bot is a diagnostic: its win rate is not a difficulty measure. Before C1 balancing, a separate documented decision will determine whether a bounded generic bot improvement is useful.
 
 ### 6.4 Real-app checks
 
@@ -492,7 +492,7 @@ The render check's F6 loop already walks `args.STAGES` and now crosses every env
 
 ### 6.5 One consolidated gate per package
 
-Each package runs `make check` **once**, on its finished state, and focused specs while it is in progress. F runs `make check` once more, plus `music-check`, `campaign-diag` (extended), the extended fuzz and the mutations, once. No package repeats the full suite for each fix. The fix pass after a review reruns the affected specs and the gate once.
+Each package runs `make check` **once**, on its finished state, and focused specs while it is in progress. F runs `make check` once more, plus `music-check`, `campaign-diag` (extended), the extended fuzz and the mutations, once. No package repeats the full suite for each fix. The fix pass after a review reruns the affected specs and the gate once. For the bounded G7-A tool corrections, the owner approved focused validation and both diagnostic tiers. The successful consolidated gate on `5963962` remains the package's historical gate evidence.
 
 ### 6.6 Expected `make check` growth
 

@@ -18,6 +18,7 @@ love .           # run the game
 ```
 
 ## Hard rules
+- **Development:** Codex GPT-6.2 High is the primary implementation developer under Product First / Fast Track. ChatGPT performs independent technical reviews. The owner performs native gameplay acceptance.
 - **Scope:** implement only the approved milestone. Scope changes, gameplay-rule changes, contract or invariant changes, and art-direction changes all require owner approval.
 - **Architecture:** `src/core` and `src/sim` are pure Lua. They must not reference `love`, `render`, `audio`, `input`, `ui` or `app`, and a test enforces this.
 - **Determinism:** the simulation runs at a fixed 60 Hz, uses integer subpixel math and the project RNG only, and always iterates arrays in order. `math.random`, `os.time` and `pairs()`-dependent ordering are not allowed in sim.
