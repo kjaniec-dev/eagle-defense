@@ -105,6 +105,75 @@ describe("campaign identity lock", function()
     assert.are.equal(before, assert(fs.read(LOCK)))
   end)
 
+  describe("standalone --check", function()
+    local dir
+
+    before_each(function()
+      dir = os.tmpname()
+      os.remove(dir)
+      assert.are.equal(0, os.execute("mkdir -p '" .. dir .. "/tests/fixtures'"))
+      assert.are.equal(0, os.execute('ln -s "$PWD/levels" "' .. dir .. '/levels"'))
+    end)
+
+    after_each(function()
+      os.remove(dir .. "/" .. LOCK)
+      os.remove(dir .. "/" .. CANDIDATE)
+      os.remove(dir .. "/levels")
+      os.execute("rmdir '" .. dir .. "/tests/fixtures' '" .. dir .. "/tests' '" .. dir .. "'")
+    end)
+
+    local function write(path, stages)
+      local f = assert(io.open(path, "wb"))
+      assert(f:write(freeze.render(1, stages, {})))
+      assert(f:close())
+    end
+
+    local function check()
+      local p = assert(
+        io.popen(
+          'repo="$PWD" && cd "'
+            .. dir
+            .. '" && LUA_PATH="$repo/?.lua;;" '
+            .. 'luajit "$repo/tools/freeze_campaign.lua" --check 2>&1; echo rc=$?'
+        )
+      )
+      local out = p:read("*a")
+      p:close()
+      return out
+    end
+
+    it("requires the production lock even if the candidate is present", function()
+      local out = check()
+      assert.matches("rc=1", out)
+      assert.matches(LOCK .. " is missing", out, 1, true)
+      write(dir .. "/" .. CANDIDATE, {})
+      out = check()
+      assert.matches("rc=1", out)
+      assert.matches(LOCK .. " is missing", out, 1, true)
+    end)
+
+    it("rejects a production lock without a historical stage entry", function()
+      write(dir .. "/" .. LOCK, {})
+      local out = check()
+      assert.matches("rc=1", out)
+      assert.matches("stage 01", out)
+      assert.matches("stage 02", out)
+    end)
+
+    it("accepts an absent candidate and verifies it when present", function()
+      write(dir .. "/" .. LOCK, FROZEN)
+      assert.matches("1 manifest%(s%) match.*rc=0", check())
+      write(dir .. "/" .. CANDIDATE, { [2] = FROZEN[2] })
+      assert.matches("2 manifest%(s%) match.*rc=0", check())
+      local candidate = freeze.entry(2, assert(fs.read(level.stage_file(2))))
+      candidate.name = "Changed name"
+      write(dir .. "/" .. CANDIDATE, { [2] = candidate })
+      local out = check()
+      assert.matches("rc=1", out)
+      assert.matches("campaign_v1%.candidate%.lua: stage 02: name", out)
+    end)
+  end)
+
   it("keeps the environment and the name outside the stage identity", function()
     local text = assert(fs.read("levels/01.lua"))
     local other = text:gsub('env = "classic"', 'env = "winter"', 1)

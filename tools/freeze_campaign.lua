@@ -10,8 +10,8 @@
 --   tests/fixtures/campaign_v1.candidate.lua  candidate content before
 --       balance approval; --candidate rewrites it (default: every listed
 --       stage).
---   --check verifies both against the files (tests/sim/campaign_lock_spec.lua
---       does the same).
+--   --check requires the production lock and verifies the candidate if
+--       present.
 -- Exit status: 0, 1 (a mismatch or a refusal), 2 (usage).
 
 package.path = "./?.lua;" .. package.path
@@ -156,7 +156,12 @@ local function load_manifest(path)
   if not fs.read(path) then
     return nil
   end
-  return assert(loadfile(path))()
+  local manifest = assert(loadfile(path))()
+  assert(
+    type(manifest) == "table" and type(manifest.stages) == "table",
+    path .. ": invalid manifest"
+  )
+  return manifest
 end
 
 local function write(path, manifest)
@@ -200,14 +205,18 @@ local function main(argv)
   end
 
   if mode == "check" then
+    local lock = load_manifest(M.LOCK) or fail(1, M.LOCK, " is missing")
     local problems, checked = {}, 0
-    for _, path in ipairs({ M.LOCK, M.CANDIDATE }) do
-      local m = load_manifest(path)
-      if m then
-        checked = checked + 1
-        for _, p in ipairs(M.verify(m)) do
-          problems[#problems + 1] = path .. ": " .. p
-        end
+    for id = 1, 2 do
+      if not lock.stages[id] then
+        problems[#problems + 1] = ("%s: missing stage %02d"):format(M.LOCK, id)
+      end
+    end
+    for i, m in ipairs({ lock, load_manifest(M.CANDIDATE) }) do
+      checked = checked + 1
+      local path = i == 1 and M.LOCK or M.CANDIDATE
+      for _, p in ipairs(M.verify(m)) do
+        problems[#problems + 1] = path .. ": " .. p
       end
     end
     if #problems > 0 then

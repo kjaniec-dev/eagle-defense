@@ -13,6 +13,7 @@ local campaign = require("src.sim.campaign")
 local tuning = require("src.sim.tuning")
 local levels = require("tools.lib.levels")
 local fs = require("tools.lib.fs")
+local serialize = require("src.core.serialize")
 
 local ACTIVE = tuning.load()
 local U = 128 -- units per half-tile
@@ -20,7 +21,7 @@ local U = 128 -- units per half-tile
 -- Changing seeds, budgets, thresholds, bots or profiles changes these
 -- fingerprinted files: that needs its own commit that states the reason and
 -- re-runs the affected diagnostics (G7_PLAN §6.3).
-local FINGERPRINT = "c20218dd81bf3c2becd447d6d9f2ae3654340e884fe76cd4d7596d38dfa1dcad"
+local FINGERPRINT = "849c24b8e826adfc82dcf3e16cfe8d1ea990f4f9338f81bb5053e1d43a31bcfe"
 
 -- `fn` replaces module[name] while body runs; body's result is returned.
 local function patched(module, name, fn, body)
@@ -168,6 +169,43 @@ describe("campaign diagnostics: positive controls", function()
     assert.is_true(blocked_with(report, "determinism"))
   end)
 
+  it("blocks on a final-tick rerun invariant even when the hashes agree", function()
+    local records = {}
+    local report = patched(diag, "run", function(run)
+      return function(spec, env)
+        local rec = run(spec, env)
+        records[#records + 1] = rec
+        return rec
+      end
+    end, function()
+      return patched(sim, "violations", function(violations)
+        return function(w)
+          local out = violations(w)
+          if #records == 1 and w.tick == 60 then
+            out[#out + 1] = "injected on the last rerun tick"
+            out[#out + 1] = "second rerun violation"
+          end
+          return out
+        end
+      end, function()
+        return one({ ticks = 60 })
+      end)
+    end)
+    local original, rerun = unpack(records)
+    assert.are.equal(60, original.ticks)
+    assert.are.equal(60, rerun.ticks)
+    assert.are.equal(original.final, rerun.final)
+    assert.are.equal(1, #rerun.checkpoints)
+    assert.are.same(original.checkpoints, rerun.checkpoints)
+    assert.are.equal(original.events, rerun.events)
+    assert.are.equal(original.outcome, rerun.outcome)
+    assert.are.same({}, original.blocking)
+    assert.is_true(blocked_with(report, "rerun stage 01"))
+    assert.is_true(blocked_with(report, "invariant at tick 60: injected on the last rerun tick"))
+    assert.is_true(blocked_with(report, "second rerun violation"))
+    assert.is_false(blocked_with(report, "determinism:"))
+  end)
+
   it("reports a spawner that breaks its contract", function()
     local report = patched(stage, "spawner_phase", function(real)
       return function(w, emit)
@@ -191,6 +229,7 @@ describe("campaign diagnostics: positive controls", function()
       end,
     })
     assert.is_true(blocked_with(report, "content: env:"))
+    assert.are.equal(0, #report.runs)
     report = one({
       read_stage = function()
         return "return {}"
@@ -198,6 +237,106 @@ describe("campaign diagnostics: positive controls", function()
     })
     assert.is_true(#report.blocking > 0)
     assert.are.equal(0, #report.runs)
+  end)
+end)
+
+describe("campaign diagnostics: coverage", function()
+  it("rejects each empty matrix axis", function()
+    for _, axis in ipairs({ "stages", "players", "seeds", "profiles", "bots" }) do
+      local report = one({ [axis] = {} })
+      assert.is_true(blocked_with(report, "matrix: " .. axis))
+      assert.are.equal(0, #report.runs)
+    end
+  end)
+
+  it("rejects a player count without any compatible requested bot", function()
+    local report = one({ tier = "extended", bots = { "PAIR" }, ticks = 1 })
+    assert.is_true(blocked_with(report, "1P has no compatible bot"))
+    assert.are.equal(0, #report.runs)
+  end)
+
+  it("reports missing and mismatched stage content and the absence of runs", function()
+    local cases = {
+      {
+        function()
+          return nil, "file unavailable"
+        end,
+        "file unavailable",
+      },
+      {
+        function()
+          return levels.read_stage(2)
+        end,
+        "declares id 2",
+      },
+      {
+        function()
+          return "return {}"
+        end,
+        "stage 01: content:",
+      },
+    }
+    for _, case in ipairs(cases) do
+      local report = one({ read_stage = case[1] })
+      assert.is_true(blocked_with(report, case[2]))
+      assert.is_true(blocked_with(report, "no runs executed"))
+      assert.are.equal(0, #report.runs)
+    end
+  end)
+
+  it("keeps a valid run on a partial catalog when another requested stage is missing", function()
+    local report = one({
+      stages = { 2, 3 },
+      ticks = 1,
+      read_stage = function(id)
+        if id == 2 then
+          return levels.read_stage(id)
+        end
+        return nil, "file unavailable"
+      end,
+    })
+    assert.is_true(blocked_with(report, "stage 03: content:"))
+    assert.are.equal(1, #report.runs)
+    assert.are.equal(2, report.runs[1].stage)
+    assert.are.equal(1, report.runs[1].ticks)
+  end)
+
+  it("keeps the chain's executed run and counts its ticks", function()
+    local report = one({
+      tier = "extended",
+      profiles = { "E1" },
+      bots = { "HUNT" },
+      seeds = { 1 },
+      ticks = 1,
+    })
+    assert.are.same({}, report.blocking)
+    assert.are.equal(1, #report.chain_runs)
+    local chain = report.chain_runs[1]
+    assert.are.same({ 1, "8ecf0892", "E2", "HUNT", 1, 1, 1 }, {
+      chain.stage,
+      chain.stage_id,
+      chain.profile,
+      chain.bot,
+      chain.seed,
+      chain.limit,
+      chain.ticks,
+    })
+    assert.are.equal(3, report.ticks)
+  end)
+
+  it("keeps instrument identity independent of the bytes of a candidate stage", function()
+    local original = one({ ticks = 1 })
+    local changed = one({
+      ticks = 1,
+      read_stage = function(id)
+        return assert(levels.read_stage(id)) .. "\n-- a different file\n"
+      end,
+    })
+    assert.are.same({}, changed.blocking)
+    assert.are.equal(original.fingerprint, changed.fingerprint)
+    assert.are.equal(original.runs[1].stage_id, changed.runs[1].stage_id)
+    assert.is_string(original.static[1].file_sha256)
+    assert.are_not.equal(original.static[1].file_sha256, changed.static[1].file_sha256)
   end)
 end)
 
@@ -383,8 +522,12 @@ describe("campaign diagnostics: flags", function()
 end)
 
 describe("tools/campaign_diag.lua", function()
-  local function run(args)
-    local p = assert(io.popen("luajit tools/campaign_diag.lua " .. args .. " 2>&1; echo rc=$?"))
+  local function run(args, init)
+    local p = assert(
+      io.popen(
+        "luajit " .. (init or "") .. " tools/campaign_diag.lua " .. args .. " 2>&1; echo rc=$?"
+      )
+    )
     local out = p:read("*a")
     p:close()
     return out
@@ -408,12 +551,75 @@ describe("tools/campaign_diag.lua", function()
     assert.matches("runs: 2 %(plus 1 determinism rerun", text)
     assert.matches("tick limit: 600 %(override", text)
     assert.matches(diag.fingerprint(), text)
+    local data = assert(serialize.decode(assert(fs.read(dir .. "/extended.lua"))))
+    assert.are.equal(1, data.format)
+    assert.are.equal(2, #data.runs)
+    assert.are.equal(1, #data.reruns)
+    assert.are.same(data.runs[1], data.reruns[1])
+    local r = data.runs[1]
+    assert.are.same({ 1, "8ecf0892", 1, "E1", "GUARD", 1, 600, 600, "no outcome" }, {
+      r.stage,
+      r.stage_id,
+      r.players,
+      r.profile,
+      r.bot,
+      r.seed,
+      r.limit,
+      r.ticks,
+      r.outcome,
+    })
+    assert.is_true(r.metrics.spawned > 0)
+    assert.is_number(r.metrics.occupancy)
+    assert.are.same({}, r.blocking)
+    assert.is_true(r.flags.timeout)
+    assert.are.equal(FINGERPRINT, r.fingerprint)
+    assert.are.equal("cb459ac5", r.tuning_id)
+    assert.matches("I5%(b%).*NOT IMPLEMENTED", text)
     os.remove(dir .. "/extended.md")
+    os.remove(dir .. "/extended.lua")
+    os.execute("rmdir " .. dir)
+  end)
+
+  it("fails 1P PAIR and accepts a targeted 2P PAIR run", function()
+    local dir = os.tmpname()
+    os.remove(dir)
+    local args = "--stages=2 --profiles=E1 --seeds=1 --bots=PAIR --ticks=1"
+      .. " --no-solo --no-chain --out="
+      .. dir
+    local invalid = run(args .. " --players=1")
+    assert.matches("rc=[12]", invalid)
+    assert.matches("1P has no compatible bot", invalid)
+    assert.matches("rc=0", run(args .. " --players=2"))
+    assert.matches("runs: 1 %(plus 1 determinism rerun", assert(fs.read(dir .. "/extended.md")))
+    os.remove(dir .. "/extended.md")
+    os.remove(dir .. "/extended.lua")
+    os.execute("rmdir " .. dir)
+  end)
+
+  it("fails for a missing stage file", function()
+    local dir = os.tmpname()
+    os.remove(dir)
+    local init = [[-e 'require("tools.lib.levels").read_stage = function()]]
+      .. [[ return nil, "file unavailable" end']]
+    local out = run("--tier=gate --stages=1 --out=" .. dir, init)
+    assert.matches("rc=1", out)
+    assert.matches("stage 01: content:.*file unavailable", out)
+    assert.matches("no runs executed", out)
+    os.remove(dir .. "/gate.md")
+    os.remove(dir .. "/gate.lua")
     os.execute("rmdir " .. dir)
   end)
 
   it("rejects bad arguments", function()
-    for _, bad in ipairs({ "--tier=full", "--stages=0", "--bots=ACE", "--seeds=x", "--nope" }) do
+    for _, bad in ipairs({
+      "--tier=full",
+      "--stages=0",
+      "--stages=",
+      "--bots=ACE",
+      "--seeds=x",
+      "--ticks=1,2",
+      "--nope",
+    }) do
       assert.matches("rc=2", run(bad))
     end
   end)

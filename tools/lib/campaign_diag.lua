@@ -12,9 +12,8 @@
 -- contract. Everything else (report.flags, report.soft) is a reason to
 -- look, never proof of a broken stage.
 --
--- Frozen instruments: the policy below, tools/lib/diag_bots.lua and
--- src/app/stage_bot.lua are fingerprinted (M.fingerprint) and pinned by the
--- spec. Nothing here may be tuned to make a stage pass.
+-- The runner, CLI and bots are fingerprinted (M.fingerprint) and pinned by
+-- the spec. Stage file hashes are reported separately.
 
 local sim = require("src.sim.sim")
 local stage_mod = require("src.sim.stage")
@@ -74,8 +73,12 @@ M.POLICY = {
   drop_entry = 18,
 }
 
-M.INSTRUMENTS =
-  { "tools/lib/campaign_diag.lua", "tools/lib/diag_bots.lua", "src/app/stage_bot.lua" }
+M.INSTRUMENTS = {
+  "tools/lib/campaign_diag.lua",
+  "tools/lib/diag_bots.lua",
+  "src/app/stage_bot.lua",
+  "tools/campaign_diag.lua",
+}
 
 function M.fingerprint()
   local parts = {}
@@ -258,7 +261,7 @@ local function flags_of(rec, stage)
     h3 = m.inaccessible > 0 or nil,
     h4 = (m.max_deferral >= allow[1] or m.deferral_total * 100 >= allow[2] * rec.ticks) or nil,
     stall = m.max_gap >= p.stall_ticks or nil,
-    timeout = rec.outcome == nil or nil,
+    timeout = rec.outcome == "no outcome" or nil,
     drop_failed = m.drops_failed > 0 or nil,
   }
 end
@@ -316,7 +319,7 @@ local function simulate(rec, spec, built, values)
     close_enemy(tr, e, w.tick) -- sums and maxima only: order does not matter
   end
   rec.final = sim.hash(w)
-  rec.outcome = w.outcome
+  rec.outcome = w.outcome or "no outcome"
   local result = campaign.finish_stage(w)
   rec.reason = result.reason
   rec.carry_out = result.carry_out
@@ -342,6 +345,7 @@ function M.run(spec, env)
     bot = spec.bot,
     limit = spec.ticks,
     ticks = 0,
+    outcome = "unavailable",
     events = 0,
     blocking = {},
     checkpoints = {},
@@ -650,6 +654,72 @@ local function bots_for(pol, opts, players)
   return out
 end
 
+local function integer_in(value, low, high)
+  return type(value) == "number" and value >= low and value <= high and value % 1 == 0
+end
+
+local function valid_axis(values, valid)
+  if type(values) ~= "table" or #values == 0 then
+    return false
+  end
+  local n = 0
+  for key, value in pairs(values) do
+    if not integer_in(key, 1, #values) or not valid(value) then
+      return false
+    end
+    n = n + 1
+  end
+  return n == #values
+end
+
+local function matrix_error(matrix, bots_requested, limit)
+  local axes = {
+    {
+      "stages",
+      matrix.stages,
+      function(id)
+        return integer_in(id, 1, 50)
+      end,
+    },
+    {
+      "players",
+      matrix.players,
+      function(p)
+        return p == 1 or p == 2
+      end,
+    },
+    {
+      "seeds",
+      matrix.seeds,
+      function(seed)
+        return integer_in(seed, 1, 1000000)
+      end,
+    },
+    {
+      "profiles",
+      matrix.profiles,
+      function(p)
+        return p == "E0" or p == "E1" or p == "E2"
+      end,
+    },
+    {
+      "bots",
+      bots_requested,
+      function(b)
+        return b == "HUNT" or b == "GUARD" or b == "PAIR"
+      end,
+    },
+  }
+  for _, axis in ipairs(axes) do
+    if axis[2] ~= nil and not valid_axis(axis[2], axis[3]) then
+      return "matrix: " .. axis[1] .. " must be a non-empty list of supported values"
+    end
+  end
+  if limit ~= nil and not integer_in(limit, 1, 10000000) then
+    return "matrix: ticks must be an integer in 1..10000000"
+  end
+end
+
 local function check_content(report, stages, read)
   local ok, err = campaign.check_config(config, function(id)
     return fs.read(level.stage_file(id)) ~= nil
@@ -659,15 +729,31 @@ local function check_content(report, stages, read)
   end
   local built, names = {}, {}
   for _, id in ipairs(stages) do
-    local text = read(id)
-    local res = lint.check_stage(text)
-    for _, e in ipairs(res.errors) do
-      report.blocking[#report.blocking + 1] = ("stage %02d: content: %s"):format(id, e)
+    local function block(msg)
+      report.blocking[#report.blocking + 1] = ("stage %02d: content: %s"):format(id, msg)
     end
-    built[id] = level.parse(text, "campaign")
-    if res.id then
-      names[#names + 1] = { id = res.id, name = res.name }
-      report.static[#report.static + 1] = { stage = id, info = res.info }
+    local stage_text, read_err = read(id)
+    if stage_text == nil then
+      block(read_err or "stage file is missing")
+    else
+      local res = lint.check_stage(stage_text)
+      if res.id and res.id ~= id then
+        block(("the file declares id %d"):format(res.id))
+      end
+      for _, e in ipairs(res.errors) do
+        block(e)
+      end
+      if res.id == id then
+        names[#names + 1] = { id = id, name = res.name }
+        report.static[#report.static + 1] = {
+          stage = id,
+          file_sha256 = sha256.hex(stage_text),
+          info = res.info,
+        }
+        if #res.errors == 0 then
+          built[id] = level.parse(stage_text, "campaign")
+        end
+      end
     end
   end
   for _, e in ipairs(lint.check_names(names)) do
@@ -676,23 +762,30 @@ local function check_content(report, stages, read)
   return built
 end
 
-local function add_run(report, spec, env, rerun)
+local function record_run(report, records, spec, env, prefix)
   local rec = M.run(spec, env)
-  report.runs[#report.runs + 1] = rec
+  rec.stage_id = level.stage_id(env.built, spec.players)
+  rec.fingerprint = report.fingerprint
+  rec.tuning_id = report.tuning_id
+  records[#records + 1] = rec
   report.ticks = report.ticks + rec.ticks
   for _, b in ipairs(rec.blocking) do
-    report.blocking[#report.blocking + 1] = label(rec) .. ": " .. b
-  end
-  if rerun then
-    local again = M.run(spec, env)
-    report.determinism_reruns = report.determinism_reruns + 1
-    report.ticks = report.ticks + again.ticks
-    if not same_run(rec, again) then
-      report.blocking[#report.blocking + 1] = label(rec)
-        .. ": determinism: a rerun gave a different result"
-    end
+    report.blocking[#report.blocking + 1] = prefix .. label(rec) .. ": " .. b
   end
   return rec
+end
+
+local function add_run(report, spec, env, rerun)
+  local rec = record_run(report, report.runs, spec, env, "")
+  if rerun then
+    local again = record_run(report, report.reruns, spec, env, "rerun ")
+    report.determinism_reruns = #report.reruns
+    if not same_run(rec, again) then
+      local msg = "determinism: a rerun gave a different result"
+      again.blocking[#again.blocking + 1] = msg
+      report.blocking[#report.blocking + 1] = "rerun " .. label(rec) .. ": " .. msg
+    end
+  end
 end
 
 local function run_chain(report, stages, players, built, active, limit)
@@ -703,7 +796,7 @@ local function run_chain(report, stages, players, built, active, limit)
       if not built[id] then
         break
       end
-      local rec = M.run({
+      local rec = record_run(report, report.chain_runs, {
         stage = id,
         players = p,
         seed = 1,
@@ -711,11 +804,7 @@ local function run_chain(report, stages, players, built, active, limit)
         bot = "HUNT",
         carry = carry,
         ticks = limit or M.budget(id, p),
-      }, { built = built[id], tuning = active })
-      report.ticks = report.ticks + rec.ticks
-      for _, b in ipairs(rec.blocking) do
-        report.blocking[#report.blocking + 1] = "chain " .. label(rec) .. ": " .. b
-      end
+      }, { built = built[id], tuning = active }, "chain ")
       last = rec
       reached[#reached + 1] = id
       if rec.outcome ~= "victory" then
@@ -723,6 +812,7 @@ local function run_chain(report, stages, players, built, active, limit)
       end
       local ok, err = campaign.check_carry(rec.carry_out, p, active.values)
       if not ok then
+        rec.blocking[#rec.blocking + 1] = err
         report.blocking[#report.blocking + 1] = "chain " .. label(rec) .. ": " .. err
         break
       end
@@ -734,7 +824,7 @@ local function run_chain(report, stages, players, built, active, limit)
         stages = #reached,
         of = #stages,
         last = last.stage,
-        outcome = last.outcome or "no outcome",
+        outcome = last.outcome,
       }
     end
   end
@@ -756,8 +846,11 @@ function M.execute(opts)
   local solo = pol.solo and opts.solo ~= false
   local chain = pol.chain and opts.chain ~= false
   local report = {
+    format = 1,
     tier = tier,
     runs = {},
+    reruns = {},
+    chain_runs = {},
     static = {},
     chain = {},
     blocking = {},
@@ -773,15 +866,26 @@ function M.execute(opts)
       seeds = seeds,
       profiles = profiles,
       bots = {},
-      limit = opts.ticks and ("%d (override)"):format(opts.ticks)
+      limit = opts.ticks and ("%s (override)"):format(tostring(opts.ticks))
         or (pol.ticks and tostring(pol.ticks) or "per-stage budget"),
       solo = false,
       chain = chain,
     },
   }
+  local err = matrix_error(report.matrix, opts.bots, limit)
+  if err then
+    report.blocking[1] = err
+    return report
+  end
   for _, p in ipairs(players) do
     report.matrix.bots[p] = bots_for(pol, opts, p)
+    if #report.matrix.bots[p] == 0 then
+      report.blocking[#report.blocking + 1] = ("matrix: %dP has no compatible bot"):format(p)
+    end
     report.matrix.solo = report.matrix.solo or (solo and p == 2)
+  end
+  if #report.blocking > 0 then
+    return report
   end
   local built = check_content(report, stages, opts.read_stage or levels.read_stage)
   for _, id in ipairs(stages) do
@@ -812,6 +916,9 @@ function M.execute(opts)
       end
     end
   end
+  if #report.runs == 0 then
+    report.blocking[#report.blocking + 1] = "matrix: no runs executed"
+  end
   if chain then
     run_chain(report, stages, players, built, active, opts.ticks)
   end
@@ -836,7 +943,7 @@ local function bots_line(matrix)
   local lines, same = {}, true
   local first
   for _, p in ipairs(matrix.players) do
-    local s = join(matrix.bots[p])
+    local s = join(matrix.bots[p] or {})
     first = first or s
     same = same and s == first
     lines[#lines + 1] = ("%dP %s"):format(p, s)
@@ -873,12 +980,14 @@ function M.render(report, elapsed)
     report.determinism_reruns,
     report.determinism_reruns == 1 and "" or "s"
   )
+  add("- chain runs: %d", #report.chain_runs)
   add("- ticks simulated: %d", report.ticks)
   if elapsed then
     add("- CPU seconds: %.1f (wall %d)", elapsed.cpu, elapsed.wall)
   end
   add("- tuning id (rules %d): %s", M.POLICY.rules, report.tuning_id)
   add("- instrument fingerprint: %s", report.fingerprint)
+  add("- I5(b), enclosure cells destroyed by enemy bullets: NOT IMPLEMENTED")
   for _, section in ipairs({
     { "Blocking failures", report.blocking },
     { "Flags (investigate, H3-H6)", report.flags },
