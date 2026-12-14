@@ -19,6 +19,7 @@ M.REQUIRED = {
   "levels/arenas/g3_showcase.lua",
   "src/render/post.lua",
   "src/render/lights.lua",
+  "src/render/env.lua",
   "src/render/shaders/init.lua",
 }
 M.ATLASES = { "units", "terrain", "fx", "ui", "items" }

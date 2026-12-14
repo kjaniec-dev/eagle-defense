@@ -27,10 +27,9 @@
 
 local plan = require("src.render.terrain_plan")
 local atlas = require("src.render.atlas")
+local env = require("src.render.env")
 
 local M = {}
-
-M.ATLAS = atlas.TERRAIN
 
 local function copy(cells)
   local out = {}
@@ -47,8 +46,13 @@ end
 -- restart rebuilds the cache in place and texture memory stays constant.
 function M.new(cells, opts)
   opts = opts or {}
+  local profile = opts.profile or env.profile("classic")
   local old = opts.reuse
-  return {
+  if old and old.profile.terrain ~= profile.terrain then
+    old = nil
+  end
+  local view = {
+    profile = profile,
     orig = copy(cells), -- arena-load codes: tells broken faces from perimeter
     drawn = nil, -- codes the cache shows; nil = full build pending
     dirty = {}, -- set of cell indices to redraw
@@ -60,6 +64,20 @@ function M.new(cells, opts)
     batch = old and old.batch,
     anim = old and old.anim,
   }
+  if old then
+    old.canvas, old.canopy, old.batch, old.anim = nil, nil, nil, nil
+  end
+  return view
+end
+
+function M.release(view)
+  if view.batch then
+    view.batch:release()
+    view.anim:release()
+    view.canvas:release()
+    view.canopy:release()
+    view.canvas, view.canopy, view.batch, view.anim = nil, nil, nil, nil
+  end
 end
 
 -- Presentation update for one sim event (pure: marks cells dirty).
@@ -81,15 +99,15 @@ local function ensure(view, lg)
     view.canvas:setFilter("nearest", "nearest")
     view.canopy = lg.newCanvas(plan.FIELD, plan.FIELD, { dpiscale = 1 })
     view.canopy:setFilter("nearest", "nearest")
-    local img = atlas.image(M.ATLAS)
+    local img = atlas.image(view.profile.terrain)
     view.batch = lg.newSpriteBatch(img, 4096, "dynamic")
     view.anim = lg.newSpriteBatch(img, 4096, "stream")
   end
 end
 
-local function add_ops(batch, ops)
+local function add_ops(view, batch, ops)
   for _, o in ipairs(ops) do
-    batch:add(atlas.subquad(M.ATLAS, o.s, o.v, o.f, o.sx, o.sy, o.w, o.h), o.x, o.y)
+    batch:add(atlas.subquad(view.profile.terrain, o.s, o.v, o.f, o.sx, o.sy, o.w, o.h), o.x, o.y)
   end
 end
 
@@ -99,12 +117,12 @@ local function full(view, lg, cells, keep)
   lg.clear(0, 0, 0, 1)
   lg.setColor(1, 1, 1, 1)
   view.batch:clear()
-  add_ops(view.batch, plan.all_static(cells, view.orig))
+  add_ops(view, view.batch, plan.all_static(cells, view.orig, view.profile.variant))
   lg.draw(view.batch, 0, 0)
   lg.setCanvas(view.canopy)
   lg.clear(0, 0, 0, 0)
   view.batch:clear()
-  add_ops(view.batch, plan.canopy_ops(cells))
+  add_ops(view, view.batch, plan.canopy_ops(cells, nil, view.profile.variant))
   lg.draw(view.batch, 0, 0)
   if not keep then
     lg.setCanvas(prev)
@@ -123,7 +141,7 @@ local function partial(view, lg, cells, keep)
   local x0, y0, x1, y1 = math.huge, math.huge, -1, -1
   for _, i in ipairs(list) do
     local c, r = (i - 1) % plan.N, math.floor((i - 1) / plan.N)
-    plan.static_ops(cells, view.orig, c, r, ops)
+    plan.static_ops(cells, view.orig, c, r, ops, view.profile.variant)
     x0, y0 = math.min(x0, c), math.min(y0, r)
     x1, y1 = math.max(x1, c), math.max(y1, r)
     view.drawn[i] = cells[i]
@@ -138,7 +156,7 @@ local function partial(view, lg, cells, keep)
   )
   lg.setColor(1, 1, 1, 1)
   view.batch:clear()
-  add_ops(view.batch, ops)
+  add_ops(view, view.batch, ops)
   lg.draw(view.batch, 0, 0)
   lg.setScissor()
   if not keep then
@@ -184,9 +202,9 @@ function M.draw_animated(view, lg, cells, tick, x, y, warn)
     or view.anim_warn ~= on
   then
     view.anim:clear()
-    add_ops(view.anim, plan.animated_ops(cells, tick))
+    add_ops(view, view.anim, plan.animated_ops(cells, tick, nil, view.profile.variant))
     if on then
-      add_ops(view.anim, plan.warning_ops(cells, warn.blocks))
+      add_ops(view, view.anim, plan.warning_ops(cells, warn.blocks, nil, view.profile.variant))
     end
     view.anim_tick = tick
     view.anim_cells = view.stats.full + view.stats.partial

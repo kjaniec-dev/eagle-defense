@@ -91,6 +91,8 @@ local tuning_edit = require("src.app.tuning_edit")
 local recorder = require("src.app.session_recorder")
 local args = require("src.app.args")
 local presentation = require("src.render.presentation")
+local env = require("src.render.env")
+local terrain_view = require("src.render.terrain_view")
 local fxm = require("src.render.fx")
 local post = require("src.render.post")
 local lighting = require("config.lighting")
@@ -115,7 +117,7 @@ M.TALLY_MIN_TICKS = 90
 -- The pure-Lua slices of building a stage, one per tick when prepared ahead
 -- (G5_PLAN §9), and the GL warm-up steps (ctx.warm hooks), one per drawn frame.
 M.BUILD_STEPS = { "read_parse", "world", "presentation" }
-M.WARM_STEPS = { "derived", "terrain" }
+M.WARM_STEPS = { "environment", "derived", "terrain" }
 
 -- One --restart-profile log line (G5 F5): `phases` is a list of { name, ms }.
 function M.format_profile(label, phases)
@@ -241,6 +243,7 @@ function M.new(ctx)
     -- this still matches
     plan.key = serialize.encode({
       stage = stage,
+      env = plan.env,
       sim = plan.sim,
       tuning = plan.tuning_id,
       modified = self.edit:modified(),
@@ -288,6 +291,7 @@ function M.new(ctx)
       -- seeded per stage load, independent of the sim RNG.
       parts.pres = timed(prof, step, presentation.new, parts.world, {
         seed = plan.seed,
+        env = parts.env,
         flash = plan.flash,
         fault_no_recovery = ctx.faults and ctx.faults["no-terrain-recovery"],
         reuse = reuse,
@@ -295,12 +299,41 @@ function M.new(ctx)
     end
   end
 
+  local function warm_environment(pres)
+    if ctx.environments then
+      env.prepare(ctx.environments, pres.terrain.profile)
+    end
+  end
+
+  function state:discard_preparation()
+    local pres = self.prep and self.prep.parts.pres
+    if pres then
+      terrain_view.release(pres.terrain)
+    end
+    if ctx.environments then
+      env.discard(ctx.environments)
+    end
+    self.prep = nil
+  end
+
+  function state:install_presentation(pres, prof)
+    local profile = pres.terrain.profile
+    timed(prof, "environment", warm_environment, pres)
+    if self.pres then
+      terrain_view.release(self.pres.terrain)
+    end
+    if ctx.environments then
+      env.activate(ctx.environments, profile)
+    end
+    self.pres = pres
+  end
+
   -- Makes built parts the live stage. Resets the per-stage counters and the
   -- session phase.
-  function state:install(parts)
+  function state:install(parts, prof)
     self.world = parts.world
     self.recording = parts.recording
-    self.pres = parts.pres
+    self:install_presentation(parts.pres, prof)
     self.stage_name = parts.name
     self.env = parts.env
     self.counts = { shots = 0, cancels = 0, destroyed = 0 }
@@ -315,6 +348,7 @@ function M.new(ctx)
   -- reuse: the previous presentation state hands over its GPU resources
   -- (benchmark restarts only).
   function state:start(reuse)
+    self:discard_preparation()
     local reason = self.start_reason or "start"
     self.start_reason = nil
     if self.stage then
@@ -326,10 +360,14 @@ function M.new(ctx)
       for _, step in ipairs(M.BUILD_STEPS) do
         self:build_step(parts, step, prof, reuse)
       end
-      self:install(parts)
+      if ctx.faults and ctx.faults["stale-env"] and self.pres then
+        -- Render-check fault: keep binding the previous stage's atlas.
+        parts.pres.terrain.profile = self.pres.terrain.profile
+      end
+      self:install(parts, prof)
       if prof then
         if ctx.warm then
-          self.warm_pending = { prof = prof, next = 1 }
+          self.warm_pending = prof
         else
           prof_flush(prof)
         end
@@ -359,12 +397,13 @@ function M.new(ctx)
         })
       end)
       self.counts = { shots = 0, cancels = 0, destroyed = 0 }
-      self.pres = timed(prof, "presentation", presentation.new, self.world, {
+      local pres = timed(prof, "presentation", presentation.new, self.world, {
         seed = seed,
         flash = self.flash,
         fault_no_recovery = ctx.faults and ctx.faults["no-terrain-recovery"],
         reuse = reuse,
       })
+      self:install_presentation(pres, prof)
       prof_flush(prof)
     end
   end
@@ -531,28 +570,33 @@ function M.new(ctx)
     prep.next = prep.next + 1
   end
 
-  -- One GL warm-up step per drawn frame (ctx.warm hooks): the derived flash
-  -- images and the terrain canvas of the prepared successor, or, with
-  -- --restart-profile, of the stage just started (all at once, timed).
+  -- One GL warm-up step per drawn frame for the prepared successor: the
+  -- terrain atlas, derived flash images and terrain canvases. With
+  -- --restart-profile, time the rest of the warm-up on the first frame.
   function state:warm_frame()
     local hooks = ctx.warm
-    if not hooks then
+    if not hooks and not ctx.environments then
       return
     end
     local pending = self.warm_pending
     if pending then
-      for _, name in ipairs(M.WARM_STEPS) do
-        timed(pending.prof, name, hooks[name], self.pres, self.world)
+      for i = 2, #M.WARM_STEPS do
+        local name = M.WARM_STEPS[i]
+        timed(pending, name, hooks[name], self.pres, self.world)
       end
       self.warm_pending = nil
-      prof_flush(pending.prof)
+      prof_flush(pending)
       return
     end
     local prep = self.prep
     if prep and prep.next > #M.BUILD_STEPS and prep.warm <= #M.WARM_STEPS then
       local name = M.WARM_STEPS[prep.warm]
       prep.warm = prep.warm + 1
-      timed(prep.prof, name, hooks[name], prep.parts.pres, prep.parts.world)
+      if name == "environment" then
+        timed(prep.prof, name, warm_environment, prep.parts.pres)
+      elseif hooks then
+        timed(prep.prof, name, hooks[name], prep.parts.pres, prep.parts.world)
+      end
     end
   end
 
@@ -585,14 +629,15 @@ function M.new(ctx)
         self:build_step(parts, M.BUILD_STEPS[step], prof)
       end
     else
-      -- the arguments changed during the tally (F5 tuning edit): rebuild
+      -- the arguments changed during the tally: rebuild
+      self:discard_preparation()
       prof = prof_new(("stage %02d continue"):format(nxt))
       parts = { plan = plan }
       for _, step in ipairs(M.BUILD_STEPS) do
         self:build_step(parts, step, prof)
       end
     end
-    self:install(parts)
+    self:install(parts, (not self.prep or self.prep.warm == 1) and prof or nil)
     if prof then
       prof.phases[#prof.phases + 1] = { "swap", (now() - t0) * 1000 }
       prof_flush(prof)

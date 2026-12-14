@@ -29,7 +29,7 @@ local M = {}
 
 M.SHADERS = { "composite", "bloom_blur", "bloom_down", "bloom_add" }
 M.BLOOM = { "bloom_blur", "bloom_down", "bloom_add" }
-M.LUT = "assets/sprites/light_lut.png"
+M.LUT = pres.ENVIRONMENTS.classic.lut
 M.LIGHT_W, M.LIGHT_H = 320, 180
 M.EMIT_W, M.EMIT_H = 160, 90
 M.EIGHTH_W, M.EIGHTH_H = 80, 45
@@ -502,7 +502,11 @@ function M.render(post, lg, f)
     lg.setCanvas({ post.light, stencil = true })
     lg.clear(M.NEUTRAL / 255, 0, 0, 1)
     lg.setBlendMode("replace", "premultiplied")
-    lg.setColor((M.NEUTRAL + M.STEP * preset.ambient) / 255, 0, 0, 1)
+    local ambient = preset.ambient
+    if f.lighting then
+      ambient = math.max(-1, math.min(0, ambient + f.lighting.ambient))
+    end
+    lg.setColor((M.NEUTRAL + M.STEP * ambient) / 255, 0, 0, 1)
     local lx, ly, lw = fx0 / 2, fy0 / 2, fs / 2
     lg.rectangle("fill", lx, ly, lw, lw)
     lg.setBlendMode("add", "premultiplied")

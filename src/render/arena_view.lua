@@ -156,21 +156,21 @@ function M.PAINTERS.ground(d)
 end
 
 function M.PAINTERS.decals(d)
-  local lg, img = d.lg, atlas.image(FX)
-  local timg = atlas.image(atlas.TERRAIN)
+  local lg = d.lg
+  local profile = d.p.terrain.profile
+  local timg = atlas.image(profile.terrain)
   for _, dc in ipairs(d.p.fx.decals) do
     if dc.on then
       local stages = 3
       local frame = fx.decal_frame(dc, stages)
       lg.draw(
         timg,
-        atlas.quad(dc.sprite, "classic", "up", frame, atlas.TERRAIN),
+        atlas.quad(dc.sprite, profile.variant, "up", frame, profile.terrain),
         d.fx0 + dc.x,
         d.fy0 + dc.y
       )
     end
   end
-  local _ = img
 end
 
 -- Canvas rectangle of the cells a field-pixel box overlaps, when the box is
@@ -611,6 +611,7 @@ function M.PAINTERS.post(d)
     world = world_canvas,
     screen_canvas = d.screen_canvas,
     settings = s,
+    lighting = d.p.lighting,
     flash = d.p.fx.flash,
     ls = ls,
     forest = forest_mesh,

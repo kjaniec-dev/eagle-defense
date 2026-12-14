@@ -93,7 +93,7 @@ describe("--restart-profile", function()
     local st, _, log = new_state(1, 2, { restart_profile = true })
     assert.are.equal(1, #log)
     assert.matches("^restart%-profile: stage 01 enter read_parse=2%.00ms world=2%.00ms", log[1])
-    assert.matches("presentation=2%.00ms total=6%.00ms$", log[1])
+    assert.matches("presentation=2%.00ms environment=2%.00ms total=8%.00ms$", log[1])
     st:keypressed("f2")
     st:keypressed("f6")
     st:keypressed("f7")
@@ -112,7 +112,8 @@ describe("--restart-profile", function()
       st:warm_frame()
       assert.are.equal(1, #log)
       assert.matches(
-        "read_parse=.-world=.-presentation=.-derived=2%.00ms terrain=2%.00ms total=10%.00ms$",
+        "read_parse=.-world=.-presentation=.-environment=.-derived=2%.00ms"
+          .. " terrain=2%.00ms total=12%.00ms$",
         log[1]
       )
       assert.are.same({ "derived", "terrain" }, { calls[1].name, calls[2].name })
@@ -171,6 +172,8 @@ describe("the prepared successor behind the tally", function()
     st:tick(idle())
     st:tick(idle())
     local parts = st.prep.parts
+    st:warm_frame() -- environment preparation precedes shared assets and terrain
+    assert.are.same({}, calls)
     st:warm_frame()
     assert.are.equal(1, #calls)
     assert.are.equal("derived", calls[1].name)
@@ -190,8 +193,9 @@ describe("the prepared successor behind the tally", function()
     until_tally(st)
     st:tick(idle())
     st:tick(idle())
-    st:warm_frame()
-    st:warm_frame()
+    for _ = 1, #arena_state.WARM_STEPS do
+      st:warm_frame()
+    end
     assert.are.equal(1, #log) -- logged when it swaps
     for _ = 1, arena_state.TALLY_MIN_TICKS do
       st:tick(idle())
@@ -200,7 +204,7 @@ describe("the prepared successor behind the tally", function()
     assert.are.equal(2, #log)
     assert.matches(
       "^restart%-profile: stage 02 prepared read_parse=.-world=.-presentation=.-"
-        .. "derived=.-terrain=.-swap=",
+        .. "environment=.-derived=.-terrain=.-swap=",
       log[2]
     )
   end)

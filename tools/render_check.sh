@@ -34,7 +34,7 @@
 #                        printed.
 # Linux runs under Xvfb with software GL: SANDBOX evidence only. macOS opens a
 # real window (native automated evidence).
-# Usage: tools/render_check.sh [LOG_DIR] [all|campaign|rules2|rules3]
+# Usage: tools/render_check.sh [LOG_DIR] [all|campaign|rules2|rules3|environments]
 #   campaign: only the campaign runs (mutation checks)
 #   rules2:   only the rules-2 runs
 #   rules3:   only the rules-3 (G6 stun) runs
@@ -43,7 +43,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="${1:-$ROOT/build/render-check}"
 ONLY="${2:-all}"
-[[ "$ONLY" == all || "$ONLY" == campaign || "$ONLY" == rules2 || "$ONLY" == rules3 ]] || { echo "render-check: unknown mode '$ONLY'" >&2; exit 1; }
+case "$ONLY" in
+  all|campaign|rules2|rules3|environments) ;;
+  *) echo "render-check: unknown mode '$ONLY'" >&2; exit 1 ;;
+esac
 STAGE_TICKS=360
 OS="$(uname -s)"
 LOVE="${LOVE:-love}"
@@ -54,6 +57,7 @@ fi
 command -v "$LOVE" >/dev/null 2>&1 || { echo "render-check: '$LOVE' not found" >&2; exit 1; }
 TIMEOUT_SECS="${RENDER_CHECK_TIMEOUT:-300}"
 mkdir -p "$OUT"
+OUT="$(cd "$OUT" && pwd)"
 export SDL_AUDIODRIVER="${SDL_AUDIODRIVER:-dummy}"
 export ALSOFT_DRIVERS="${ALSOFT_DRIVERS:-null}"
 
@@ -74,7 +78,7 @@ run() {
   local name="$1" expect="$2"
   shift 2
   local log="$OUT/$name.log"
-  local cmd=("$LOVE" "$ROOT" "$@")
+  local cmd=("$LOVE" "${GAME_ROOT:-$ROOT}" "$@")
   set +e
   if [[ "$OS" == "Linux" ]]; then
     run_with_timeout "$TIMEOUT_SECS" xvfb-run -a -s "-screen 0 1920x1080x24" "${cmd[@]}" >"$log" 2>&1
@@ -177,6 +181,45 @@ rules3() {
   echo "render-check[worst-case-r3]: $(fields "$line" stunned notices shields carriers draw_calls canvas_switches draw_calls_without_items items_batches_added items_draws light_stamp_batches emissive_stamp_batches)"
 }
 
+# G7-B1 opens the real app with in-memory fixture atlases. Run from the
+# repo so the tool can resolve the same files as the production app.
+environments() (
+  cd "$ROOT"
+  local line bad_code=0
+  local GAME_ROOT="$ROOT/tools/g7_review_sheet"
+  local replay_args=("--render-check=$R/stage01_win.lua" "--render-check-ticks=$STAGE_TICKS")
+  line="$(run stage02-fixture OK --check "${replay_args[@]}" --vsync=off | tail -1)"
+  case "$line" in
+    *" environment_checks=1 "*) ;;
+    *) echo "render-check: the environment fixture frame was not checked" >&2; exit 1 ;;
+  esac
+  line="$(run stale-env FAIL --check "${replay_args[@]}" --vsync=off     --fault=stale-env | tail -1)"
+  case "$line" in
+    *"after F6 -> stage 02: stale environment atlas"*) ;;
+    *) echo "render-check: unexpected failure for stale-env: $line" >&2; exit 1 ;;
+  esac
+  line="$(run worst-case-fixture OK --check --render-check=scenario:worst_case_r3     --vsync=off | tail -1)"
+  case "$line" in
+    *" environment_checks="*" scenario=worst_case_r3 "*" light_stamp_batches=1 emissive_stamp_batches=1 "*) ;;
+    *) echo "render-check: missing fixture workload or stamp checks" >&2; exit 1 ;;
+  esac
+  echo "render-check[worst-case-fixture]: $(fields "$line" environment_checks draw_calls canvas_switches items_batches_added light_stamp_batches emissive_stamp_batches)"
+  local cmd=("$LOVE" "$GAME_ROOT" --residency)
+  if [[ "$OS" == "Linux" ]]; then
+    cmd=(xvfb-run -a -s "-screen 0 1920x1080x24" "${cmd[@]}")
+  fi
+  run_with_timeout "$TIMEOUT_SECS" "${cmd[@]}" >"$OUT/environment-residency.log" 2>&1 || bad_code=$?
+  if [[ "$bad_code" != 0 ]] || ! grep '^G7 RESIDENCY OK ' "$OUT/environment-residency.log"; then
+    cat "$OUT/environment-residency.log" >&2
+    exit 1
+  fi
+  echo "render-check: OK (G7-B1 test fixtures, F6, stale-atlas fault and texture residency)"
+)
+
+if [[ "$ONLY" == "environments" ]]; then
+  environments
+  exit 0
+fi
 if [[ "$ONLY" == "rules3" ]]; then
   rules3
   echo "render-check: OK (rules 3: 2 goldens, the stun tint drawn; SANDBOX evidence)"
@@ -204,4 +247,5 @@ run fault-drop-no-recovery FAIL "--render-check=$R/brick_demolition.lua" \
 campaign
 rules2
 rules3
+environments
 echo "render-check: OK (5 goldens + F6 through 3 arenas; campaign stage01_win first $STAGE_TICKS ticks + F6 through the stages; missed-event recovery proven; stale cache detected; rules 2: 2 goldens, shovel partial redraw, worst-case frame; rules 3: 2 goldens, the stun tint)"

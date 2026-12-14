@@ -16,6 +16,16 @@ return {
   FIELD_X = (640 - FIELD_PX) / 2, -- 164
   FIELD_Y = (360 - FIELD_PX) / 2, -- 24
 
+  -- Only environments with their own atlas need an entry. Development
+  -- previews of unbuilt environments use the complete Classic profile.
+  ENVIRONMENTS = {
+    classic = {
+      terrain = "assets/sprites/terrain.lua",
+      variant = "classic",
+      lut = "assets/sprites/light_lut.png",
+    },
+  },
+
   -- Showcase skins (G3 plan §8.4, §18.14): arena name -> dummy index (the
   -- 1-based position in the level's `dummies` list) -> the R1 units sprite
   -- and variant drawn for that target dummy. Pure presentation: the sim,
