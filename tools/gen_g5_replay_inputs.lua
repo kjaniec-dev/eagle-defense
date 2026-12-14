@@ -35,6 +35,7 @@
 --                     of stage01_g5_clear (the chain), and a forced drop script
 --                     (item_kinds); the bot does not clear it (players_out)
 package.path = "./?.lua;" .. package.path
+local frozen = require("tools.lib.frozen")
 local replay = require("src.sim.replay")
 local serialize = require("src.core.serialize")
 local tuning = require("src.sim.tuning")
@@ -362,7 +363,7 @@ local function write(spec, r, seed, carry)
       path .. " exists and is not a rules-2 golden; refusing to overwrite"
     )
   end
-  local f = assert(io.open(path, "wb"))
+  local f = assert(frozen.open_write(path))
   f:write(serialize.encode(recording))
   f:close()
 end

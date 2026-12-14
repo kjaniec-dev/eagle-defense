@@ -14,6 +14,7 @@
 -- Each fixture records the arena_id of levels/arenas/g2_terrain.lua
 -- (clarification C3) and, where it matters, player_level.
 package.path = "./?.lua;" .. package.path
+local frozen = require("tools.lib.frozen")
 local replay = require("src.sim.replay")
 local serialize = require("src.core.serialize")
 local rng = require("src.core.rng")
@@ -175,7 +176,7 @@ function G:write()
     frames = replay.compress(self.codes),
     checkpoints = {},
   }
-  local f = assert(io.open("tests/fixtures/replays/" .. self.name .. ".lua", "wb"))
+  local f = assert(frozen.open_write("tests/fixtures/replays/" .. self.name .. ".lua"))
   f:write(serialize.encode(t))
   f:close()
   print(self.name, #self.codes, #t.frames, "ticks / runs")

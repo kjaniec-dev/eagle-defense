@@ -2,6 +2,13 @@
 -- the data-only parser (no code execution). One entry per file under assets/:
 --   ["assets/sprites/x.png"] = {
 --     author = "...", license = "...", source = "...", tool = "...",
+--     ai_assisted = true,  -- listed in the PROVENANCE.md AI register
+--     generator = "...",   -- the generating tool and its source path
+--     params = "...",      -- the source data
+--     reproducibility = "bit-exact",  -- or "manual", or
+--                          -- "pcm-exact; encoded by <encoder> <version> <settings>"
+--     sha256 = "...",      -- of the shipped file
+--     third_party = {},    -- { name, license, role = "authoring tool" }
 --     placeholder = false,  -- must be true iff the filename contains PLACEHOLDER
 --   },
 return {
@@ -11,6 +18,14 @@ return {
       license = "Proprietary game content (NOTICE.md)",
       source = "art/src/units/*.lua, art/src/materials.lua, art/palette.gpl, art/blender/out",
       tool = "love tools/build_sprites (deterministic; checked by make art-check)",
+      ai_assisted = true,
+      generator = "tools/build_sprites; tools/lib/spritec.lua",
+      params = "art/src/atlases.lua, art/src/units, art/src/materials.lua, art/blender/out",
+      reproducibility = "bit-exact",
+      sha256 = "3756cd626f0800c3621a61e15d461e9abc19bfaffe036e859efa7f99cce25acf",
+      third_party = {
+        { name = "Blender", license = "GNU GPL", role = "authoring tool" },
+      },
       placeholder = false,
     },
     ["assets/sprites/units.lua"] = {
@@ -18,6 +33,12 @@ return {
       license = "Proprietary game content (NOTICE.md)",
       source = "art/src/atlases.lua and the sources of assets/sprites/units.png",
       tool = "love tools/build_sprites (deterministic; checked by make art-check)",
+      ai_assisted = true,
+      generator = "tools/build_sprites; tools/lib/spritec.lua",
+      params = "art/src/atlases.lua, art/src/units",
+      reproducibility = "bit-exact",
+      sha256 = "923d6a6ff12c4dce0f91866374c58b38c2ecd3f971e9c81424c7a7ad1dd09295",
+      third_party = {},
       placeholder = false,
     },
     ["assets/sprites/terrain.png"] = {
@@ -25,6 +46,12 @@ return {
       license = "Proprietary game content (NOTICE.md)",
       source = "art/src/terrain.lua, tools/lib/artgen/terrain.lua, art/palette.gpl",
       tool = "love tools/build_sprites (deterministic; checked by make art-check)",
+      ai_assisted = true,
+      generator = "tools/build_sprites; tools/lib/artgen/terrain.lua",
+      params = "art/src/terrain.lua",
+      reproducibility = "bit-exact",
+      sha256 = "b698baf54691b3086d4fd95127a1eb3c61a299a7344ab734a8f059814bb39b30",
+      third_party = {},
       placeholder = false,
     },
     ["assets/sprites/terrain.lua"] = {
@@ -32,6 +59,12 @@ return {
       license = "Proprietary game content (NOTICE.md)",
       source = "art/src/atlases.lua and the sources of assets/sprites/terrain.png",
       tool = "love tools/build_sprites (deterministic; checked by make art-check)",
+      ai_assisted = true,
+      generator = "tools/build_sprites; tools/lib/artgen/terrain.lua",
+      params = "art/src/atlases.lua, art/src/terrain.lua",
+      reproducibility = "bit-exact",
+      sha256 = "e1f207920222a9cef0be5b271720e1cd14b9a93e0bc157ab84eebf2f2ec7ada4",
+      third_party = {},
       placeholder = false,
     },
     ["assets/sprites/fx.png"] = {
@@ -39,6 +72,12 @@ return {
       license = "Proprietary game content (NOTICE.md)",
       source = "art/src/fx.lua, tools/lib/artgen/fx.lua, art/src/units/*.lua, art/palette.gpl",
       tool = "love tools/build_sprites (deterministic; checked by make art-check)",
+      ai_assisted = true,
+      generator = "tools/build_sprites; tools/lib/artgen/fx.lua",
+      params = "art/src/fx.lua, art/src/units",
+      reproducibility = "bit-exact",
+      sha256 = "64016509b414b911ba4443cfef2a2e0c8f5f6940ee2332cebd2d673d2fcf758e",
+      third_party = {},
       placeholder = false,
     },
     ["assets/sprites/fx.lua"] = {
@@ -46,6 +85,12 @@ return {
       license = "Proprietary game content (NOTICE.md)",
       source = "art/src/atlases.lua and the sources of assets/sprites/fx.png",
       tool = "love tools/build_sprites (deterministic; checked by make art-check)",
+      ai_assisted = true,
+      generator = "tools/build_sprites; tools/lib/artgen/fx.lua",
+      params = "art/src/atlases.lua, art/src/fx.lua",
+      reproducibility = "bit-exact",
+      sha256 = "40f22443d6e1af8d826fc61dcfd56d1aa06ee4ee319d333d7bd685069ac2b248",
+      third_party = {},
       placeholder = false,
     },
     ["assets/sprites/ui.png"] = {
@@ -53,6 +98,12 @@ return {
       license = "Proprietary game content (NOTICE.md)",
       source = "art/src/ui.lua, tools/lib/artgen/ui.lua, tools/lib/pixfont.lua",
       tool = "love tools/build_sprites (deterministic; checked by make art-check)",
+      ai_assisted = true,
+      generator = "tools/build_sprites; tools/lib/artgen/ui.lua",
+      params = "art/src/ui.lua",
+      reproducibility = "bit-exact",
+      sha256 = "06f05834644e2d0d2b6f0379d91e0143b22720e5254f137b77a086e0fefcae61",
+      third_party = {},
       placeholder = false,
     },
     ["assets/sprites/ui.lua"] = {
@@ -60,6 +111,12 @@ return {
       license = "Proprietary game content (NOTICE.md)",
       source = "art/src/atlases.lua and the sources of assets/sprites/ui.png",
       tool = "love tools/build_sprites (deterministic; checked by make art-check)",
+      ai_assisted = true,
+      generator = "tools/build_sprites; tools/lib/artgen/ui.lua",
+      params = "art/src/atlases.lua, art/src/ui.lua",
+      reproducibility = "bit-exact",
+      sha256 = "03941790152c1dbe20c45c0858d036ea65217ae8f73139bf2c343bb5b0957ae2",
+      third_party = {},
       placeholder = false,
     },
     ["assets/sprites/items.png"] = {
@@ -67,6 +124,12 @@ return {
       license = "Proprietary game content (NOTICE.md)",
       source = "art/src/items.lua, tools/lib/artgen/items.lua, art/palette.gpl",
       tool = "love tools/build_sprites (deterministic; checked by make art-check)",
+      ai_assisted = true,
+      generator = "tools/build_sprites; tools/lib/artgen/items.lua",
+      params = "art/src/items.lua",
+      reproducibility = "bit-exact",
+      sha256 = "182702c05ef681c9d9c35927cba4dcb063fddd5c2f56eb5e5feb5bb3ccb8b2bc",
+      third_party = {},
       placeholder = false,
     },
     ["assets/sprites/items.lua"] = {
@@ -74,6 +137,12 @@ return {
       license = "Proprietary game content (NOTICE.md)",
       source = "art/src/atlases.lua and the sources of assets/sprites/items.png",
       tool = "love tools/build_sprites (deterministic; checked by make art-check)",
+      ai_assisted = true,
+      generator = "tools/build_sprites; tools/lib/artgen/items.lua",
+      params = "art/src/atlases.lua, art/src/items.lua",
+      reproducibility = "bit-exact",
+      sha256 = "9082d255ba1ac52a126ad94e32eed851950364f3b4a8df2458c04458062ea4c4",
+      third_party = {},
       placeholder = false,
     },
     ["assets/sprites/light_lut.png"] = {
@@ -81,6 +150,12 @@ return {
       license = "Proprietary game content (NOTICE.md)",
       source = "art/src/light_ramps.lua, art/palette.gpl",
       tool = "love tools/build_sprites (tools/lib/lightlut.lua; checked by make art-check)",
+      ai_assisted = true,
+      generator = "tools/build_sprites; tools/lib/lightlut.lua",
+      params = "art/src/light_ramps.lua, art/palette.gpl",
+      reproducibility = "bit-exact",
+      sha256 = "b71d0e12563c124509f47adf5759b59859bfbfb2d09fef5994db8a768fcf95e0",
+      third_party = {},
       placeholder = false,
     },
     ["assets/sprites/palette.lua"] = {
@@ -88,6 +163,12 @@ return {
       license = "Proprietary game content (NOTICE.md)",
       source = "art/palette.gpl",
       tool = "love tools/build_sprites (deterministic; checked by make art-check)",
+      ai_assisted = true,
+      generator = "tools/build_sprites",
+      params = "art/palette.gpl",
+      reproducibility = "bit-exact",
+      sha256 = "a4a5913fb937b1d56c3a493f00ec08b92d3a17c669b6e16af07d18bab5f640a0",
+      third_party = {},
       placeholder = false,
     },
   },

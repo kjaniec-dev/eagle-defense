@@ -1,6 +1,6 @@
 # G7 — Campaign design: 50 stages, difficulty curve and chapter identities
 
-Status: **PROPOSAL (G7 planning: campaign creative design, feeding the G7-A foundation and G7-C stage packages), not approved.** Written 2026-12-13 on branch `g7/plan` from baseline `4c055af` (G6 merged). Owner decisions are collected in §H (`C-1` … `C-7`); every default is actionable, so implementation can proceed if the owner approves the defaults. Companion documents written in parallel: `docs/plans/G7_PLAN.md` (technical plan, compatibility, validation), `docs/design/G7_ENVIRONMENTS.md` (environment art), `docs/design/G7_AUDIO.md` (SFX and music). Where this document and the technical plan overlap (stage identity, level files, validation), the technical plan owns the mechanism and this document owns the content.
+Status: **APPROVED WITH CLARIFICATIONS** (C-1 … C-7 approved at the master plan review of `b9074f6`; the owner clarifications F1–F6 are recorded in `docs/plans/G7_PLAN.md` §11 and govern where they differ). Written from baseline `4c055af` (G6 merged). Companion documents: `docs/plans/G7_PLAN.md` (technical plan, compatibility, validation), `docs/design/G7_ENVIRONMENTS.md` (environment art), `docs/design/G7_AUDIO.md` (SFX and music). Where this document and the technical plan overlap (stage identity, level files, validation), the technical plan owns the mechanism and this document owns the content.
 
 How to read it: §A and §B are the constraints and audited facts; §C and §D define the campaign shape; §E is the stage-by-stage specification that the stage-authoring package (G7-C) implements; §F defines how balance is measured; §G–§I cover flow, decisions and risks.
 
@@ -944,7 +944,9 @@ Gaps (tooling, not simulation): a guard-capable diagnostic bot, a per-stage diag
 
 ### F.2 Static diagnostics (every stage, no RNG)
 
-Run on every stage file in the authoring PR: the validator (L10) and lint rules L1–L9 (§E.1), plus a report of I12. Thresholds: L-rule failures are blocking; composition outside ±4 points of the sheet's mix line is blocking unless the sheet is amended in the same PR, with the reason stated.
+Run on every stage file in the authoring PR: the validator (L10) and lint rules L1–L9 (§E.1), plus a report of I12. Thresholds: for stages 03–50 L-rule failures are blocking; composition outside ±4 points of the sheet's mix line is blocking unless the sheet is amended in the same PR, with the reason stated. Stages 01 and 02 are frozen byte for byte: their lint findings are **reported, never fixed** (F1).
+
+`tools/lib/campaign_design.lua` holds the per-stage design data the tools read (D, TM, symmetry, mix line, T1P/T2P) and a spec keeps it equal to §E.
 
 ### F.3 Deterministic multi-seed bot diagnostics (1P and 2P)
 
@@ -959,22 +961,29 @@ Run on every stage file in the authoring PR: the validator (L10) and lint rules 
 
 **Entry profiles** (all legal carries, validated by `campaign.check_carry`): **E0** fresh (3 lives, level 0, score 0); **E1** veteran (3 lives, level 2); **E2** endurance (9 lives, level 3; liveness only, never a difficulty signal); **2P-solo** (P1 3 lives at level 1, P2 out with 0 lives).
 
-**Seeds.** Campaign seeds 1–16, mapped to world seeds through `campaign.stage_seed(seed, id)` exactly as the app does. The list is frozen in the tool before balancing starts.
+**Seeds (extended tier).** Campaign seeds 1–16, mapped to world seeds through `campaign.stage_seed(seed, id)` exactly as the app does. The list is frozen in the tool before balancing starts.
 
 **Budget.** `max(3 × T1P, 10 800)` ticks per run (T2P for 2P).
 
-**Tiers.** *Gate* (in the package's focused tests): every stage × {1P, 2P} × E2 × GUARD/PAIR × seeds 1–2, checking H1–H6. *Extended* (sandbox evidence, once per authoring batch): every stage × {1P, 2P} × {E0, E1, E2} × {HUNT, GUARD/PAIR} × seeds 1–16, plus 2P-solo × E1 × GUARD × 16 seeds, plus a full 1 → 50 chain under E2 (flow and carry plumbing, not balance). The audit's measured speed (128 stage runs of up to 36 000 ticks in under a second) puts the extended tier in minutes, not hours.
+**Tiers** (the unified contract of G7_PLAN §6.3, F1). *Gate* (in `make check`): every listed stage × {1P, 2P} × **one fixed seed (campaign seed 1) × 2,400 ticks**, rules 3, E0, HUNT, **structural checks only**. *Extended* (sandbox evidence, outside `make check`, once per authoring batch): every stage × {1P, 2P} × {E0, E1, E2} × {HUNT, GUARD/PAIR} × seeds 1–16, plus 2P-solo × E1 × GUARD × 16 seeds, plus a full 1 → 50 chain under E2 (flow and carry plumbing, not balance). Its runtime is measured before the full cross-product is committed to, and every report states the executed matrix and coverage. RANDOM stays in `tools/g4_fuzz.lua` (invariants only).
 
-**Hard flags** (block the stage's merge; fix the *stage*, never the bot or the seeds):
+**Blocking failures** (proven, structural; fix the *stage* or the engine, never the bot or the seeds):
 
 | Flag | Condition |
 |---|---|
-| H1 Invariant | Any `world.violations` or terrain-invariant failure in any run |
-| H2 Static | Validator or L1–L9 failure |
+| H1 Invariant | Any `world.violations`, terrain-invariant, bullet-rise or stun-hold failure, or a simulation error, in any run |
+| H2 Static | Invalid content: validator, V-S, catalog or content rules; L1–L9 for stages 03–50 |
+| H-DET Determinism | A rerun of the same inputs gives a different result |
+| H-DEAD Deadlock | A static reachability failure, or a spawner-contract breach (roster left, below the cap, cooldown 0 and no pending marker after a tick) |
+
+**Investigation flags** (heuristics: reported with their runs; **not** proof of a broken level):
+
+| Flag | Condition |
+|---|---|
 | H3 Inaccessible enemy | Under E2, an enemy alive ≥ 5400 ticks (90 s) that was "idle" (I9) for its last 1800 ticks, in ≥ 2 seeds |
 | H4 Invalid spawn | Under E2, a single deferral ≥ 600 ticks or total deferral ≥ 5 % of stage ticks, in ≥ 2 seeds. Stage 47 has a recorded allowance (1200 ticks, 10 %), shown to the owner |
 | H5 Stalled progression | Under E2, 3600 ticks with no `tank_spawn`, `tank_destroyed` or `terrain_destroyed` and no outcome, or no outcome within the budget |
-| H6 Drop failure | Any `powerup_failed`, or fewer than 20 candidate tiles at stage start (L9) |
+| H6 Drop failure | Any `powerup_failed` |
 
 **Soft flags** (reported for human review; never fixed automatically):
 
@@ -994,12 +1003,12 @@ Anchors: stages 01 and 02 are measured with the final tool and recorded next to 
 1. Bot outcomes never approve a stage's balance. Human judgment (§F.4) decides balance; bots find broken stages and outliers.
 2. Seeds, seed lists, budgets and thresholds are fixed before balancing and are never changed to make a stage pass. Changing them needs a separate commit that re-runs all 50 stages and states the reason.
 3. Bot behaviour is generic. No stage-specific bot code, waypoints or parameters.
-4. A flagged stage is fixed in its content (roster first, then terrain, per GAME_DESIGN's lever order), or the flag is accepted with a recorded reason. Spawn interval and AI tuning are never the fix.
+4. A flag is investigated, not obeyed. When the investigation finds a real stage problem it is fixed in the content (roster first, then terrain, per GAME_DESIGN's lever order); otherwise the flag is accepted with a recorded reason. A stage is never changed merely to satisfy weak bot behaviour. Spawn interval and AI tuning are never the fix.
 5. Diagnostics are simulation results and therefore platform-independent sandbox evidence. They say nothing about native rendering, audio or feel.
 
 ### F.4 Human spot-check plan (representative, not all 50)
 
-One consolidated native session, ideally combined with the G7 art and audio reviews defined in the companion documents. Stages are entered directly with the existing dev arguments, with an entry state that mimics a plausible carry. Expected length: 45–60 minutes.
+One consolidated native session of **about 40 minutes** (G7_PLAN §6.7, F5), combined with the G7 art and audio checks. The table is a menu of representative entries, not a mandatory list: the owner is not required to clear difficult finales repeatedly, and every row not observed is recorded NOT TESTED natively. Stages are entered directly with the existing dev arguments, with an entry state that mimics a plausible carry.
 
 | Stage | Why | Entry (example) | Mode |
 |---|---|---|---|

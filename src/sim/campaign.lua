@@ -144,9 +144,49 @@ function M.stages()
   return out
 end
 
--- Validates a campaign order and target. `exists(id)` (optional) says
--- whether levels/NN.lua exists. Returns true, or nil and a message.
-function M.check_config(cfg, exists)
+-- The environments of the five chapters, in the approved order, and the
+-- number of stages in each (G7_PLAN §2.1: environment equals chapter).
+M.CHAPTER_ENVS = { "classic", "countryside", "industrial", "winter", "stronghold" }
+M.CHAPTER_SIZE = 10
+
+local CHAPTER_FIELDS = { env = true, first = true, last = true }
+
+local function check_chapters(chapters)
+  if not plain_list(chapters, #M.CHAPTER_ENVS) then
+    return nil, ("campaign: chapters must be a list of %d chapters"):format(#M.CHAPTER_ENVS)
+  end
+  for i, env in ipairs(M.CHAPTER_ENVS) do
+    local c = chapters[i]
+    local first, last = M.CHAPTER_SIZE * (i - 1) + 1, M.CHAPTER_SIZE * i
+    local ok = type(c) == "table" and c.env == env and c.first == first and c.last == last
+    for k in pairs(ok and c or {}) do
+      ok = ok and CHAPTER_FIELDS[k] == true
+    end
+    if not ok then
+      return nil,
+        ("campaign: chapter %d must be { env = %q, first = %d, last = %d }"):format(
+          i,
+          env,
+          first,
+          last
+        )
+    end
+  end
+  return true
+end
+
+-- The chapter of stage `n` (1..50): its index and environment.
+function M.chapter_of(n)
+  assert(in_range(n, 1, 50), "campaign: stage 1..50 expected")
+  local index = math.floor((n - 1) / M.CHAPTER_SIZE) + 1
+  return index, M.CHAPTER_ENVS[index]
+end
+
+-- Validates a campaign catalog (version, order, target, chapters).
+-- `exists(id)` (optional) says whether levels/NN.lua exists. The order may be
+-- partial (stages 1..k); opts.complete (G7-F) requires all `target` = 50
+-- stages. Returns true, or nil and a message.
+function M.check_config(cfg, exists, opts)
   if type(cfg) ~= "table" or not plain_list(cfg.stages) or #cfg.stages == 0 then
     return nil, "campaign: stages must be a non-empty list"
   end
@@ -165,6 +205,28 @@ function M.check_config(cfg, exists)
   end
   if not in_range(cfg.target, #cfg.stages, 50) then
     return nil, ("campaign: target must be an integer %d..50"):format(#cfg.stages)
+  end
+  -- identity equals position: the spawn interval and the stage seed read the
+  -- stage number, so "stage 7" must be the seventh stage played
+  for i, id in ipairs(cfg.stages) do
+    if id ~= i then
+      return nil,
+        ("campaign: stages[%d] = %d: a stage number must equal its position"):format(i, id)
+    end
+  end
+  if not (is_int(cfg.version) and cfg.version >= 1) then
+    return nil, "campaign: version must be a positive integer"
+  end
+  local ok, err = check_chapters(cfg.chapters)
+  if not ok then
+    return nil, err
+  end
+  if opts and opts.complete and not (cfg.target == 50 and #cfg.stages == cfg.target) then
+    return nil,
+      ("campaign: not complete: %d of %s stages listed (all 50 required)"):format(
+        #cfg.stages,
+        tostring(cfg.target)
+      )
   end
   return true
 end
@@ -299,6 +361,19 @@ function M.cycle_stage(session, id)
   for i, s in ipairs(session.stages) do
     if s == id then
       return session.stages[i % #session.stages + 1]
+    end
+  end
+  return session.stages[1]
+end
+
+-- The first stage of the order that belongs to a chapter after that of `id`,
+-- or the first stage of the order when there is none (the development
+-- chapter jump, Shift+F6).
+function M.next_chapter_stage(session, id)
+  local chapter = M.chapter_of(id)
+  for _, s in ipairs(session.stages) do
+    if M.chapter_of(s) > chapter then
+      return s
     end
   end
   return session.stages[1]

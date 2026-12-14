@@ -23,7 +23,7 @@ export LUA_CPATH := $(ROCKS)/lib/lua/5.1/?.so;;
 
 LUA_SOURCES := main.lua conf.lua src config tests tools art assets/manifest.lua
 
-.PHONY: help bootstrap toolchain require-toolchain fmt fmt-check lint test validate art-check art-build \
+.PHONY: campaign-diag help bootstrap toolchain require-toolchain fmt fmt-check lint test validate art-check art-build \
 	art-sheets smoke render-check shader-check hidpi-sim review-captures love \
 	love-dev run check evidence evidence-dev mockups busted-version luacheck-version stylua-version clean
 
@@ -46,6 +46,7 @@ help:
 	@echo "love       build dist/eagle-defense.love from the committed HEAD (+ .sha256, .commit)"
 	@echo "love-dev   build dist/eagle-defense.love from the working tree (marked -dirty)"
 	@echo "check      fmt-check lint test validate art-check smoke render-check shader-check hidpi-sim"
+	@echo "campaign-diag  extended campaign diagnostics (outside check; DIAG_ARGS=...) -> build/campaign-diag/"
 	@echo "evidence   FINAL review evidence package (requires a clean tree; fails closed)"
 	@echo "evidence-dev  development snapshot package (dirty tree allowed, marked DEV)"
 	@echo "mockups    G1 art-direction concept mockups -> docs/art/mockups (CPU only, deterministic)"
@@ -134,6 +135,11 @@ run:
 	$(LOVE) .
 
 check: fmt-check lint test validate art-check smoke render-check shader-check hidpi-sim
+
+# The extended tier of the campaign diagnostics (G7_PLAN §6.3). Not part of
+# check: run it for content and balance batches. DIAG_ARGS narrows the matrix.
+campaign-diag: require-toolchain
+	$(LUAJIT) tools/campaign_diag.lua $(DIAG_ARGS)
 
 evidence:
 	./tools/evidence.sh

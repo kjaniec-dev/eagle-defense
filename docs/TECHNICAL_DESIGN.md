@@ -181,6 +181,12 @@ Level loading (G2-D6):
 - Arena selection: a name listed in `src/sim/arena.lua` `CONFIG` (the files under `config/arenas/`) uses the G1 loader; any other name is a level-format arena from `levels/arenas/`.
 - `tools/validate_levels.lua` (in `make validate`) checks every file under `levels/` by its profile.
 
+**Campaign catalog (G7).** `config/campaign.lua` is data: `version` (campaign content version, never read by `sim.step`), `stages` (progression order; `stages[i] == i`; only existing files), `target = 50` and `chapters` (five environments of ten stages in the approved order; `campaign.chapter_of(n)`). The environment of a stage comes from its level file, and the chapter table only validates it. Content rules (canonical placement, environment equals chapter, unique names, player-spawn reachability, the creative lint L1–L9 for stages 03–50) live in `tools/lib/campaign_lint.lua` and run with `tools/validate_levels.lua`; the authoritative loader `src/sim/level.lua` and V-S are unchanged.
+
+**Content identity (G7).** A stage is identified by its number and `stage_id`. No replay header field is added, `format` stays 1 and there is no `rules = 4`: the runner resolves a stage replay from `levels/NN.lua` and never reads the catalog. `tests/fixtures/campaign_v1.lock.lua` is the append-only production lock (stages 01 and 02 now); `campaign_v1.candidate.lua` will hold the pre-approval candidate (both written by `tools/freeze_campaign.lua`). The 17 goldens that existed before G7 are frozen (`tests/fixtures/replays.sha256.lua` and `replays_g6.sha256.lua`), and `tools/lib/frozen.lua` makes every fixture-writing tool refuse them.
+
+**Environment metadata (G7-A plumbing).** The app reads `env` from the built level into the stage parts (the dev option `--env=<name>` overrides it for presentation only) and the HUD stage plate takes its label from it. It never reaches `sim.new`, the hash or a recording.
+
 **Config:** `config/*.lua` tables, validated at load. G5 adds `config/campaign.lua` (`stages`, the campaign order; the validator checks that every entry exists) and the single enclosure source `hq.ENCLOSURE` (`level.HQ_ENCLOSURE` re-exports it). The campaign validator also applies the V-S connectivity rule (GAME_DESIGN §5, F2).
 
 **Saves:** written by `core/serialize.encode` and read by the same non-executing `decode`. Encoding is canonical (sorted keys; the array part is the contiguous prefix `1..n`, never `#t`), so equal data always yields identical bytes. Each save has a version, a schema check and a checksum. Writes go to two alternating slots (A/B) with a sequence number, because LÖVE 11 has no atomic rename. The loader picks the newest valid slot, and if both slots are corrupt it falls back to defaults and backs up the corrupt file.
@@ -216,7 +222,9 @@ Level loading (G2-D6):
 | Stun scenarios (G6) | `tests/sim/stun_spec.lua`, `coop_spec.lua`: every tick boundary, refresh, mutual stun, shields, ice, hostile precedence, death, respawn, elimination, carry, retry, attribution, the three `_g6_` goldens, invariant 14 every tick | local `make check` |
 | Devices (G6, **sandbox mocked controller**) | `tests/input/slots_spec.lua`, `devices_spec.lua`: fake `love.joystick` objects drive the slot model, quarantine, focus lifecycle and handover; mocked-joystick passes are never controller validation | local `make check` |
 
-Golden fixtures are regenerated only by an explicit `tools/update_goldens.lua`, and every regeneration is called out in the PR.
+| Campaign foundation (G7-A) | `tests/sim/campaign_spec.lua`, `campaign_lock_spec.lua`, `catalog_independence_spec.lua`, `golden_manifest_spec.lua` (17 frozen), `campaign_lint_spec.lua`, `campaign_diag_spec.lua` (the gate tier of `tools/campaign_diag.lua`; G7_PLAN §6.3) | local `make check`; the extended diagnostics with `make campaign-diag` |
+
+Golden fixtures are regenerated only by an explicit `tools/update_goldens.lua`, and every regeneration is called out in the PR. Frozen fixtures are never regenerated.
 
 ## 11. Tooling and CI
 

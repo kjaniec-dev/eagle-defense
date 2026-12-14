@@ -18,6 +18,7 @@
 -- (what F7 records: power shots break steel; brick strips are the same as
 -- at level 0).
 package.path = "./?.lua;" .. package.path
+local frozen = require("tools.lib.frozen")
 local replay = require("src.sim.replay")
 local serialize = require("src.core.serialize")
 local tuning = require("src.sim.tuning")
@@ -187,7 +188,7 @@ function G:write()
     frames = replay.compress(self.codes),
     checkpoints = {},
   }
-  local f = assert(io.open("tests/fixtures/replays/" .. self.name .. ".lua", "wb"))
+  local f = assert(frozen.open_write("tests/fixtures/replays/" .. self.name .. ".lua"))
   f:write(serialize.encode(t))
   f:close()
   print(self.name, #self.codes, #t.frames, "ticks / runs")

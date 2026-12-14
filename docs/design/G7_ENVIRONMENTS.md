@@ -4,6 +4,16 @@ Companion to `docs/plans/G7_PLAN.md` (packages G7-B1 environment runtime, G7-B2 
 Industrial, G7-B3 art Winter + Stronghold) and `docs/design/G7_CAMPAIGN.md` (which stage uses which
 environment and which stage represents each chapter). This document specifies **what the four new
 environments look like, how they stay readable and how their art is built, checked and approved**.
+
+**Approved with clarifications** (V-1 … V-9, master plan review of `b9074f6`). Owner clarification
+**F4** governs: keep the 48-colour palette, the approved single LUT and the frozen shared assets; use
+the Classic-relative contrast gate (§2.4) as a diagnostic and validation tool **and also test actual
+rendered content on representative backgrounds**; retain the existing projectile-readability
+contract, forest concealment, accessibility modes and terrain collision honesty, and do not silently
+weaken previous readability requirements. Environment fixtures, lights and decoration are
+presentation-only. Resource lifetime of active and prepared environments is verified as bounded,
+including abandoned preparation, restarts and dev-stage jumps. No extra rendering passes, canvases or
+shaders without explicit approval.
 Visual owner decisions are numbered `V-n` (§9).
 
 Scope rules that apply throughout:

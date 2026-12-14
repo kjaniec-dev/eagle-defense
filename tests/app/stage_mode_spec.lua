@@ -92,6 +92,7 @@ describe("stage mode", function()
     assert.are.equal(1, args.parse({ "--stage=1" }).players)
     for _, bad in ipairs({
       { "--stage=3" },
+      { "--stage=51" },
       { "--stage=0" },
       { "--stage=1", "--players=3" },
       { "--players=2" },
@@ -121,6 +122,13 @@ describe("stage mode", function()
   end)
 
   it("F6 cycles the stages, F2 restarts, R restarts only after an outcome", function()
+    -- a two-stage cycle (rules 1 reads the app's order), whatever the
+    -- campaign holds
+    local order = arena_state.STAGES
+    arena_state.STAGES = { 1, 2 }
+    finally(function()
+      arena_state.STAGES = order
+    end)
     local st = new_state(1, 2)
     assert.are.equal(1, st.world.stage)
     st:keypressed("f6")

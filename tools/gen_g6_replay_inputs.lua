@@ -30,6 +30,7 @@
 --   stage01_g6_solo           stage 01, 1P, rules 3: the bot clears the stage;
 --                      P2 input is neutral; no stun is possible.
 package.path = "./?.lua;" .. package.path
+local frozen = require("tools.lib.frozen")
 local replay = require("src.sim.replay")
 local serialize = require("src.core.serialize")
 local tuning = require("src.sim.tuning")
@@ -501,7 +502,7 @@ local function write(spec, r, seed, carry)
       path .. " exists and is not a rules-3 fixture; refusing to overwrite"
     )
   end
-  local f = assert(io.open(path, "wb"))
+  local f = assert(frozen.open_write(path))
   f:write(serialize.encode(recording))
   f:close()
 end

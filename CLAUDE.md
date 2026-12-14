@@ -2,6 +2,8 @@
 
 # Claude-specific notes
 
+The owner designated Codex GPT-6.2 High as the primary implementation developer at the G7-A handoff. The G5 model decision below is historical.
+
 ## Model policy for subagents (owner preference)
 - **Default:** Opus for architecture, gameplay simulation, reviews and anything touching invariants.
 - **Fable 5.2:** shader work (GLSL post-processing, lighting, bloom, CRT) and shader debugging.

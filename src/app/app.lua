@@ -72,6 +72,7 @@ function App.load(argv)
 
   local ctx = {}
   ctx.stage = App.opts.stage
+  ctx.env = App.opts.env -- G7 dev selector: presentation only
   ctx.players = App.opts.players
   -- the rules profile of a stage: absent means the live default (2, G5);
   -- the benchmark keeps the frozen G4 workload unless --rules says otherwise
@@ -672,7 +673,11 @@ function App.keypressed(key, scancode, isrepeat)
   local alt_enter = key == "return"
     and (love.keyboard.isDown("lalt") or love.keyboard.isDown("ralt"))
   if not isrepeat and not alt_enter then
-    App.machine:dispatch("keypressed", key)
+    local sent = key
+    if key == "f6" and (love.keyboard.isDown("lshift") or love.keyboard.isDown("rshift")) then
+      sent = "shift_f6" -- the development chapter jump (G7)
+    end
+    App.machine:dispatch("keypressed", sent)
   end
   if key == "f3" then
     App.overlay_on = not App.overlay_on
