@@ -34,7 +34,7 @@
 #                        printed.
 # Linux runs under Xvfb with software GL: SANDBOX evidence only. macOS opens a
 # real window (native automated evidence).
-# Usage: tools/render_check.sh [LOG_DIR] [all|campaign|rules2|rules3|environments]
+# Usage: tools/render_check.sh [LOG_DIR] [all|campaign|rules2|rules3|environments|production]
 #   campaign: only the campaign runs (mutation checks)
 #   rules2:   only the rules-2 runs
 #   rules3:   only the rules-3 (G6 stun) runs
@@ -44,7 +44,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="${1:-$ROOT/build/render-check}"
 ONLY="${2:-all}"
 case "$ONLY" in
-  all|campaign|rules2|rules3|environments) ;;
+  all|campaign|rules2|rules3|environments|production) ;;
   *) echo "render-check: unknown mode '$ONLY'" >&2; exit 1 ;;
 esac
 STAGE_TICKS=360
@@ -216,6 +216,45 @@ environments() (
   echo "render-check: OK (G7-B1 test fixtures, F6, stale-atlas fault and texture residency)"
 )
 
+production_environments() (
+  cd "$ROOT"
+  local GAME_ROOT="$ROOT/tools/g7_review_sheet"
+  local line name
+  for name in countryside industrial; do
+    line="$(run "$name-worst-case" OK --production-check "$name" \
+      --render-check=scenario:worst_case_r3 --vsync=off | tail -1)"
+    case "$line" in
+      *" environment_checks=4 "*" light_stamp_batches=1 emissive_stamp_batches=1 "*) ;;
+      *) echo "render-check: missing production workload for $name" >&2; exit 1 ;;
+    esac
+    echo "render-check[$name]: $(fields "$line" environment_checks draw_calls canvas_switches light_stamp_batches emissive_stamp_batches)"
+
+    local cmd=("$LOVE" "$GAME_ROOT" --residency "$name")
+    if [[ "$OS" == "Linux" ]]; then
+      cmd=(xvfb-run -a -s "-screen 0 1920x1080x24" "${cmd[@]}")
+    fi
+    if ! run_with_timeout "$TIMEOUT_SECS" "${cmd[@]}" >"$OUT/$name-residency.log" 2>&1 ||
+      ! grep '^G7 RESIDENCY OK ' "$OUT/$name-residency.log"; then
+      cat "$OUT/$name-residency.log" >&2
+      exit 1
+    fi
+  done
+
+  local cmd=("$LOVE" "$GAME_ROOT" --validate-production)
+  if [[ "$OS" == "Linux" ]]; then
+    cmd=(xvfb-run -a -s "-screen 0 1920x1080x24" "${cmd[@]}")
+  fi
+  if ! run_with_timeout "$TIMEOUT_SECS" "${cmd[@]}" >"$OUT/production-art.log" 2>&1 ||
+    ! grep '^G7 PRODUCTION ART OK ' "$OUT/production-art.log"; then
+    cat "$OUT/production-art.log" >&2
+    exit 1
+  fi
+)
+
+if [[ "$ONLY" == "production" ]]; then
+  production_environments
+  exit 0
+fi
 if [[ "$ONLY" == "environments" ]]; then
   environments
   exit 0
@@ -248,4 +287,5 @@ campaign
 rules2
 rules3
 environments
+production_environments
 echo "render-check: OK (5 goldens + F6 through 3 arenas; campaign stage01_win first $STAGE_TICKS ticks + F6 through the stages; missed-event recovery proven; stale cache detected; rules 2: 2 goldens, shovel partial redraw, worst-case frame; rules 3: 2 goldens, the stun tint)"

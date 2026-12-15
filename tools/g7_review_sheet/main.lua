@@ -128,8 +128,58 @@ local function sheet(out, use_fixtures)
   print("G7 SHEET OK " .. #names .. " environments")
 end
 
-local function residency()
-  fixture.install(love, "countryside")
+local function production(out)
+  local hashes = {}
+  local function save(name, bytes)
+    write(out .. "/" .. name, bytes)
+    hashes[#hashes + 1] = sha256(bytes) .. "  " .. name
+  end
+  local function png(c)
+    local pixels = c:newImageData()
+    local bytes = pixels:encode("png"):getString()
+    pixels:release()
+    return bytes
+  end
+  require("tools.g7_review_sheet.production").run(function(name, canvas)
+    save(name .. "-1x.png", png(canvas))
+    local scaled = lg.newCanvas(canvas:getWidth() * 3, canvas:getHeight() * 3, { dpiscale = 1 })
+    lg.setCanvas(scaled)
+    lg.setColor(1, 1, 1, 1)
+    lg.draw(canvas, 0, 0, 0, 3, 3)
+    lg.setCanvas()
+    save(name .. "-3x.png", png(scaled))
+    canvas:release()
+    scaled:release()
+  end, function(name, frames)
+    save(name .. "-animation.png", require("tools.lib.apng").assemble(frames, 1, 10))
+  end)
+  write(out .. "/production.sha256", table.concat(hashes, "\n") .. "\n")
+end
+
+-- Change only the test stage's presentation label. The production atlas
+-- still comes from the actual registered profile and the shipped PNG.
+local function stage02_environment(name)
+  assert(name ~= "classic" and config.ENVIRONMENTS[name], "expected a production environment")
+  local read = love.filesystem.read
+  local serialize = require("src.core.serialize")
+  love.filesystem.read = function(path, ...)
+    if path == "levels/02.lua" then
+      local stage = assert(serialize.decode((read(path))))
+      stage.env = name
+      local bytes = serialize.encode(stage)
+      return bytes, #bytes
+    end
+    return read(path, ...)
+  end
+end
+
+local function residency(name)
+  if name then
+    stage02_environment(name)
+  else
+    fixture.install(love, "countryside")
+  end
+  name = name or "countryside"
   local bot = require("src.app.stage_bot")
   local arena = require("src.app.states.arena")
   local args = require("src.app.args")
@@ -148,7 +198,7 @@ local function residency()
   end
   frame(st)
   local original = measure()
-  assert(switch("f6") == original and st.env == "countryside")
+  assert(switch("f6") == original and st.env == name)
   local lut = render.post_state().lut
   assert(switch("shift_f6") == original and st.env == "classic")
   local _, heap_before = measure()
@@ -182,15 +232,12 @@ local function residency()
   assert(abandoned == original, "abandoned successor retained texture memory")
   assert(warm_successor() == peak)
   local installed = switch("return")
-  assert(
-    installed == original and st.env == "countryside",
-    "installed successor retained old textures"
-  )
+  assert(installed == original and st.env == name, "installed successor retained old textures")
   print(
     (
-      "G7 RESIDENCY OK active_bytes=%d prepared_bytes=%d abandoned_bytes=%d "
+      "G7 RESIDENCY OK environment=%s active_bytes=%d prepared_bytes=%d abandoned_bytes=%d "
       .. "installed_bytes=%d cycle_heap_delta_kib=%.2f"
-    ):format(original, peak, abandoned, installed, heap_after - heap_before)
+    ):format(name, original, peak, abandoned, installed, heap_after - heap_before)
   )
 end
 
@@ -199,8 +246,12 @@ function love.run()
   -- luacheck: push ignore 143
   local argv = love.arg.parseGameArguments(arg)
   -- luacheck: pop
-  if argv[1] == "--check" then
-    fixture.install(love, "countryside")
+  if argv[1] == "--check" or argv[1] == "--production-check" then
+    if argv[1] == "--check" then
+      fixture.install(love, "countryside")
+    else
+      stage02_environment(table.remove(argv, 2))
+    end
     table.remove(argv, 1)
     App.load(argv)
     return function()
@@ -211,9 +262,15 @@ function love.run()
   end
   local ok, err = xpcall(function()
     if argv[1] == "--residency" then
-      residency()
+      residency(argv[2])
+    elseif argv[1] == "--validate-production" then
+      require("tools.g7_review_sheet.production").run()
     else
-      sheet(assert(argv[1], "review-sheet output directory required"), argv[2] == "--fixtures")
+      local out = assert(argv[1], "review-sheet output directory required")
+      sheet(out, argv[2] == "--fixtures")
+      if argv[2] ~= "--fixtures" then
+        production(out)
+      end
     end
   end, debug.traceback)
   if not ok then

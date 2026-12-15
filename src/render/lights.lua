@@ -211,6 +211,21 @@ function M.collect(ls, q)
     end
   end
 
+  -- A steady terrain-mounted source. The lamp box is on solid steel;
+  -- its pool may overlap opaque canopy, like any visible light source.
+  local fixture = q.fixture
+  if fixture then
+    for _, site in ipairs(q.fixtures) do
+      local cx, cy = fx0 + site.x + 3, fy0 + site.y + 2
+      add_light(ls, "lamp", cx, cy, fixture.radius, fixture.steps, false)
+      if q.bloom then
+        local core, halo = fixture.core, fixture.halo
+        add_emissive(ls, "lamp", cx, cy, halo[5], halo, halo[4])
+        add_emissive(ls, "lamp", cx, cy, core[5], core, core[4])
+      end
+    end
+  end
+
   -- the HQ beacon (the showcase decor, a stage's HQ); it goes out when the
   -- HQ is destroyed (G4_PLAN §8)
   local bc = src.beacon
@@ -260,6 +275,17 @@ function M.stamp_set(lighting)
           add(spec, preset)
         end
       end
+    end
+  end
+  for _, environment in pairs(lighting.environments) do
+    local fixture = environment.fixture
+    if fixture then
+      add(
+        { fixture.radius, fixture.steps, fixture.core[5] },
+        { radius_num = 1, radius_den = 1 },
+        true
+      )
+      emissive[fixture.halo[5]] = true
     end
   end
   local radii = {}

@@ -60,10 +60,13 @@ local W, H = pres.CANVAS_W, pres.CANVAS_H
 
 -- ---------------------------------------------------------------- canvases
 
-local function grab(canvas)
-  local data = canvas:newImageData()
+local function pixels_for(data)
   local w, h = data:getDimensions()
   return { data = data, p = ffi.cast("uint8_t*", data:getFFIPointer()), w = w, h = h }
+end
+
+local function grab(canvas)
+  return pixels_for(canvas:newImageData())
 end
 
 local function px(img, x, y)
@@ -799,6 +802,27 @@ local function silhouette_contrast(a, without, pixels, open)
   local med = bg[math.floor(#bg / 2) + 1]
   return contrast(core_lo, out_hi),
     math.max(contrast(core_sum / nc, med), contrast(out_sum / no, med))
+end
+
+-- Shared by the G7 review harness. `background` is the same frame
+-- with the shell sprite hidden but its light and bloom still active.
+function M.projectile_contrast(st, screen, background, b, raw)
+  local atlas = require("src.render.atlas")
+  local pixels = shell_pixels(
+    b,
+    st.world.tick,
+    arena_view.fx_imagedata(),
+    atlas.get(atlas.FX).meta,
+    arena_view.bullet_variant(raw, st.world.tuning)
+  )
+  return silhouette_contrast(
+    { screen = pixels_for(screen) },
+    { screen = pixels_for(background) },
+    pixels,
+    function(x, y)
+      return conceal.classify(st.world.cells, x - FX0, y - FY0, 1, 1) == "visible"
+    end
+  )
 end
 
 local function occlusion_run(label, opts, occ)

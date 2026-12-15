@@ -4,6 +4,8 @@
 -- Pure: works on the list of entry names (`unzip -Z1`).
 -- CLI: tools/check_love_package.lua (run by tools/build_love.sh).
 
+local profiles = require("config.presentation").ENVIRONMENTS
+
 local M = {}
 
 M.REQUIRED = {
@@ -49,6 +51,17 @@ function M.required()
   for _, a in ipairs(M.ATLASES) do
     list[#list + 1] = "assets/sprites/" .. a .. ".png"
     list[#list + 1] = "assets/sprites/" .. a .. ".lua"
+  end
+  local environments = {}
+  for name, profile in pairs(profiles) do
+    if name ~= "classic" then
+      environments[#environments + 1] = profile.terrain
+    end
+  end
+  table.sort(environments)
+  for _, path in ipairs(environments) do
+    list[#list + 1] = path
+    list[#list + 1] = assert(path:match("^(.*)%.lua$")) .. ".png"
   end
   for _, s in ipairs(M.SHADERS) do
     list[#list + 1] = "src/render/shaders/" .. s .. ".glsl"

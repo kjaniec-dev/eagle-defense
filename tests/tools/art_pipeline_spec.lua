@@ -494,6 +494,10 @@ describe("artrules detects violations (non-vacuous)", function()
     assert.are.same({ "water1", "water2", "water3" }, artrules.APPROVED_HUE_EXCEPTIONS[2].colors)
     assert.is_table(artrules.hue_exception(decl, "brick", "brick1", "powerup_red"))
     assert.is_table(artrules.hue_exception(decl, "shore", "water3", "enemy_steel"))
+    assert.is_table(
+      artrules.hue_exception(decl, "shore", "water3", "enemy_steel", "terrain_industrial")
+    )
+    assert.is_nil(artrules.hue_exception(decl, "shore", "water3", "enemy_steel", "other"))
     -- outside the scope: another sprite, colour or band is not covered
     assert.is_nil(artrules.hue_exception(decl, "steel", "brick1", "powerup_red"))
     assert.is_nil(artrules.hue_exception(decl, "brick", "water1", "powerup_red"))
@@ -685,7 +689,10 @@ describe("G5 items atlas (WP6a, G5_PLAN §8.3)", function()
   end
 
   it("is the fifth atlas and the four frozen baselines stay pinned", function()
-    assert.are.same({ "units", "terrain", "fx", "ui", "items" }, out.order)
+    assert.are.same(
+      { "units", "terrain", "fx", "ui", "items", "terrain_countryside", "terrain_industrial" },
+      out.order
+    )
     local spec = assert(serialize.decode(read("art/src/atlases.lua")))
     assert.are.equal(
       "31473cca6e45dc99e9a0b349fc18658648061d889427199bca4c9e27a1e20aee",
@@ -704,6 +711,8 @@ describe("G5 items atlas (WP6a, G5_PLAN §8.3)", function()
       spec.atlases.ui.frozen_rgba_sha256
     )
     assert.is_nil(spec.atlases.items.frozen_rgba_sha256)
+    assert.is_nil(spec.atlases.terrain_countryside.frozen_rgba_sha256)
+    assert.is_nil(spec.atlases.terrain_industrial.frozen_rgba_sha256)
   end)
 
   it("rebuilds identically and matches the committed quad metadata", function()

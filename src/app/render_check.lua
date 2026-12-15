@@ -244,6 +244,11 @@ local function free_cells(st)
     -- decor (the showcase HQ emblem) covers its box in canvas pixels
     mark_box(dc.x - pres.FIELD_X, dc.y - pres.FIELD_Y, dc.w, dc.h)
   end
+  for _, site in ipairs(p.terrain.fixtures) do
+    -- The 6px fixture straddles the middle of its four supporting cells.
+    local i = site.index
+    busy[i], busy[i + 1], busy[i + N], busy[i + N + 1] = true, true, true, true
+  end
   if w.prog then
     -- G5: the uncollected power-up covers its tile; the Shovel warning
     -- covers exactly the enclosure cells that are steel in a `steel` block
