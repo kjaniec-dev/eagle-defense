@@ -1,7 +1,7 @@
 -- Atlas layout for `love tools/build_sprites` (G3-D1). Data only.
 -- Each atlas lists its sources (paths under art/src/) in packing order.
 return {
-  order = { "units", "terrain", "fx", "ui", "items" },
+  order = { "units", "terrain", "fx", "ui", "items", "terrain_countryside", "terrain_industrial" },
   atlases = {
     units = {
       width = 256,
@@ -36,6 +36,8 @@ return {
       frozen_rgba_sha256 = "8a3d355b7e8ce5cc0db5329b1cd61226f2d84f191f66052a40db750909631845",
       sources = { "ui.lua" },
     },
+    terrain_countryside = { width = 1024, sources = { "terrain_countryside.lua" } },
+    terrain_industrial = { width = 1024, sources = { "terrain_industrial.lua" } },
     -- G5 items atlas (power-up icons, shield overlay, HUD effect icons).
     -- Not frozen: the G5 art review may change it (G5_PLAN §8.7).
     items = {

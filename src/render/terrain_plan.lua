@@ -188,6 +188,56 @@ local function base(code, c, r, variant)
   return "ground", variant, 1, x, y -- empty and forest (the canopy is a layer above)
 end
 
+-- V4. Each candidate is an aligned, complete steel plate in live terrain.
+-- A stable hash ranks candidates before enforcing Euclidean separation.
+function M.fixtures(cells, rule)
+  local sites = {}
+  for r = 0, M.N - 2, 2 do
+    for c = 0, M.N - 2, 2 do
+      if
+        at(cells, c, r) == C.steel
+        and at(cells, c + 1, r) == C.steel
+        and at(cells, c, r + 1) == C.steel
+        and at(cells, c + 1, r + 1) == C.steel
+      then
+        sites[#sites + 1] = {
+          x = c * M.CELL + 3,
+          y = r * M.CELL + 3,
+          rank = M.hash(c, r, 47, 999983),
+          index = r * M.N + c + 1,
+        }
+      end
+    end
+  end
+  table.sort(sites, function(a, b)
+    return a.rank < b.rank or (a.rank == b.rank and a.index < b.index)
+  end)
+  local picked, spacing2 = {}, rule.spacing * rule.spacing
+  for _, site in ipairs(sites) do
+    local clear = true
+    for _, prior in ipairs(picked) do
+      local dx, dy = site.x - prior.x, site.y - prior.y
+      if dx * dx + dy * dy < spacing2 then
+        clear = false
+        break
+      end
+    end
+    if clear then
+      picked[#picked + 1] = site
+      if #picked == rule.cap then
+        break
+      end
+    end
+  end
+  return picked
+end
+
+function M.fixture_ops(list, sites, sprite, variant)
+  for _, site in ipairs(sites) do
+    op(list, sprite, variant, 1, 0, 0, 6, 6, site.x, site.y)
+  end
+end
+
 -- Wall shadows on a ground or ice cell (walls shade right and down).
 local function shadows(list, cells, c, r, surface, x, y)
   local w = WALL[at(cells, c - 1, r) or -1]

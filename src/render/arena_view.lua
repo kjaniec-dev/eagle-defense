@@ -494,6 +494,8 @@ local function collect_lights(d)
     bullets = bullets,
     fx = d.p.fx,
     decor = d.p.decor,
+    fixtures = d.p.terrain.fixtures,
+    fixture = d.p.terrain.profile.fixtures and d.p.lighting.fixture,
     tick = d.w.tick,
     flash = d.p.fx.flash,
     preset = lighting.presets[s.preset] or lighting.presets[lighting.default],
@@ -513,7 +515,9 @@ local light_bullets = {}
 function M.draw_unlit(d, img)
   local lg, st = d.lg, d.p.fx
   for _, p in ipairs(st.pool) do
-    if p.on and lights.LIT_SPRITES[p.sprite] and p.layer ~= "none" then
+    -- A hidden source can still have a below-canopy visual. Neutralising
+    -- its light texels would reveal that silhouette at negative ambient.
+    if p.on and not p.concealed and lights.LIT_SPRITES[p.sprite] and p.layer ~= "none" then
       local f = fx.draw_frame(st, p)
       if f then
         local x, y = fx.position(p)

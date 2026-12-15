@@ -65,7 +65,15 @@ return {
   environments = {
     classic = { ambient = 0 },
     countryside = { ambient = 0 },
-    industrial = { ambient = 0 },
+    industrial = {
+      ambient = 0,
+      fixture = {
+        radius = 36,
+        steps = 1,
+        core = { 246 / 255, 197 / 255, 62 / 255, 0.42, 1 }, -- gold4
+        halo = { 240 / 255, 132 / 255, 36 / 255, 0.20, 2 }, -- orange
+      },
+    },
     winter = { ambient = 0 },
     stronghold = { ambient = -1 },
   },

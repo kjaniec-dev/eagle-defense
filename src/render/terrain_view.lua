@@ -59,6 +59,7 @@ function M.new(cells, opts)
     stats = { full = 0, partial = 0, recovered = 0, cells_redrawn = 0 },
     no_recovery = opts.fault_no_recovery == true,
     anim_tick = nil,
+    fixtures = {},
     canvas = old and old.canvas,
     canopy = old and old.canopy,
     batch = old and old.batch,
@@ -128,6 +129,9 @@ local function full(view, lg, cells, keep)
     lg.setCanvas(prev)
   end
   view.drawn = copy(cells)
+  if view.profile.fixtures then
+    view.fixtures = plan.fixtures(cells, view.profile.fixtures)
+  end
   view.dirty = {}
   view.stats.full = view.stats.full + 1
 end
@@ -163,6 +167,9 @@ local function partial(view, lg, cells, keep)
     lg.setCanvas(prev)
   end
   view.dirty = {}
+  if view.profile.fixtures then
+    view.fixtures = plan.fixtures(cells, view.profile.fixtures)
+  end
   view.stats.partial = view.stats.partial + 1
   view.stats.cells_redrawn = view.stats.cells_redrawn + #list
 end
@@ -202,7 +209,12 @@ function M.draw_animated(view, lg, cells, tick, x, y, warn)
     or view.anim_warn ~= on
   then
     view.anim:clear()
-    add_ops(view, view.anim, plan.animated_ops(cells, tick, nil, view.profile.variant))
+    local ops = plan.animated_ops(cells, tick, nil, view.profile.variant)
+    local rule = view.profile.fixtures
+    if rule then
+      plan.fixture_ops(ops, view.fixtures, rule.sprite, view.profile.variant)
+    end
+    add_ops(view, view.anim, ops)
     if on then
       add_ops(view, view.anim, plan.warning_ops(cells, warn.blocks, nil, view.profile.variant))
     end

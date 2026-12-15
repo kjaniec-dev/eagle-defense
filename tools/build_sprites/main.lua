@@ -214,6 +214,11 @@ local function cmd_check()
   for _, line in ipairs(report.lines) do
     print("art-check: " .. line)
   end
+  local environments = require("tools.lib.environment_art").check(out, read(lightlut.PATH))
+  add(environments.problems)
+  for _, line in ipairs(environments.lines) do
+    print("art-check: " .. line)
+  end
   if #problems > 0 then
     for _, p in ipairs(problems) do
       io.stderr:write("art-check: FAIL ", p, "\n")

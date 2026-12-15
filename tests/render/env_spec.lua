@@ -22,11 +22,12 @@ local ground = meta.sprites.ground
 ground.rects.fixture, ground.rects.classic = ground.rects.classic, nil
 
 describe("environment resources in the stage flow", function()
-  local stub, restore, seed
+  local stub, restore, seed, original
 
   before_each(function()
     seed, arena.SEED = arena.SEED, campaign.CHAIN_SEED
     stub, restore = gfx.install()
+    original = profiles.countryside
     profiles.countryside = { terrain = FIXTURE, variant = "fixture" }
     local read, new_image = stub.love.filesystem.read, stub.love.graphics.newImage
     stub.love.filesystem.read = function(path)
@@ -60,7 +61,7 @@ describe("environment resources in the stage flow", function()
   end)
 
   after_each(function()
-    profiles.countryside = nil
+    profiles.countryside = original
     restore()
     arena.SEED = seed
   end)
