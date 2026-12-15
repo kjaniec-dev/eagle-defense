@@ -201,18 +201,20 @@ end
 -- Draws the animated layer (water, foam, glints) for `tick` at (x, y).
 -- `warn` (optional, src/render/progress_fx.lua shovel_warning): while
 -- `warn.on` the brick look covers the steel enclosure cells.
-function M.draw_animated(view, lg, cells, tick, x, y, warn)
+function M.draw_animated(view, lg, cells, tick, x, y, warn, flash)
   local on = warn ~= nil and warn.on
+  local rule = view.profile.fixtures
+  local fixture_frame = plan.fixture_frame(rule, tick, flash)
   if
     view.anim_tick ~= tick
     or view.anim_cells ~= view.stats.full + view.stats.partial
     or view.anim_warn ~= on
+    or view.anim_fixture_frame ~= fixture_frame
   then
     view.anim:clear()
     local ops = plan.animated_ops(cells, tick, nil, view.profile.variant)
-    local rule = view.profile.fixtures
     if rule then
-      plan.fixture_ops(ops, view.fixtures, rule.sprite, view.profile.variant)
+      plan.fixture_ops(ops, view.fixtures, rule.sprite, view.profile.variant, fixture_frame)
     end
     add_ops(view, view.anim, ops)
     if on then
@@ -221,6 +223,7 @@ function M.draw_animated(view, lg, cells, tick, x, y, warn)
     view.anim_tick = tick
     view.anim_cells = view.stats.full + view.stats.partial
     view.anim_warn = on
+    view.anim_fixture_frame = fixture_frame
   end
   lg.draw(view.anim, x, y)
 end

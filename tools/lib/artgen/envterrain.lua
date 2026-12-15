@@ -177,7 +177,16 @@ function M.brick(spec, c)
       -- The shadow below the face and its dark joint form the 2px mortar.
       fill(g, x, y, 11, 4, b3)
       fill(g, x, y + 4, 11, 1, b2)
-      if rural then
+      if spec.style == "winter" then
+        fill(g, x, y, 11, 1, b5)
+        fill(g, x + 1, y + 1, 7, 1, b4)
+        put(g, x + 8 + kind % 3, y + 2, b2)
+      elseif spec.style == "stronghold" then
+        fill(g, x + 1, y, 8, 1, b5)
+        fill(g, x, y + 1, 2, 3, b2)
+        fill(g, x + 3, y + 1, 6 - kind % 3, 1, b4)
+        put(g, x + 5 + kind % 4, y + 3, b2)
+      elseif rural then
         fill(g, x + 1, y, 6 + kind % 5, 1, b5)
         fill(g, x + 1, y + 1, 3 + kind % 5, 1, b4)
         fill(g, x + 8, y + 2, 3, 2, kind < 5 and b2 or b4)
@@ -198,8 +207,11 @@ end
 function M.steel(spec, c)
   local rural = spec.style == "countryside"
   local P, out = c.P, {}
-  local face, frame = P(rural and "metal4" or "metal5"), P(rural and "metal3" or "metal4")
-  local bevel, white = P(rural and "metal5" or "steel4"), P("steel5")
+  local farm_or_cold = rural or spec.style == "winter"
+  local face, frame =
+    P(farm_or_cold and "metal4" or "metal5"), P(farm_or_cold and "metal3" or "metal4")
+  local bevel, white =
+    P(farm_or_cold and "metal5" or "steel4"), P(spec.style == "winter" and "metal5" or "steel5")
   for i = 0, spec.frames - 1 do
     local g = grid(12, 12, frame)
     fill(g, 1, 1, 10, 10, face)
@@ -214,7 +226,20 @@ function M.steel(spec, c)
         put(g, x + 1, y - 1, bevel)
       end
     end
-    if rural then
+    if spec.style == "winter" then
+      fill(g, 4, 4, 5, 1, frame)
+      fill(g, 4, 5, 3 + i % 2, 1, bevel)
+      put(g, 8 - i, 7, frame)
+    elseif spec.style == "stronghold" then
+      fill(g, 3, 6, 6, 2, frame)
+      fill(g, 3, 5, 6, 1, bevel)
+      for _, x in ipairs({ 2, 9 }) do
+        for _, y in ipairs({ 2, 9 }) do
+          put(g, x, y + 1, P("ink"))
+          put(g, x + 1, y, frame)
+        end
+      end
+    elseif rural then
       fill(g, 3, 4 + i, 3 + i, 1, bevel)
       fill(g, 4 + i, 8, 3, 1, frame)
     else
@@ -239,7 +264,11 @@ function M.water(spec, c)
       local bend = math.floor(value(x, y, 38, spec.seed) / (rural and 14 or 42))
       local streak = (y + bend) % (rural and 11 or 13)
       local wash = value(x, y, 12, spec.seed + 1)
-      if depth < 76 and wash < 186 then
+      if spec.style == "winter" and (wash < 145 or (streak >= 3 and streak <= 8)) then
+        put(g, x, y, deep)
+      elseif spec.style == "stronghold" and streak > 4 and streak < 8 and wash < 142 then
+        put(g, x, y, deep)
+      elseif depth < 76 and wash < 186 then
         put(g, x, y, deep)
       elseif (streak == 1 or streak == 2) and wash > 123 then
         put(g, x, y, ripple)
@@ -272,7 +301,19 @@ function M.shore(spec, c)
     local kind = math.floor(im.frame / plan.FOAM_PHASES)
     local side = im.variant
     if #side == 1 then
-      if rural then
+      if spec.style == "winter" then
+        -- Snow shelf inside the outer wet-cell edge and periodically
+        -- broken inlets. The luminous crest stays on the water side.
+        for a = 0, 5 do
+          local x, y = bank_xy(side, a, 0)
+          local wet = (a + kind * 2) % 7 == 4
+          put(im.grid, x, y, wet and mid or P("steel5"))
+          local x1, y1 = bank_xy(side, a, 1)
+          put(im.grid, x1, y1, wet and dark or P("ice2"))
+          local x2, y2 = bank_xy(side, a, 2)
+          put(im.grid, x2, y2, (phase + a) % 8 == 3 and foam or 0)
+        end
+      elseif rural then
         -- A small cluster of reed stems bends inside the bank, confined
         -- to the darker north/west edge of the wet cell.
         if side == "n" or side == "w" then
@@ -310,7 +351,14 @@ function M.water_crest(spec, c)
     for phase = 0, 2 do
       local g = grid(spec.w, spec.h)
       local first = phase == 0 and 1 or 0
-      fill(g, first, 0, length - first, 1, c.P(phase == 0 and "water4" or "water5"))
+      fill(
+        g,
+        first,
+        0,
+        length - first,
+        1,
+        c.P((phase == 0 or spec.style == "winter") and "water4" or "water5")
+      )
       if phase == 2 then
         fill(g, 2, 0, math.min(2, length - 2), 1, c.P("foam"))
       end
@@ -413,6 +461,198 @@ function M.lamp(spec, c)
     end
   end
   return image(spec, g)
+end
+
+-- Packed snow in lee banks and wind-sculpted tongues. Each shaded band
+-- breaks into thin contours on its lit side, leaving broad quiet snow.
+function M.winter(spec, c)
+  local P, seed = c.P, spec.seed
+  local g = grid(spec.w, spec.h, P("steel5"))
+  local drift, packed = P("steel4"), P("steel3")
+  for y = 0, g.h - 1 do
+    for x = 0, g.w - 1 do
+      local cloud = value(x, y, 56, seed)
+      local bend = math.floor(value(x, y, 50, seed + 1) / 10)
+      local sweep = (y + bend + math.floor(x / 14)) % 14
+      if cloud > 129 and (sweep == 0 or (sweep == 1 and (x + y) % 2 == 0)) then
+        put(g, x, y, drift)
+      elseif cloud > 180 and sweep == 4 and x % 4 ~= 0 then
+        put(g, x, y, drift)
+      elseif cloud > 158 and rand(x, y, seed, 181) == 0 then
+        put(g, x, y, P("white"))
+      end
+    end
+  end
+  for _, trail in ipairs(spec.trails) do
+    for i = 0, trail[3] do
+      local x = trail[1] + i * trail[4]
+      local y = trail[2] + i * trail[5] + math.floor(i * i / 22)
+      local side = i % 2
+      put(g, x + side * 4, y - side * 3, packed)
+      put(g, x + side * 4 + 1, y - side * 3, drift)
+      put(g, x + side * 4, y - side * 3 + 1, drift)
+    end
+  end
+  for _, post in ipairs(spec.posts) do
+    local x, y = post[1], post[2]
+    fill(g, x, y, 2, 4, P("metal3"))
+    fill(g, x + 1, y + 3, 3, 1, P("ink"))
+    put(g, x, y - 1, P("white"))
+  end
+  return image(spec, g)
+end
+
+function M.stronghold(spec, c)
+  local P, seed = c.P, spec.seed
+  local g = grid(spec.w, spec.h, P("asph2"))
+  local seam, earth, worn = P("asph1"), P("gold1"), P("asph3")
+  local top, row = -3, 0
+  while top < g.h do
+    local height = spec.pitches[row % #spec.pitches + 1]
+    local x, column = -2 - row % 3 * 4, 0
+    while x < g.w do
+      local width = spec.pitches[(2 * row + column) % #spec.pitches + 1]
+      local ash = value(x, top, 43, seed)
+      local ruined = ash < 77
+      local lip = ash > 140 and worn or seam
+      if ruined then
+        -- Scorched silt spreads past the original stone outline. The pale
+        -- exposed aggregate is a short broken edge, never a wall course.
+        local color = ash < 63 and earth or seam
+        for dy = 1, height - 2 do
+          for dx = 1, width - 2 do
+            local edge = math.min(dx, dy, width - 1 - dx, height - 1 - dy)
+            if edge + rand(x + dx, top + dy, seed + 1, 4) > 4 then
+              put(g, x + dx, top + dy, color)
+            end
+          end
+        end
+        fill(g, x + 3, top + 2, 2 + column % 3, 1, lip)
+      else
+        fill(g, x, top + 1, 1, height - 2, seam)
+        fill(g, x + 1, top, width - 1, 1, seam)
+        fill(g, x + 2, top + 1, width - 4, 1, lip)
+        if ash > 156 then
+          put(g, x + width - 3, top + height - 3, worn)
+          fill(g, x + width - 5, top + height - 2, 3, 1, seam)
+        end
+      end
+      x, column = x + width, column + 1
+    end
+    top, row = top + height, row + 1
+  end
+  for _, pile in ipairs(spec.rubble) do
+    local x, y = pile[1], pile[2]
+    for i = 0, 7 do
+      local dx, dy = rand(i, x, seed, 29) - 14, rand(i, y, seed, 19) - 9
+      local size = 2 + rand(i, x, seed + 1, 3)
+      local color = i % 3 == 0 and P("metal3") or seam
+      fill(g, x + dx, y + dy, size, 1, color)
+      fill(g, x + dx + 1, y + dy + 1, size - 1, 1, color)
+    end
+    put(g, x + 3, y - 1, P("gold2"))
+    put(g, x - 5, y + 7, P("gold2"))
+  end
+  for _, grate in ipairs(spec.grates) do
+    local x, y = grate[1], grate[2]
+    fill(g, x, y, 6, 4, P("ink"))
+    fill(g, x + 1, y + 1, 4, 1, P("metal3"))
+    fill(g, x + 1, y + 3, 4, 1, P("metal3"))
+  end
+  return image(spec, g)
+end
+
+function M.sheet_ice(spec, c)
+  local P, seed = c.P, spec.seed
+  local g = grid(spec.w, spec.h, P("ice2"))
+  for y = 0, g.h - 1 do
+    for x = 0, g.w - 1 do
+      local angle = x + y * 2
+      local cloud = value(x, y, 61, seed)
+      if (angle % 67 < 11 and cloud > 88) or (angle % 83 == 0 and cloud > 121) then
+        put(g, x, y, P("ice3"))
+      end
+    end
+  end
+  for _, split in ipairs(spec.splits) do
+    local x, y, dx, dy = unpack(split)
+    local function crack(px, py)
+      put(g, px, py, P("water5"))
+      put(g, px, py + 1, P("ice3"))
+    end
+    line(x, y, x + dx, y + dy, crack)
+    line(x + dx, y + dy, x + dx + 12, y + dy - 7, crack)
+    line(x + dx, y + dy, x + dx + 5, y + dy + 10, crack)
+  end
+  return image(spec, g)
+end
+
+function M.snow_rim(spec, c)
+  local out = classic.ice_edge(spec, c)
+  for _, im in ipairs(out) do
+    im.grid = grid(spec.w, spec.h)
+    for a = 0, 5 do
+      local x, y = bank_xy(im.variant, a, 0)
+      put(im.grid, x, y, c.P("ink"))
+    end
+    for a = 1, 4 do
+      local x, y = bank_xy(im.variant, a, 1)
+      put(im.grid, x, y, c.P("ice3"))
+    end
+  end
+  return out
+end
+
+function M.conifers(spec, c)
+  local P, seed = c.P, spec.seed
+  local g = grid(spec.w, spec.h, P("leaf2"))
+  -- Staggered crowns with toothed boughs and snow only on lit tips.
+  -- Each row keeps the snow shallow and broken across the needles.
+  for row = -1, 22 do
+    for col = -1, 18 do
+      local x = col * 17 + row % 2 * 8 + rand(col, row, seed, 9)
+      local y = row * 15 + rand(col, row, seed + 1, 8)
+      local stature = rand(col, row, seed + 2, 3)
+      for tier = 0, 2 do
+        local tip, reach = y + tier * 4, 3 + tier + stature
+        for dy = 0, 5 + stature do
+          local width = math.floor(dy * reach / (5 + stature))
+          fill(g, x - width, tip + dy, 2 * width + 1, 1, P("leaf1"))
+          fill(g, x - width, tip + dy, width + 2, 1, P("leaf3"))
+          if dy >= 2 and dy <= 4 then
+            local breadth = math.min(width + 1, 2 + (tier + stature + dy) % 3)
+            fill(g, x - width, tip + dy, breadth, 1, P("steel5"))
+            put(g, x - width, tip + dy, P(dy == 2 and "white" or "steel5"))
+            put(g, x - width + breadth, tip + dy, P("leaf4"))
+          end
+        end
+      end
+    end
+  end
+  return image(spec, g)
+end
+
+function M.brazier(spec, c)
+  local out = {}
+  local P = c.P
+  local roles = {
+    ["#"] = P("ink"),
+    d = P("metal4"),
+    s = P("metal5"),
+    e = P("brick3"),
+    f = P("brick5"),
+    h = P("gold2"),
+  }
+  for i, rows in ipairs(spec.poses) do
+    local g = grid(spec.w, spec.h)
+    for y, row in ipairs(rows) do
+      for x = 1, #row do
+        put(g, x - 1, y - 1, roles[row:sub(x, x)] or 0)
+      end
+    end
+    out[#out + 1] = { variant = spec.style, frame = i - 1, grid = g }
+  end
+  return out
 end
 
 return M

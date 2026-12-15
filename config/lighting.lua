@@ -75,7 +75,16 @@ return {
       },
     },
     winter = { ambient = 0 },
-    stronghold = { ambient = -1 },
+    stronghold = {
+      ambient = -1,
+      fixture = {
+        radius = 36,
+        steps = 1,
+        period = 32,
+        core = { 240 / 255, 132 / 255, 36 / 255, 0.38, 1 }, -- orange
+        halo = { 207 / 255, 58 / 255, 44 / 255, 0.18, 2 }, -- red
+      },
+    },
   },
 
   -- bloom level weights (1/4, 1/8) for the bloom_add shader

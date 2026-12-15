@@ -1,6 +1,9 @@
 -- luacheck: std luajit+love, globals love
 local scene = require("tools.art_review_sheet.scenes")
 local layouts = require("tests.fixtures.g7.b2_battlefields")
+for name, data in pairs(require("tests.fixtures.g7.b3_battlefields")) do
+  layouts[name] = data
+end
 local config = require("config.presentation")
 local arena = require("src.app.states.arena")
 local env = require("src.render.env")
@@ -16,7 +19,7 @@ local M = {}
 local lg = love.graphics
 local X, Y, F = config.FIELD_X, config.FIELD_Y, config.FIELD_PX
 local C = scene.CODE
-local ENVS = { "countryside", "industrial" }
+local ENVS = { "classic", "countryside", "industrial", "winter", "stronghold" }
 local MATERIALS = { "water", "ice", "brick", "steel", "forest" }
 local IDLE = replay.decode_frame("......")
 
@@ -112,31 +115,35 @@ end
 local function representative(name)
   local w = fresh(name)
   space(w)
-  st.stage_name = name == "countryside" and "Mill Pond" or "Cooling Yard"
+  local review = layouts[name]
+  st.stage_name = review.title or (name == "countryside" and "Mill Pond" or "Cooling Yard")
   for _, material in ipairs(MATERIALS) do
-    for _, r in ipairs(layouts[name][material]) do
+    for _, r in ipairs(review[material]) do
       scene.fill(w, r[1] * 24, r[2] * 24, (r[1] + r[3]) * 24, (r[2] + r[4]) * 24, C[material])
     end
   end
-  local positions = name == "countryside"
-      and {
-        { 83, 246 },
-        { 179, 233 },
-        { 38, 13 },
-        { 180, 82 },
-        { 192, 156 },
-        { 121, 177 },
-        { 197, 200 },
+  local positions = review.positions
+    or (
+      name == "countryside"
+        and {
+          { 83, 246 },
+          { 179, 233 },
+          { 38, 13 },
+          { 180, 82 },
+          { 192, 156 },
+          { 121, 177 },
+          { 197, 200 },
+        }
+      or {
+        { 83, 219 },
+        { 158, 234 },
+        { 126, 48 },
+        { 180, 123 },
+        { 57, 143 },
+        { 199, 186 },
+        { 177, 198 },
       }
-    or {
-      { 83, 219 },
-      { 158, 234 },
-      { 126, 48 },
-      { 180, 123 },
-      { 57, 143 },
-      { 199, 186 },
-      { 177, 198 },
-    }
+    )
   for i = 1, 2 do
     local p = scene.player(w, i)
     p.present, p.level, p.facing = true, i == 1 and 2 or 1, i == 1 and "up" or "left"
@@ -236,7 +243,7 @@ local function validate_matrix(name, mode, bg, write_panel)
   local w = fresh(name)
   space(w)
   settings(mode)
-  local y = (bg == "dirt" or bg == "seams") and 60 or 134
+  local y = bg == "ground" and 134 or bg == "ice" and 134 or 60
   local columns, clock = seed_matrix(w, bg, y)
   clock.present = false
   local shown = capture()
@@ -334,51 +341,76 @@ local function concealment(name, mode, flash, record)
   partial:release()
 end
 
-local function fixture_removal()
-  local w = fresh("industrial")
+local function fixture_removal(name, material)
+  local w = fresh(name)
   space(w)
-  scene.fill(w, 96, 108, 108, 120, C.steel)
+  scene.fill(w, 96, 108, 108, 120, material)
   scene.fill(w, 108, 84, 180, 144, C.forest)
+  local kind = config.ENVIRONMENTS[name].fixtures.sprite
   settings("balanced")
   local b = capture()
   local site = assert(st.pres.terrain.fixtures[1])
   assert(#st.pres.terrain.fixtures == 1)
   local function count()
-    local n, e = 0, 0
+    local n, e, steps = 0, 0, 0
     local stamps = view.post_state().ls
     for i = 1, stamps.n do
-      local l = stamps.lights[i]
-      if l.kind == "lamp" then
-        assert(l.s == 1 and l.r == 18)
-        n = n + 1
+      local light = stamps.lights[i]
+      if light.kind == kind then
+        assert(light.r == 18)
+        n, steps = n + 1, light.s
       end
     end
     for i = 1, stamps.ne do
-      if stamps.emissive[i].kind == "lamp" then
+      if stamps.emissive[i].kind == kind then
         e = e + 1
       end
     end
-    return n, e
+    return n, e, steps
   end
   for _, flash in ipairs(scene.FLASH_MODES) do
     settings("cinematic", flash)
-    capture():release()
-    local n, e = count()
-    assert(n == 1 and e == 2, "one steady fixture required in " .. flash)
+    for _, tick in ipairs({ 96, 112 }) do
+      w.tick = tick
+      capture():release()
+      local n, e, steps = count()
+      local want = kind == "brazier" and flash == "full" and tick == 96 and 2 or 1
+      assert(n == 1 and e == 2 and steps == want, kind .. " light profile in " .. flash)
+    end
+  end
+  if kind == "brazier" then
+    for _, mode in ipairs({ "balanced", "cinematic" }) do
+      settings(mode)
+      capture():release()
+      local light = view.post_state().light:newImageData()
+      local r = light:getPixel(X / 2 + 5, Y / 2 + 5)
+      light:release()
+      assert(math.floor(r * 255 + 0.5) == 96, "Stronghold ambient must clamp to one step down")
+    end
+    local function sprite(tick, flash)
+      w.tick = tick
+      settings("post off", flash)
+      local frame = capture()
+      local pixels = patch_bytes(frame, X + site.x, Y + site.y, 6, 6)
+      frame:release()
+      return pixels
+    end
+    local a, mid, c = sprite(108, "reduced"), sprite(120, "reduced"), sprite(132, "reduced")
+    assert(a ~= mid and mid ~= c and a ~= c, "reduced brazier must show three poses")
+    local off = sprite(132, "off")
+    assert(off == a and off == sprite(120, "off"), "flash off must freeze the flame at pose zero")
+    assert(mid == sprite(120, "full"), "full flash uses the same flame sequence as reduced")
   end
   settings("balanced", "full")
   bullet(w, 20, site.x + 1, site.y + 10, "power", "up")
   st:tick(IDLE)
   local a = capture()
-  assert(
-    w.cells[site.index] == C.empty and #st.pres.terrain.fixtures == 0,
-    "steel destruction retained lamp"
-  )
+  assert(#st.pres.terrain.fixtures == 0, "destroyed terrain retained " .. kind)
   local n, e = count()
-  assert(n == 0 and e == 0, "orphan lamp stamp")
+  assert(n == 0 and e == 0, "orphan " .. kind .. " stamp")
   assert(
     visibly_changed(a, b, X + site.x - 3, Y + site.y - 3, 12) >= 36,
-    "lamp destruction has no rendered effect"
+    kind .. " destruction has no rendered effect"
   )
   return b, a, site
 end
@@ -416,6 +448,10 @@ local function projectiles(name, mode, flash, record)
     st.probe = nil
     local b = layout.build(w, 24, X, Y).bullets[1]
     local c, p = contrast(st, full, bg, b, raw)
+    if i == 1 and name == "winter" and mode == "balanced" then
+      local _, hidden = contrast(st, bg, bg, b, raw)
+      assert(not hidden or hidden == 0, "C1 credited a missing shell on illuminated snow")
+    end
     assert(
       c and c >= 7 and p >= 4.5,
       ("%s %s %s projectile at %d,%d %.2f / %.2f"):format(
@@ -478,9 +514,79 @@ local function paste(canvas, img, sx, sy, w, h, x, y, scale)
   quad:release()
 end
 
+local function winter_surface(output)
+  local w = fresh("winter")
+  space(w)
+  scene.fill(w, 96, 96, 144, 144, C.ice)
+  scene.fill(w, 144, 96, 168, 144, C.steel)
+  local angles = { "post off", "balanced", "cinematic" }
+  local sheet = output and panel(596, 153, "WINTER SURFACES / 24 PX TILES")
+  local function matches(img, x, y, name)
+    local r, g, b = img:getPixel(X + x, Y + y)
+    local color = require("src.render.palette").get().rgb[name]
+    return math.floor(r * 255 + 0.5) == color[1]
+      and math.floor(g * 255 + 0.5) == color[2]
+      and math.floor(b * 255 + 0.5) == color[3]
+  end
+  for i, mode in ipairs(angles) do
+    settings(mode)
+    local ground = capture()
+    if mode == "post off" then
+      for y = 96, 143 do
+        assert(matches(ground, 96, y, "ink"), "render lost a snow-facing ink rim pixel")
+      end
+      for y = 97, 142, 6 do
+        assert(matches(ground, 97, y, "ice3"), "render lost a snow-facing bevel")
+      end
+    end
+    ground:release()
+    if sheet then
+      local x = 8 + (i - 1) * 196
+      caption(sheet, mode .. " / snow, ice, steel", x, 28)
+      bullet(w, 20, 84, 121, "player")
+      scene.powerup(w, "clock", 116, 113)
+      local actual = capture()
+      paste(sheet, actual, X + 74, Y + 92, 102, 54, x, 48, 1)
+      actual:release()
+      w.bullets, w.prog.powerup = {}, nil
+    end
+  end
+  if sheet then
+    caption(sheet, "Natural-size crops. The dark ice rim follows the snow boundary.", 8, 118)
+    output("winter-surface-test", sheet)
+  end
+end
+
+local function brazier_sheet(output)
+  local w = fresh("stronghold")
+  space(w)
+  scene.fill(w, 96, 108, 108, 120, C.brick)
+  scene.fill(w, 108, 84, 180, 144, C.forest)
+  local sheet = panel(588, 280, "STRONGHOLD BRAZIER / POSES AND LIGHT")
+  for row, flash in ipairs(scene.FLASH_MODES) do
+    settings("balanced", flash)
+    for col, tick in ipairs({ 108, 120, 132, 144 }) do
+      local x, y = 8 + (col - 1) * 145, 28 + (row - 1) * 81
+      w.tick = tick
+      local image = capture()
+      caption(sheet, ("%s / tick %d"):format(flash, tick), x, y)
+      paste(sheet, image, X + 73, Y + 98, 68, 32, x, y + 18, 2)
+      image:release()
+    end
+  end
+  output("stronghold-brazier", sheet)
+end
+
 local function sprites(name, output)
   local panel_canvas = output and panel(650, 504, name:upper() .. " READABILITY")
-  local bgs = { "ground", name == "countryside" and "dirt" or "seams", "ice" }
+  local alternate = {
+    classic = "asphalt",
+    countryside = "dirt",
+    industrial = "seams",
+    winter = "drifts",
+    stronghold = "flagstones and earth",
+  }
+  local bgs = { "ground", alternate[name], "ice" }
   if panel_canvas then
     caption(panel_canvas, "P1 levels 0–3 / P2 / Sentinel / Wasp / Hammer / Bastion", 8, 24)
     caption(panel_canvas, "Bastion 1–3 / Carrier / Shield / Stun / Clock / Power-up / HQ", 8, 41)
@@ -517,7 +623,10 @@ local function sprites(name, output)
 end
 
 function M.run(output, animation)
-  local before, after
+  winter_surface(output)
+  if output then
+    brazier_sheet(output)
+  end
   for _, name in ipairs(ENVS) do
     sprites(name, output)
     for _, mode in ipairs({ "post off", "balanced", "cinematic" }) do
@@ -569,21 +678,30 @@ function M.run(output, animation)
       output(name .. "-projectiles", projectile_sheet)
 
       representative(name)
-      settings("balanced", "off")
+      settings("balanced", name == "stronghold" and "full" or "off")
       local close = panel(548, 368, name:upper() .. " DETAILS")
       local terrain_frame = capture()
       caption(close, "Bank and water", 8, 25)
       paste(close, terrain_frame, X + 15, Y + 73, 92, 48, 8, 44, 2)
       caption(close, "Ice edge and wall", 208, 25)
-      local ix, iy = name == "countryside" and 204 or 199, 222
+      local ix, iy =
+        name == "winter" and 159 or name == "countryside" and 204 or 199,
+        name == "winter" and 123 or 222
       paste(close, terrain_frame, X + ix, Y + iy, 86, 62, 208, 44, 2)
-      caption(
-        close,
-        name == "countryside" and "Dirt track / masonry boundary" or "Slabs / hazard paint",
-        8,
-        150
-      )
+      local detail = {
+        classic = "Asphalt / masonry",
+        countryside = "Dirt track / masonry boundary",
+        industrial = "Slabs / hazard paint",
+        winter = "Packed snow / conifers",
+        stronghold = "Flat rubble / blocking wall",
+      }
+      caption(close, detail[name], 8, 150)
       local bx, by = name == "countryside" and 65 or 69, name == "countryside" and 170 or 167
+      if name == "winter" then
+        bx, by = 0, 9
+      elseif name == "stronghold" then
+        bx, by = 33, 133
+      end
       paste(close, terrain_frame, X + bx, Y + by, 90, 47, 8, 170, 2)
       terrain_frame:release()
       concealment(name, "balanced", "full", function(hidden, partial)
@@ -591,9 +709,9 @@ function M.run(output, animation)
         paste(close, hidden, X + 90, Y + 85, 98, 36, 8, 291, 2)
         paste(close, partial, X + 90, Y + 85, 98, 36, 208, 291, 2)
       end)
-      if name == "industrial" then
-        local lamp_before, lamp_after, site = fixture_removal()
-        caption(close, "Lamp / destroyed anchor", 208, 169)
+      if config.ENVIRONMENTS[name].fixtures then
+        local lamp_before, lamp_after, site = fixture_removal(name, C.steel)
+        caption(close, config.ENVIRONMENTS[name].fixtures.sprite .. " / destroyed anchor", 208, 169)
         paste(close, lamp_before, X + site.x - 9, Y + site.y - 9, 24, 24, 208, 190, 3)
         paste(close, lamp_after, X + site.x - 9, Y + site.y - 9, 24, 24, 292, 190, 3)
         lamp_before:release()
@@ -602,7 +720,7 @@ function M.run(output, animation)
       output(name .. "-details", close)
       if animation then
         w = representative(name)
-        settings("balanced", "off")
+        settings("balanced", name == "stronghold" and "full" or "off")
         local frames = {}
         local clip = lg.newCanvas(F, F + 22, { dpiscale = 1 })
         lg.setCanvas(clip)
@@ -624,11 +742,16 @@ function M.run(output, animation)
     end
   end
   if not output then
-    before, after = fixture_removal()
-    before:release()
-    after:release()
+    for _, name in ipairs({ "industrial", "stronghold" }) do
+      local before, after = fixture_removal(name, C.steel)
+      before:release()
+      after:release()
+    end
   end
-  print("G7 PRODUCTION ART OK two installed atlases, silhouettes, concealment and lamp removal")
+  local before, after = fixture_removal("stronghold", C.brick)
+  before:release()
+  after:release()
+  print("G7 PRODUCTION ART OK five installed atlases, silhouettes, concealment and fixture removal")
 end
 
 return M

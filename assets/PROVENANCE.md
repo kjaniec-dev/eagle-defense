@@ -23,8 +23,10 @@ Every file shipped under `assets/` is listed here and in `assets/manifest.lua`. 
 |---|---|---|---|
 | `assets/sprites/terrain_countryside.png`, `assets/sprites/terrain_countryside.lua` | `art/src/terrain_countryside.lua`, `tools/lib/artgen/envterrain.lua`, `art/palette.gpl`, built with `love tools/build_sprites` | Proprietary (`NOTICE.md`) | Production candidate, consolidated art approval pending after B3 |
 | `assets/sprites/terrain_industrial.png`, `assets/sprites/terrain_industrial.lua` | `art/src/terrain_industrial.lua`, `tools/lib/artgen/envterrain.lua`, `art/palette.gpl`, built with `love tools/build_sprites` | Proprietary (`NOTICE.md`) | Production candidate, consolidated art approval pending after B3 |
+| `assets/sprites/terrain_winter.png`, `assets/sprites/terrain_winter.lua` | `art/src/terrain_winter.lua`, `tools/lib/artgen/envterrain.lua`, `art/palette.gpl`, built with `love tools/build_sprites` | Proprietary (`NOTICE.md`) | Production candidate, consolidated art approval pending |
+| `assets/sprites/terrain_stronghold.png`, `assets/sprites/terrain_stronghold.lua` | `art/src/terrain_stronghold.lua`, `tools/lib/artgen/envterrain.lua`, `art/palette.gpl`, built with `love tools/build_sprites` | Proprietary (`NOTICE.md`) | Production candidate, consolidated art approval pending |
 
-Codex GPT-6.2 High authored the procedural artwork, track and drain coordinates and the Industrial lamp pixel grid in this repository. Small overlays reuse the project's original Classic generator with environment-specific roles. No outside samples, textures, game assets or image-generation services were used.
+Codex GPT-6.2 High authored the procedural artwork, track and drain coordinates and the Industrial lamp pixel grid for B2. For B3, Codex authored the Winter snow, ice, and conifer compositions and the Stronghold flagstones, rubble plots, rampart plates, and brazier pixel grids in this repository. Small overlays reuse the project's original Classic generator with environment-specific roles. No outside samples, textures, game assets or image-generation services were used.
 
 ## AI-assisted content register
 
@@ -38,8 +40,10 @@ For the Steam AI-content disclosure (G9). Every file whose manifest entry has `a
 | `assets/sprites/ui.png`, `assets/sprites/ui.lua` | Bitmap font, HUD icons and their quad metadata | AI agent (Claude) writing source data and generator code in this repository | Owner art approval, G3 (2026-12-06) |
 | `assets/sprites/light_lut.png`, `assets/sprites/palette.lua` | Light LUT and the runtime palette | AI agent (Claude) writing source data and generator code in this repository | Owner art approval, G3 (2026-12-06) |
 | `assets/sprites/items.png`, `assets/sprites/items.lua` | Power-up, shield and effect icons | AI agent (Claude) writing source data and generator code in this repository | Independent reviewer's sandbox PNG-sheet approval, accepted by the owner with G5 (2026-12-11); not native art validation |
-| `assets/sprites/terrain_countryside.png`, `assets/sprites/terrain_countryside.lua` | Countryside atlas and quad metadata | OpenAI Codex writing original source data and deterministic generator code | Pending independent review and consolidated owner art approval |
-| `assets/sprites/terrain_industrial.png`, `assets/sprites/terrain_industrial.lua` | Industrial atlas, lamp pixel grid and quad metadata | OpenAI Codex writing original source data and deterministic generator code | Pending independent review and consolidated owner art approval |
+| `assets/sprites/terrain_countryside.png`, `assets/sprites/terrain_countryside.lua` | Countryside atlas and quad metadata | OpenAI Codex writing original source data and deterministic generator code | Final independent review PASS at `601edcc`. Consolidated owner art approval pending |
+| `assets/sprites/terrain_industrial.png`, `assets/sprites/terrain_industrial.lua` | Industrial atlas, lamp pixel grid and quad metadata | OpenAI Codex writing original source data and deterministic generator code | Final independent review PASS at `601edcc`. Consolidated owner art approval pending |
+| `assets/sprites/terrain_winter.png`, `assets/sprites/terrain_winter.lua` | Winter atlas and quad metadata | OpenAI Codex GPT-6.2 High writing original source data and deterministic generator code | Pending independent and consolidated owner art review |
+| `assets/sprites/terrain_stronghold.png`, `assets/sprites/terrain_stronghold.lua` | Stronghold atlas, animated brazier frames, and quad metadata | OpenAI Codex GPT-6.2 High writing original source data and deterministic generator code | Pending independent and consolidated owner art review |
 
 `reproducibility = "bit-exact"` means `make art-check` rebuilds the decoded RGBA pixels and quad metadata identically from the sources; the file bytes themselves are pinned by the manifest `sha256`.
 

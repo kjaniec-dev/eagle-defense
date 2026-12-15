@@ -188,17 +188,33 @@ local function base(code, c, r, variant)
   return "ground", variant, 1, x, y -- empty and forest (the canopy is a layer above)
 end
 
--- V4. Each candidate is an aligned, complete steel plate in live terrain.
+local function exposed(cells, c, r)
+  for i = 0, 1 do
+    if
+      at(cells, c + i, r - 1) == C.empty
+      or at(cells, c + i, r + 2) == C.empty
+      or at(cells, c - 1, r + i) == C.empty
+      or at(cells, c + 2, r + i) == C.empty
+    then
+      return true
+    end
+  end
+  return false
+end
+
+-- V4. Use complete aligned plates, or exterior brick for braziers.
 -- A stable hash ranks candidates before enforcing Euclidean separation.
 function M.fixtures(cells, rule)
   local sites = {}
   for r = 0, M.N - 2, 2 do
     for c = 0, M.N - 2, 2 do
+      local material = at(cells, c, r)
       if
-        at(cells, c, r) == C.steel
-        and at(cells, c + 1, r) == C.steel
-        and at(cells, c, r + 1) == C.steel
-        and at(cells, c + 1, r + 1) == C.steel
+        (material == C.steel or (rule.brick and material == C.brick))
+        and at(cells, c + 1, r) == material
+        and at(cells, c, r + 1) == material
+        and at(cells, c + 1, r + 1) == material
+        and (material == C.steel or exposed(cells, c, r))
       then
         sites[#sites + 1] = {
           x = c * M.CELL + 3,
@@ -232,9 +248,16 @@ function M.fixtures(cells, rule)
   return picked
 end
 
-function M.fixture_ops(list, sites, sprite, variant)
+function M.fixture_frame(rule, tick, flash)
+  if rule and rule.frame_ticks and flash ~= "off" then
+    return math.floor(tick / rule.frame_ticks) % 3 + 1
+  end
+  return 1
+end
+
+function M.fixture_ops(list, sites, sprite, variant, frame)
   for _, site in ipairs(sites) do
-    op(list, sprite, variant, 1, 0, 0, 6, 6, site.x, site.y)
+    op(list, sprite, variant, frame or 1, 0, 0, 6, 6, site.x, site.y)
   end
 end
 
@@ -407,6 +430,20 @@ end
 -- Animated operations for tick `tick`: water (the depth base, the crest
 -- parts over the cell and the shores with lapping foam) and the sparse ice
 -- glints. Drawn every frame over the cache.
+local function glint_site(cells, c, r, variant)
+  if variant ~= "winter" then
+    return M.hash(c, r, 7, M.GLINT_ONE_IN) == 0
+  end
+  -- One candidate in a complete, aligned 2×2 group of ice, with staggered
+  -- placement. Even small or discontinuous ice fields respect the cap.
+  local x, y = c - c % 2, r - r % 2
+  return M.hash(x, y, 7, 4) == (r % 2) * 2 + c % 2
+    and at(cells, x, y) == C.ice
+    and at(cells, x + 1, y) == C.ice
+    and at(cells, x, y + 1) == C.ice
+    and at(cells, x + 1, y + 1) == C.ice
+end
+
 function M.animated_ops(cells, tick, list, variant)
   variant = variant or "classic"
   list = list or {}
@@ -422,7 +459,7 @@ function M.animated_ops(cells, tick, list, variant)
           crests(list, c, r, wf, x)
         end
         shore(list, cells, c, r, M.foam_frame(c, r, fp), x, y)
-      elseif code == C.ice and M.hash(c, r, 7, M.GLINT_ONE_IN) == 0 then
+      elseif code == C.ice and glint_site(cells, c, r, variant) then
         local slot = M.hash(c, r, 8, M.GLINT_PERIOD)
         local phase = (tick + slot) % M.GLINT_PERIOD
         local frame = math.floor(phase / M.GLINT_TICKS)

@@ -15,7 +15,7 @@ describe("love package rules", function()
   end)
 
   it("requires both files of each registered production environment", function()
-    for _, name in ipairs({ "countryside", "industrial" }) do
+    for _, name in ipairs({ "countryside", "industrial", "winter", "stronghold" }) do
       for _, extension in ipairs({ "lua", "png" }) do
         local missing = "assets/sprites/terrain_" .. name .. "." .. extension
         local files = {}

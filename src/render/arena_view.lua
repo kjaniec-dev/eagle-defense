@@ -152,7 +152,7 @@ function M.PAINTERS.ground(d)
       d.p.fx.flash
     )
   end
-  terrain_view.draw_animated(tv, lg, d.w.cells, d.w.tick, x0, y0, warn)
+  terrain_view.draw_animated(tv, lg, d.w.cells, d.w.tick, x0, y0, warn, d.p.fx.flash)
 end
 
 function M.PAINTERS.decals(d)
@@ -496,6 +496,7 @@ local function collect_lights(d)
     decor = d.p.decor,
     fixtures = d.p.terrain.fixtures,
     fixture = d.p.terrain.profile.fixtures and d.p.lighting.fixture,
+    fixture_kind = d.p.terrain.profile.fixtures and d.p.terrain.profile.fixtures.sprite,
     tick = d.w.tick,
     flash = d.p.fx.flash,
     preset = lighting.presets[s.preset] or lighting.presets[lighting.default],
