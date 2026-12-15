@@ -61,6 +61,15 @@ return {
     },
   },
 
+  -- Ambient offsets for environments with an installed terrain profile.
+  environments = {
+    classic = { ambient = 0 },
+    countryside = { ambient = 0 },
+    industrial = { ambient = 0 },
+    winter = { ambient = 0 },
+    stronghold = { ambient = -1 },
+  },
+
   -- bloom level weights (1/4, 1/8) for the bloom_add shader
   bloom_weights = { 0.6, 0.4 },
 

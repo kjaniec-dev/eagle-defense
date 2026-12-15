@@ -93,6 +93,48 @@ describe("post stack (R3) on the graphics stub", function()
     assert(ok, err)
   end)
 
+  it("adds the environment ambient offset, clamps it, and keeps one LUT", function()
+    local stub, restore, lg, post, world, screen, forest = setup()
+    local ok, err = pcall(function()
+      local ambient
+      lg.rectangle = function(_, x, y, w, h)
+        if
+          lg.getCanvas() == post.light
+          and x == FX0 / 2
+          and y == FY0 / 2
+          and w == FS / 2
+          and h == FS / 2
+        then
+          ambient = lg.getColor()
+        end
+      end
+      local function render(preset, profile, expected)
+        ambient = nil
+        frame(post, lg, world, screen, forest, {
+          settings = post_mod.settings({ preset = preset }),
+          lighting = profile,
+        })
+        assert.equal(expected / 255, ambient)
+        assert.equal(post.lut, post.shaders.composite.sent.u_lut)
+      end
+      render("balanced", lighting.environments.classic, 128)
+      local lut = post.lut
+      render("balanced", lighting.environments.stronghold, 96)
+      render("cinematic", lighting.environments.stronghold, 96)
+      render("balanced", lighting.environments.classic, 128)
+      assert.equal(lut, post.lut)
+      local uploads = 0
+      for _, image in ipairs(stub.images) do
+        if image.path == "assets/sprites/light_lut.png" then
+          uploads = uploads + 1
+        end
+      end
+      assert.equal(1, uploads)
+    end)
+    restore()
+    assert(ok, err)
+  end)
+
   it("adds bloom only inside the battlefield, capped; reduced and off halve the cap", function()
     local stub, restore, lg, post, world, screen, forest = setup()
     local ok, err = pcall(function()

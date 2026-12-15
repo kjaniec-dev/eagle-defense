@@ -73,6 +73,7 @@ function App.load(argv)
   local ctx = {}
   ctx.stage = App.opts.stage
   ctx.env = App.opts.env -- G7 dev selector: presentation only
+  ctx.environments = require("src.render.env").new()
   ctx.players = App.opts.players
   -- the rules profile of a stage: absent means the live default (2, G5);
   -- the benchmark keeps the frozen G4 workload unless --rules says otherwise

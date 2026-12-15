@@ -100,7 +100,7 @@ M.STAGES = campaign.stages()
 
 -- Debug-only fault injections (never on in play): each makes one
 -- render-check mutation observable (tools/render_check.sh).
-M.FAULTS = { ["drop-terrain-event"] = true, ["no-terrain-recovery"] = true }
+M.FAULTS = { ["drop-terrain-event"] = true, ["no-terrain-recovery"] = true, ["stale-env"] = true }
 -- Shader passes --fault=bad-shader:<pass> may break (src/render/post.lua).
 M.SHADER_FAULTS = { composite = true, bloom_blur = true, bloom_down = true, bloom_add = true }
 M.PRESETS = { subtle = true, balanced = true, cinematic = true }

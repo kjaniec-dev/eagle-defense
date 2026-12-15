@@ -42,10 +42,18 @@ local function load(path)
   image:setFilter("nearest", "nearest")
   image:setWrap("clamp", "clamp")
   local iw, ih = image:getPixelDimensions()
-  assert(
-    iw == meta.width and ih == meta.height,
-    ("atlas: %s is %dx%d, metadata says %dx%d"):format(meta.image, iw, ih, meta.width, meta.height)
-  )
+  if iw ~= meta.width or ih ~= meta.height then
+    image:release()
+    error(
+      ("atlas: %s is %dx%d, metadata says %dx%d"):format(
+        meta.image,
+        iw,
+        ih,
+        meta.width,
+        meta.height
+      )
+    )
+  end
   return { path = path, meta = meta, image = image, quads = {} }
 end
 
@@ -118,6 +126,21 @@ function M.subquad(path, name, variant, frame, sx, sy, w, h)
     a.quads[key] = q
   end
   return q
+end
+
+-- Drops the quads and image for this path. The environment owner releases
+-- every dependent SpriteBatch before calling this.
+function M.release(path)
+  local a = cache[path]
+  if a then
+    cache[path] = nil
+    for key, quad in pairs(a.quads) do
+      quad:release()
+      a.quads[key] = nil
+    end
+    a.image:release()
+    a.image = nil
+  end
 end
 
 -- Drops every loaded atlas (tests that swap the graphics backend).
