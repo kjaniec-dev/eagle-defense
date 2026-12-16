@@ -166,34 +166,31 @@ describe("environment resources in the stage flow", function()
   end)
 
   for _, last in ipairs({ 10, 20, 30, 40 }) do
-    it(
-      ("warms and releases the production terrain resources at %02d -> %02d"):format(last, last + 1),
-      function()
-        profiles.countryside = original
-        local st = new(last, false)
-        local previous = draw(st)
-        local batch, anim, cache, canopy =
-          previous.batch, previous.anim, previous.canvas, previous.canopy
-        local old_image = batch:getTexture()
-        local old_quad =
-          atlas.subquad(previous.profile.terrain, "ground", previous.profile.variant, 1, 0, 0, 6, 6)
-        st.world.clear_at = st.world.tick + 1
-        local successor = tally(st)
-        local image = successor.batch:getTexture()
-        local _, name = require("src.sim.campaign").chapter_of(last + 1)
-        assert.equal(("assets/sprites/terrain_%s.png"):format(name), image.path)
-        assert.equal(old_image, previous.batch:getTexture())
-        assert.is_false(old_image.released == true)
-        st:keypressed("return")
-        assert.equal(last + 1, st.stage)
-        assert.equal(successor, draw(st))
-        assert.equal(image, successor.anim:getTexture())
-        assert.is_false(image.released == true)
-        assert_released(previous, batch, anim, cache, canopy)
-        assert.is_true(old_image.released)
-        assert.is_true(old_quad.released)
-      end
-    )
+    it(("swaps production terrain resources at %02d -> %02d"):format(last, last + 1), function()
+      profiles.countryside = original
+      local st = new(last, false)
+      local previous = draw(st)
+      local batch, anim, cache, canopy =
+        previous.batch, previous.anim, previous.canvas, previous.canopy
+      local old_image = batch:getTexture()
+      local old_quad =
+        atlas.subquad(previous.profile.terrain, "ground", previous.profile.variant, 1, 0, 0, 6, 6)
+      st.world.clear_at = st.world.tick + 1
+      local successor = tally(st)
+      local image = successor.batch:getTexture()
+      local _, name = require("src.sim.campaign").chapter_of(last + 1)
+      assert.equal(("assets/sprites/terrain_%s.png"):format(name), image.path)
+      assert.equal(old_image, previous.batch:getTexture())
+      assert.is_false(old_image.released == true)
+      st:keypressed("return")
+      assert.equal(last + 1, st.stage)
+      assert.equal(successor, draw(st))
+      assert.equal(image, successor.anim:getTexture())
+      assert.is_false(image.released == true)
+      assert_released(previous, batch, anim, cache, canopy)
+      assert.is_true(old_image.released)
+      assert.is_true(old_quad.released)
+    end)
   end
 
   for _, cross in ipairs({ false, true }) do
