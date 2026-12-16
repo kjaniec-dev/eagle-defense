@@ -1,6 +1,6 @@
 # G7-C1 independent review package
 
-The C1 implementation tested in the sandbox is `54eadfc8e72f701aaa9962a6ccdd575977262d76` (tree `4430ef4c8abda892128f8319e8a11508a8739deb`). Its base is `g7/integration` at `10760e59baf0c5665d2ec291f03ec5c8b89bb86d`, with tree `b12c9bb47bf8adb5cd0ff533bb554640c5e65a54` including the G7-B art freeze. The Draft PR body records the exact review HEAD including the evidence.
+The C1 implementation tested in the sandbox is `54eadfc8e72f701aaa9962a6ccdd575977262d76` (tree `4430ef4c8abda892128f8319e8a11508a8739deb`). Its base is `g7/integration` at `64883239326df5a5b140a71ee38a721e9c9a4c20` (tree `79f08881d475d8d5df13a584cdc079510c193979`), including the approved G7-B art freeze and its corrected pin assertion. The Draft PR body records the exact review HEAD including the evidence.
 
 Stages 03–10 use Classic Brick. Stages 11–20 use Countryside. The campaign catalog runs from Opening Gate through Riverside Stand. Solo routes offer a central fallback or a way to rotate between flanks. In co-op, several stages offer distinct sectors or crossing duties. Crossing fire through shared lanes is a deliberate challenge in stages 05, 08 and 17. Recovery stages lower the tactical load through breaks in cover, readable approach lanes or room to collect drops.
 
@@ -51,3 +51,9 @@ The deterministic gate covered 40 runs and 40 comparison reruns. The extended F1
 The production app swept the 20-stage catalog and its wrap to stage 01, checking the terrain cache on all ten Countryside stages. App-state tests use both player counts across 10→11 and verify exact carry, environment and stage metadata. A renderer-stub test checks the warmed Countryside atlas and release of the outgoing Classic image. The sandbox also checked 18 direct-entry captures, a 120-tick rules-3 smoke on stage 11 and a packaged build containing all 20 stage files. [Campaign render output](campaign-render.log) · [Capture output](captures.log.gz) · [Focused checks](focused-checks.log)
 
 File comparisons and compatibility specs verified stages 01 and 02, all 17 historical replay files, the six smoke pins, and tuning identities `26a231f3`, `15bc6fa1` and `cb459ac5`. Rules profile 4 is rejected. Simulation, enemy AI, tuning, the spawn formula, atlas files, palette, LUT and shaders match the integration base. [Compatibility and package output](focused-checks.log)
+
+## Consolidated sandbox gate
+
+Every `make check` target passed across the consolidated run and the test recovery. The consolidated invocation tested the production candidate at `54eadfc8e72f701aaa9962a6ccdd575977262d76`. One older art spec still asserted that the four new atlas pins were absent. The base correction made it assert the approved hashes, preserving the historical assertions. The full formatting, lint and test recovery at `2b47c80e58aba7fc7ffa80f13c03c77d1444a25f` passed **1,675 tests**, with zero failures, errors or pending, in 614.2 seconds. Only the spec and review documents changed after the consolidated invocation.
+
+The sandbox used the repository's pinned Lua test and lint scripts with the installed LuaJIT C modules. The consolidated gate passed validation, artwork reproduction, 31 historical smoke runs, replay rendering and its induced faults, all environment residency checks, 28 shader checks each on desktop GL and GLES, four shader fallback probes and simulated HiDPI at 1×, 1.25×, 1.5× and 2×. [Consolidated output and test recovery](make-check.log.gz)

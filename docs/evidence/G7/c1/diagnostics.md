@@ -7,7 +7,7 @@ Both tiers used the G7-A instrument fingerprint `849c24b8e826adfc82dcf3e16cfe8d1
 | Gate | 01–20 × 1P/2P × E0/HUNT × campaign seed 1. 2,400 tick budget, 40 runs and 40 comparison reruns. | 175,204 | 2.6 CPU s, 2 wall s | 0 / 0 / 0 |
 | Extended | 01–20 × seeds 1–16 × E0/E1/E2 × 1P HUNT/GUARD and 2P HUNT/PAIR, plus the 2P-solo GUARD profile for every stage and seed. 4,160 matrix runs, 260 deterministic reruns on seed 1 and 3 E2 HUNT chain runs. | 14,654,261 | 281.1 CPU s, 281 wall s | 0 / 31 / 18 |
 
-The extended matrix includes 3,744 C1-stage runs and 416 legacy-anchor runs. Per-run budgets were `max(3 × target seconds × 60, 10,800)`, using each mode's own target. The configured chain was 01–20 in each mode. The 1P chain ended by defeat on 01 and the 2P chain ended by defeat on 02 after carrying from 01. The automated campaign-flow specs independently cover progression, the actual 10→11 handoff and completion at 20.
+The extended matrix includes 3,744 C1-stage runs and 416 legacy-anchor runs. E0 is fresh entry, E1 veteran entry, E2 the endurance profile, and 2P-solo starts a level-1 P1 with P2 already out. Per-run budgets were `max(3 × target seconds × 60, 10,800)`, using each mode's own target. The configured chain was 01–20 in each mode. The 1P chain ended by defeat on 01 and the 2P chain ended by defeat on 02 after carrying from 01. The automated campaign-flow specs independently cover progression, the actual 10→11 handoff and completion at 20.
 
 [Gate report](../diag/c1/gate.md) · [Extended report](../diag/c1/extended.md) · [Gate run data](../diag/c1/gate.lua.gz) · [Extended run data](../diag/c1/extended.lua.gz)
 
