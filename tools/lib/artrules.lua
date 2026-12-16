@@ -258,7 +258,8 @@ M.APPROVED_HUE_EXCEPTIONS = {
   },
 }
 
-M.HUE_ATLASES = { "terrain", "terrain_countryside", "terrain_industrial" }
+M.HUE_ATLASES =
+  { "terrain", "terrain_countryside", "terrain_industrial", "terrain_winter", "terrain_stronghold" }
 
 local function same_list(a, b)
   if #a ~= #b then

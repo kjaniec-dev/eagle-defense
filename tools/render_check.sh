@@ -220,7 +220,7 @@ production_environments() (
   cd "$ROOT"
   local GAME_ROOT="$ROOT/tools/g7_review_sheet"
   local line name
-  for name in countryside industrial; do
+  for name in countryside industrial winter stronghold; do
     line="$(run "$name-worst-case" OK --production-check "$name" \
       --render-check=scenario:worst_case_r3 --vsync=off | tail -1)"
     case "$line" in
@@ -240,15 +240,20 @@ production_environments() (
     fi
   done
 
-  local cmd=("$LOVE" "$GAME_ROOT" --validate-production)
-  if [[ "$OS" == "Linux" ]]; then
-    cmd=(xvfb-run -a -s "-screen 0 1920x1080x24" "${cmd[@]}")
-  fi
-  if ! run_with_timeout "$TIMEOUT_SECS" "${cmd[@]}" >"$OUT/production-art.log" 2>&1 ||
-    ! grep '^G7 PRODUCTION ART OK ' "$OUT/production-art.log"; then
-    cat "$OUT/production-art.log" >&2
-    exit 1
-  fi
+  local mode expected
+  for mode in cycle-production validate-production; do
+    local cmd=("$LOVE" "$GAME_ROOT" "--$mode")
+    if [[ "$OS" == "Linux" ]]; then
+      cmd=(xvfb-run -a -s "-screen 0 1920x1080x24" "${cmd[@]}")
+    fi
+    expected="FIVE-ENV"
+    [[ "$mode" == "validate-production" ]] && expected="PRODUCTION ART"
+    if ! run_with_timeout "$TIMEOUT_SECS" "${cmd[@]}" >"$OUT/$mode.log" 2>&1 ||
+      ! grep "^G7 $expected OK " "$OUT/$mode.log"; then
+      cat "$OUT/$mode.log" >&2
+      exit 1
+    fi
+  done
 )
 
 if [[ "$ONLY" == "production" ]]; then

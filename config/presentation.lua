@@ -51,6 +51,37 @@ return {
         [C.ice] = { "ice2", "ice3", "foam" },
       },
     },
+    winter = {
+      terrain = "assets/sprites/terrain_winter.lua",
+      variant = "winter",
+      groups = {
+        [C.empty] = { "steel3", "steel4", "steel5" },
+        [C.brick] = { "brick1", "brick2", "brick3", "brick4", "brick5" },
+        [C.steel] = { "metal3", "metal4", "metal5" },
+        [C.water] = { "water1", "water2", "water3", "water4", "water5" },
+        [C.forest] = { "leaf1", "leaf2", "leaf3", "leaf4" },
+        [C.ice] = { "ice2", "ice3", "foam" },
+      },
+    },
+    stronghold = {
+      terrain = "assets/sprites/terrain_stronghold.lua",
+      variant = "stronghold",
+      fixtures = {
+        sprite = "brazier",
+        brick = true,
+        cap = 6,
+        spacing = 3 * TILE_PX,
+        frame_ticks = 12,
+      },
+      groups = {
+        [C.empty] = { "asph1", "asph2", "asph3", "metal3", "gold1", "gold2" },
+        [C.brick] = { "brick1", "brick2", "brick3", "brick4", "brick5" },
+        [C.steel] = { "metal4", "metal5", "steel4", "steel5" },
+        [C.water] = { "water1", "water2", "water3", "water4", "water5" },
+        [C.forest] = { "leaf1", "leaf2", "leaf3", "leaf4", "leaf5" },
+        [C.ice] = { "ice2", "ice3", "foam" },
+      },
+    },
   },
 
   -- Showcase skins (G3 plan §8.4, §18.14): arena name -> dummy index (the

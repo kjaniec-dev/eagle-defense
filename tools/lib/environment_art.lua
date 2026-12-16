@@ -1,4 +1,4 @@
--- Offline checks for the installed G7-B2 terrain atlas candidates.
+-- Offline checks for the installed G7 terrain atlas candidates.
 local art = require("tools.lib.artrules")
 local profiles = require("config.presentation").ENVIRONMENTS
 local C = require("src.sim.terrain").CODE
@@ -31,14 +31,34 @@ local medians = {
     ice = "ice3",
     forest = "leaf3",
   },
+  winter = {
+    ground = "steel5",
+    brick = "brick3",
+    steel = "metal4",
+    water = "water1",
+    ice = "ice2",
+    forest = "leaf2",
+  },
+  stronghold = {
+    ground = "asph2",
+    brick = "brick3",
+    steel = "metal5",
+    water = "water2",
+    ice = "ice3",
+    forest = "leaf3",
+  },
 }
 local limits = {
   countryside = { leaf4 = 0.25, gold1 = 0.20, gold2 = 0.10 },
   industrial = { gold1 = 0.05, metal3 = 0.15, orange = 0.03 },
+  winter = { steel4 = 0.20, steel3 = 0.08, white = 0.05 },
+  stronghold = { gold1 = 0.20, gold2 = 0.03, metal3 = 0.10 },
 }
 local grounds = {
   countryside = { "leaf5", "gold1", "ice3" },
   industrial = { "asph2", "asph3", "asph4", "ice3" },
+  winter = { "steel5", "steel4", "ice2" },
+  stronghold = { "asph1", "asph2", "asph3", "gold1", "ice3" },
   classic = { "asph1", "asph2", "asph3", "asph4", "ice3" },
 }
 local tones = {
@@ -134,10 +154,11 @@ local function verify_material(name, im, p, owners, lum, expect)
   local passed, total = 0, 0
   for by = 0, g.h - 1, 6 do
     for bx = 0, g.w - 1, 6 do
-      local own, other = 0, 0
+      local own, other, drift = 0, 0, 0
       for dy = 0, 5 do
         for dx = 0, 5 do
           local v = pixel(g, bx + dx, by + dy)
+          drift = drift + (v == p.steel4 and 1 or 0)
           if owners[v] == code then
             own = own + 1
           elseif owners[v] then
@@ -146,6 +167,9 @@ local function verify_material(name, im, p, owners, lum, expect)
         end
       end
       expect(own >= other, "%s cell (%d,%d) classifies as another material", im.name, bx, by)
+      if name == "winter" and im.name == "ground" then
+        expect(drift <= 18, "snow drift dominates a cell at (%d,%d)", bx, by)
+      end
       passed, total = passed + (own > other and 1 or 0), total + 1
     end
   end
@@ -160,7 +184,12 @@ local function verify_material(name, im, p, owners, lum, expect)
         expect(fraction <= 0.25, "dominant ground colour is in the prohibited luminance band")
       end
       local stones = name == "countryside" and (v == p.metal3 or v == p.metal4)
-      expect(owners[v] == code or v == p.ink or stones, "ground uses a foreign colour (%d)", v)
+      local snow_detail = name == "winter" and (v == p.white or v == p.metal3)
+      expect(
+        owners[v] == code or v == p.ink or stones or snow_detail,
+        "ground uses a foreign colour (%d)",
+        v
+      )
       if stones then
         expect(n >= 6 and n <= 8, "stone colour exceeds the approved stone count")
       end
@@ -171,12 +200,23 @@ local function verify_material(name, im, p, owners, lum, expect)
     end
     if name == "countryside" then
       expect(share >= 0.45, "ground is below 45%% leaf5")
-    else
+    elseif name == "industrial" then
       verify_hazards(g, p, expect)
+    elseif name == "winter" then
+      expect(share >= 0.55, "ground is below 55%% steel5")
+      expect((histogram[p.metal3] or 0) <= 24, "fence stubs exceed the allowed area")
     end
   elseif im.name == "forest" then
+    local snow = 0
     for v in pairs(histogram) do
-      expect(owners[v] == C.forest, "canopy interior contains a hole or non-canopy colour")
+      if name == "winter" and (v == p.white or v == p.steel5) then
+        snow = snow + histogram[v]
+      else
+        expect(owners[v] == C.forest, "canopy interior contains a hole or non-canopy colour")
+      end
+    end
+    if name == "winter" then
+      expect(snow > 0 and snow / #g.px <= 0.30, "conifer snow-cap proportion")
     end
   elseif im.name == "brick" then
     for x = 0, g.w - 1 do
@@ -192,14 +232,24 @@ local function verify_material(name, im, p, owners, lum, expect)
     for a = 0, 11 do
       expect(pixel(g, 11, a) == p.ink and pixel(g, a, 11) == p.ink, "steel has a broken dark seam")
     end
-    expect(pixel(g, 1, 1) == p.steel5, "steel lacks its bevel")
+    local bevel = name == "winter" and p.metal5 or p.steel5
+    expect(pixel(g, 1, 1) == bevel, "steel lacks its bevel")
+    expect(name ~= "winter" or not histogram[p.steel5], "steel uses snow's median")
     for _, x in ipairs({ 2, 9 }) do
       for _, y in ipairs({ 2, 9 }) do
         expect(pixel(g, x, y) == p.ink, "steel lacks one of its four bolts")
       end
     end
   elseif im.name == "ice" then
-    expect(histogram[p.ice2] and histogram[p.foam], "ice lacks cracks or sheen")
+    if name == "winter" then
+      expect(
+        histogram[p.water5] and (histogram[p.ice3] or 0) > 0,
+        "sheet ice lacks deep cracks or sheen"
+      )
+      expect((histogram[p.ice3] or 0) / #g.px <= 0.25, "ice sheen exceeds 25%%")
+    else
+      expect(histogram[p.ice2] and histogram[p.foam], "ice lacks cracks or sheen")
+    end
   end
 end
 
@@ -242,7 +292,7 @@ function M.check(out, ramp_data)
     lum[i] = art.luminance(color)
   end
   local lut = lutmod.build(ramp_data, out.palette)
-  for _, name in ipairs({ "countryside", "industrial" }) do
+  for _, name in ipairs({ "countryside", "industrial", "winter", "stronghold" }) do
     local atlas = out.atlases["terrain_" .. name]
     local function expect(ok, label, ...)
       if not ok and #problems < 30 then
@@ -270,11 +320,10 @@ function M.check(out, ramp_data)
     local classic = out.atlases.terrain.meta.sprites
     for sprite, meta in pairs(atlas.meta.sprites) do
       local base = classic[sprite]
-      if sprite == "lamp" then
-        expect(
-          name == "industrial" and meta.w == 6 and meta.h == 6 and meta.frames == 1,
-          "lamp schema"
-        )
+      if sprite == "lamp" or sprite == "brazier" then
+        local expected = name == "industrial" and sprite == "lamp" and 1
+          or name == "stronghold" and sprite == "brazier" and 3
+        expect(meta.w == 6 and meta.h == 6 and meta.frames == expected, "%s schema", sprite)
       else
         expect(
           base and base.frames == meta.frames and base.w == meta.w and base.h == meta.h,
@@ -287,6 +336,10 @@ function M.check(out, ramp_data)
       local omit = sprite == "block" or sprite == "block_band"
       expect((atlas.meta.sprites[sprite] ~= nil) ~= omit, "wrong schema membership for %s", sprite)
     end
+    local fixture = profiles[name].fixtures
+    if fixture then
+      expect(atlas.meta.sprites[fixture.sprite], "missing fixture sprite")
+    end
     expect(atlas.meta.width == 1024 and atlas.meta.height <= 768, "atlas exceeds size budget")
     for _, im in ipairs(atlas.images) do
       for v in pairs(counts(im.grid)) do
@@ -294,6 +347,19 @@ function M.check(out, ramp_data)
       end
       if fields[im.name] then
         verify_material(name, im, p, owners, lum, expect)
+      end
+      if name == "winter" and im.name == "ice_edge" then
+        local side = im.variant
+        for i = 0, 5 do
+          local x = side == "w" and 0 or side == "e" and 5 or i
+          local y = side == "n" and 0 or side == "s" and 5 or i
+          expect(pixel(im.grid, x, y) == p.ink, "broken ink rim on Winter side %s", side)
+          if i > 0 and i < 5 then
+            x = side == "w" and 1 or side == "e" and 4 or i
+            y = side == "n" and 1 or side == "s" and 4 or i
+            expect(pixel(im.grid, x, y) == p.ice3, "missing ice bevel on Winter side %s", side)
+          end
+        end
       end
     end
     local field_names = { "ground", "brick", "steel", "water", "ice", "forest" }

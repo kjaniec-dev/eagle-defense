@@ -689,10 +689,17 @@ describe("G5 items atlas (WP6a, G5_PLAN §8.3)", function()
   end
 
   it("is the fifth atlas and the four frozen baselines stay pinned", function()
-    assert.are.same(
-      { "units", "terrain", "fx", "ui", "items", "terrain_countryside", "terrain_industrial" },
-      out.order
-    )
+    assert.are.same({
+      "units",
+      "terrain",
+      "fx",
+      "ui",
+      "items",
+      "terrain_countryside",
+      "terrain_industrial",
+      "terrain_winter",
+      "terrain_stronghold",
+    }, out.order)
     local spec = assert(serialize.decode(read("art/src/atlases.lua")))
     assert.are.equal(
       "31473cca6e45dc99e9a0b349fc18658648061d889427199bca4c9e27a1e20aee",
@@ -713,6 +720,8 @@ describe("G5 items atlas (WP6a, G5_PLAN §8.3)", function()
     assert.is_nil(spec.atlases.items.frozen_rgba_sha256)
     assert.is_nil(spec.atlases.terrain_countryside.frozen_rgba_sha256)
     assert.is_nil(spec.atlases.terrain_industrial.frozen_rgba_sha256)
+    assert.is_nil(spec.atlases.terrain_winter.frozen_rgba_sha256)
+    assert.is_nil(spec.atlases.terrain_stronghold.frozen_rgba_sha256)
   end)
 
   it("rebuilds identically and matches the committed quad metadata", function()

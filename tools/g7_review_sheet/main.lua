@@ -130,6 +130,13 @@ end
 
 local function production(out)
   local hashes = {}
+  local groups = {
+    { suffix = "representative", sheet = "representatives", title = "REPRESENTATIVE BATTLEFIELDS" },
+    { suffix = "details", sheet = "terrain-details", title = "TERRAIN AND FIXTURES" },
+    { suffix = "projectiles", sheet = "projectile-readability", title = "PROJECTILE READABILITY" },
+    { suffix = "readability", sheet = "units-and-pickups", title = "UNITS AND PICKUPS" },
+    { suffix = "flash", sheet = "accessibility", title = "FLASH MODES" },
+  }
   local function save(name, bytes)
     write(out .. "/" .. name, bytes)
     hashes[#hashes + 1] = sha256(bytes) .. "  " .. name
@@ -140,7 +147,7 @@ local function production(out)
     pixels:release()
     return bytes
   end
-  require("tools.g7_review_sheet.production").run(function(name, canvas)
+  local function export(name, canvas)
     save(name .. "-1x.png", png(canvas))
     local scaled = lg.newCanvas(canvas:getWidth() * 3, canvas:getHeight() * 3, { dpiscale = 1 })
     lg.setCanvas(scaled)
@@ -148,11 +155,44 @@ local function production(out)
     lg.draw(canvas, 0, 0, 0, 3, 3)
     lg.setCanvas()
     save(name .. "-3x.png", png(scaled))
-    canvas:release()
     scaled:release()
+  end
+  require("tools.g7_review_sheet.production").run(function(name, canvas)
+    export(name, canvas)
+    for _, group in ipairs(groups) do
+      if name:match("-" .. group.suffix .. "$") then
+        group[#group + 1] = canvas
+        return
+      end
+    end
+    canvas:release()
   end, function(name, frames)
     save(name .. "-animation.png", require("tools.lib.apng").assemble(frames, 1, 10))
   end)
+  for _, group in ipairs(groups) do
+    local w, h = group[1]:getDimensions()
+    local cols, gap, header = 2, 8, 24
+    local rows = math.ceil(#group / cols)
+    local contact =
+      lg.newCanvas(cols * (w + gap) + gap, header + rows * (h + gap), { dpiscale = 1 })
+    lg.setCanvas(contact)
+    lg.clear(0.06, 0.07, 0.09, 1)
+    lg.setColor(1, 1, 1, 1)
+    lg.print(group.title .. "  |  SANDBOX (llvmpipe)  |  TEST-ONLY BATTLEFIELDS", gap, 5)
+    for i, canvas in ipairs(group) do
+      lg.draw(
+        canvas,
+        gap + (i - 1) % cols * (w + gap),
+        header + math.floor((i - 1) / cols) * (h + gap)
+      )
+    end
+    lg.setCanvas()
+    export(group.sheet, contact)
+    contact:release()
+    for _, canvas in ipairs(group) do
+      canvas:release()
+    end
+  end
   write(out .. "/production.sha256", table.concat(hashes, "\n") .. "\n")
 end
 
@@ -241,6 +281,53 @@ local function residency(name)
   )
 end
 
+local function cycle_production()
+  local render = require("src.render.arena_view")
+  local atlas = require("src.render.atlas")
+  local resources = require("src.render.env").new()
+  local ctx = {
+    stage = 2,
+    players = 2,
+    rules = 3,
+    environments = resources,
+    read_stage = function(id)
+      return love.filesystem.read(("levels/%02d.lua"):format(id))
+    end,
+  }
+  local st = require("src.app.states.arena").new(ctx)
+  st:enter()
+  local screen = require("src.render.screen").new()
+  frame(st, screen)
+  local lut = render.post_state().lut
+  local function measure()
+    lg.flushBatch()
+    collectgarbage("collect")
+    return lg.getStats().texturememory, collectgarbage("count")
+  end
+  local function round_trip()
+    for _, name in ipairs({ "countryside", "industrial", "winter", "stronghold", "classic" }) do
+      local old = st.pres.terrain
+      ctx.env = name
+      st:start()
+      frame(st, screen)
+      local live = st.pres.terrain
+      local path = config.ENVIRONMENTS[name].terrain
+      local image = atlas.image(path)
+      assert(resources.active == path and not resources.prepared and st.env == name)
+      assert(old.batch == nil and old.anim == nil, "released terrain retains its batches")
+      assert(live.batch:getTexture() == image and live.anim:getTexture() == image)
+      assert(render.post_state().lut == lut, "changed LUT during production sweep")
+    end
+    return measure()
+  end
+  local bytes, heap = round_trip()
+  local again, final_heap = round_trip()
+  assert(bytes == again and final_heap - heap <= 256, "five-environment cycle leaked resources")
+  print(
+    ("G7 FIVE-ENV OK active_bytes=%d cycle_heap_delta_kib=%.2f"):format(again, final_heap - heap)
+  )
+end
+
 -- The render-check modes run the actual application loop and F6 sweep.
 function love.run()
   -- luacheck: push ignore 143
@@ -263,6 +350,8 @@ function love.run()
   local ok, err = xpcall(function()
     if argv[1] == "--residency" then
       residency(argv[2])
+    elseif argv[1] == "--cycle-production" then
+      cycle_production()
     elseif argv[1] == "--validate-production" then
       require("tools.g7_review_sheet.production").run()
     else

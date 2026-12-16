@@ -20,7 +20,13 @@
 -- approved or whose scope differs from the owner-approved record in
 -- tools/lib/artrules.lua (APPROVED_HUE_EXCEPTIONS) is rejected.
 return {
-  atlases = { "terrain", "terrain_countryside", "terrain_industrial" }, -- G7 V1
+  atlases = {
+    "terrain",
+    "terrain_countryside",
+    "terrain_industrial",
+    "terrain_winter",
+    "terrain_stronghold",
+  }, -- G7 V1
   status = "APPROVED (owner, 2026-11-29, G3_PLAN 18.13)",
   exceptions = {
     {
