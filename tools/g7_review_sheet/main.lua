@@ -5,7 +5,7 @@ package.path = root .. "/?.lua;" .. root .. "/?/init.lua;" .. package.path
 require("tools.art_review_sheet.rootfs").install(root)
 
 local lg = love.graphics
-local App = require("src.app.app")
+local App
 local config = require("config.presentation")
 local fixture = require("tests.fixtures.environment_atlases")
 
@@ -333,6 +333,12 @@ function love.run()
   -- luacheck: push ignore 143
   local argv = love.arg.parseGameArguments(arg)
   -- luacheck: pop
+  -- The atlas fault and residency scenarios use a two-stage catalog with an
+  -- overridden stage 02. Set it before the app snapshots the order.
+  if argv[1] == "--check" or argv[1] == "--production-check" or argv[1] == "--residency" then
+    require("config.campaign").stages = { 1, 2 }
+  end
+  App = require("src.app.app")
   if argv[1] == "--check" or argv[1] == "--production-check" then
     if argv[1] == "--check" then
       fixture.install(love, "countryside")

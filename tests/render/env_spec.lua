@@ -137,6 +137,7 @@ describe("environment resources in the stage flow", function()
 
   it("binds direct entry and repeated F2, F6 and chapter jumps to their atlas", function()
     local st = new(2, true)
+    st.session.stages = { 1, 2 } -- the two-stage atlas fixture
     local tv = draw(st)
     assert.equal("countryside", st.pres.env)
     assert.same({ FIXTURE_PNG }, live_images())
@@ -162,6 +163,22 @@ describe("environment resources in the stage flow", function()
     st:keypressed("f6")
     assert.equal(FIXTURE_PNG, draw(st).batch:getTexture().path)
     assert.are_not.equal(quad, atlas.subquad(FIXTURE, "ground", "fixture", 1, 0, 0, 6, 6))
+  end)
+
+  it("installs the production Countryside atlas when continuing from stage 10", function()
+    profiles.countryside = original
+    local st = new(10, false)
+    local classic = draw(st).batch:getTexture()
+    st.world.clear_at = st.world.tick + 1
+    local successor = tally(st)
+    local countryside = successor.batch:getTexture()
+    assert.equal("assets/sprites/terrain_countryside.png", countryside.path)
+    assert.is_false(classic.released == true)
+    st:keypressed("return")
+    assert.equal(11, st.stage)
+    assert.equal(successor, draw(st))
+    assert.equal(countryside, successor.anim:getTexture())
+    assert.is_true(classic.released)
   end)
 
   for _, cross in ipairs({ false, true }) do
