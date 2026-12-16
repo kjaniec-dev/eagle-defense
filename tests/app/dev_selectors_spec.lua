@@ -1,8 +1,8 @@
 -- G7 development selectors and environment metadata (G7_PLAN §2.6): the
 -- chapter jump (Shift+F6), the presentation-only environment override
 -- (--env) and the chapter boundaries of a complete 50-stage order. The order
--- and the stage files of stages 03-50 do not exist yet, so the specs inject
--- them: every stage here plays the map of stage 01 under its own id.
+-- and the files for the complete 50-stage scenario are injected. The C1
+-- production-catalog checks load the committed stages instead.
 
 local levels = require("tools.lib.levels")
 local serialize = require("src.core.serialize")
@@ -120,6 +120,41 @@ describe("a complete 50-stage order", function()
   end)
 end)
 
+describe("the production C1 campaign", function()
+  for players = 1, 2 do
+    it(("carries the live result from Classic to Countryside in %dP"):format(players), function()
+      local st = new_state({
+        stage = 10,
+        players = players,
+        lives = 5,
+        score = 700,
+        level = 2,
+        read_stage = levels.read_stage,
+      })
+      assert.are.equal("classic", st:view_model().env)
+      assert.are.equal("Garrison Square", st:view_model().stage_name)
+      force_victory(st)
+      assert.are.equal("tally", st.phase)
+      local out = st.result.carry_out
+      continue_to(st, 11)
+      assert.are.equal("countryside", st:view_model().env)
+      assert.are.equal("Hedgerow Run", st:view_model().stage_name)
+      assert.are.same(out, st.recording.header.carry)
+      assert.are.same({ 5, 700, 2 }, { out[1].lives, out[1].score, out[1].level })
+    end)
+  end
+
+  it("completes at stage 20 and wraps to stage 01 with F6", function()
+    local st = new_state({ stage = 20, read_stage = levels.read_stage })
+    force_victory(st)
+    assert.are.equal("complete", st.phase)
+    st:keypressed("f6")
+    assert.are.equal(1, st.world.stage)
+    assert.are.equal("classic", st:view_model().env)
+    assert.are.equal("play", st.phase)
+  end)
+end)
+
 describe("Shift+F6 (the chapter jump)", function()
   it("goes to the first stage of the next chapter and wraps to the first", function()
     with_order(50, function()
@@ -136,15 +171,19 @@ describe("Shift+F6 (the chapter jump)", function()
   end)
 
   it("goes to the first listed stage of a partial order", function()
-    local st = new_state({ stage = 2 })
-    st:keypressed("shift_f6")
-    assert.are.equal(1, st.world.stage)
-    st:keypressed("shift_f6")
-    assert.are.equal(1, st.world.stage)
+    with_order(2, function()
+      local st = new_state({ stage = 2 })
+      st:keypressed("shift_f6")
+      assert.are.equal(1, st.world.stage)
+      st:keypressed("shift_f6")
+      assert.are.equal(1, st.world.stage)
+    end)
   end)
 
   it("works for rules 1 stages, and switches the arena like F6 in an arena", function()
-    local st = new_state({ stage = 2, rules = 1 })
+    local st = new_state({ stage = 2, rules = 1, read_stage = levels.read_stage })
+    st:keypressed("shift_f6")
+    assert.are.equal(11, st.world.stage)
     st:keypressed("shift_f6")
     assert.are.equal(1, st.world.stage)
     st = new_state({ arena = "g2_terrain" })

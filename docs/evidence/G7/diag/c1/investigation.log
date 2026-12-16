@@ -1,0 +1,14 @@
+Verified all 20 stage SHA-256 values against the checked-out files.
+H5 stage 08 1P GUARD seed 2: stall at 11053; spawned 20, destroyed 18; player (14.1, 17.0), armor (16.9, 5.0), power (17.7, 13.0). Ended victory at 12830 ticks, max gap 3856, kills 20, spawned 20. Final hash bc862d84 matches.
+H5 stage 08 1P GUARD seed 8: stall at 13825; spawned 20, destroyed 17; player (8.0, 21.5), basic (9.1, 9.0), armor (17.9, 7.0), power (19.4, 9.0). Ended victory at 15024 ticks, max gap 3640, kills 20, spawned 20. Final hash a76fd60d matches.
+Budget end stage 08 2P E0 PAIR seed 13: 17100 ticks, 20 enemies spawned, 19 killed; player (16.0, 23.5), armor (12.0, 8.5). Final hash a50f8806 matches.
+Budget end stage 08 2P E1 HUNT seed 1: 17100 ticks, 20 enemies spawned, 19 killed; player (10.0, 13.9), armor (4.0, 4.0). Final hash 5bc200af matches.
+Budget end stage 08 2P E1 PAIR seed 3: 17100 ticks, 20 enemies spawned, 19 killed; player (9.0, 20.9), armor (1.6, 4.0). Final hash c0afc8c2 matches.
+Budget end stage 08 2P SOLO2P GUARD seed 11: 17100 ticks, 20 enemies spawned, 18 killed; player (11.0, 21.0), armor (10.1, 9.0), power (13.3, 14.0). Final hash 5e31386a matches.
+Replayed 206 new-stage E2 runs with H4, 2 with H5, and 4 other profiles at their tick budget. Final hashes match.
+At the first spawn_blocked event per deferred marker: 3 overlapped player tanks, 447 overlapped enemy tanks, 0 overlapped both and 0 overlapped neither.
+Longest completed deferral in 1P: stage 13 HUNT seed 8, 231 ticks. Outcome victory at 4059 ticks and 20 enemies spawned.
+Longest completed deferral in 2P: stage 04 PAIR seed 6, 796 ticks. Outcome defeat at 4177 ticks and 16 enemies spawned.
+S6 stage 07 1P E1 GUARD: 1 successful drops in 1 runs past entry 18.
+S6 stage 12 2P E1 PAIR: 9 successful drops in 5 runs past entry 18.
+New stage matrix outcomes: 734 victories, 3006 defeats, 4 beyond budget.
