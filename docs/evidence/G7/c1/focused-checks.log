@@ -1,0 +1,25 @@
++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++arena: recording saved to mem:1
++arena: recording saved to /save/replays/stage01-20261208-120000-t600.lua
+arena: recording saved to /save/replays/stage01-20261208-120000-t600.lua
++arena: recording saved to /save/replays/stage01-20261208-120000-t600.lua
+arena: recording saved to /save/replays/arena-20261208-120000-t120.lua
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+129 successes / 0 failures / 0 errors / 0 pending : 8.644164 seconds
+3de24b0385025265712bcbd093fa5aa8d9b21b7158010e4c2cabd106afac07ea  levels/01.lua
+3e51aaaaf1b8aacd431b3710c18433cdd23d8760a73abd50a02349deefd0a82a  levels/02.lua
+d684bd9e2cecad3b858f0079a5e04d679003e534751810ac92eaa2410f1ad50e  -
+rules 1	26a231f3
+rules 2	15bc6fa1
+rules 3	cb459ac5
+Rules profile 4 rejected.
+freeze_campaign: 1 manifest(s) match the level files
+Historical pins and replay bytes verified against 4c055af.
+Simulation, assets, art sources, presentation, and diagnostic instruments match the C1 base.
+./tools/build_love.sh --commit
+love: b1ce05cb4f69b909879a0ce6267539a61f26c4708367749f4576f9a6ffc08326  eagle-defense.love
+love: 135 files, source 54eadfc8e72f701aaa9962a6ccdd575977262d76
+luajit tools/check_love_package.lua dist/eagle-defense.love
+love-package: OK (135 entries; 42 required runtime files; no source or tool files)
+Package catalog: stages 01–20 present and byte-identical to the reviewed candidate.
+SMOKE start ticks=120
+SMOKE OK ticks=120 state=arena p1=744,2816 p2=2328,2816 hash=a7e822d0 arena=stage11-2p logical=640x360 physical=640x360 dpi=1.00 screenshot=640x360 mode=integer canvas=640x360 canvas_dpi=1.00 scale=1 offset=0,0 pixels_checked=230400 expected_checked=230400 mismatches=0 letterbox_checked=0 expected_letterbox=0 letterbox_bad=0 internal=world:640x360@1.00,terrain:312x312@1.00,canopy:312x312@1.00,shade:640x360@1.00,light:320x180@1.00,emissive:160x90@1.00,bloom_a:160x90@1.00,bloom_b:80x45@1.00 post=lights=on,bloom=on,preset=balanced passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add overlay=off keys_ignored=0 display=1/1 problems=none out=build/g7-c1/stage11-smoke.png renderer=OpenGL / 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1+dhi0 / Mesa / llvmpipe (LLVM 19.1.7, 128 bits) os=Linux
