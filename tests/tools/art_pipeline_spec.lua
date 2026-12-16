@@ -688,7 +688,7 @@ describe("G5 items atlas (WP6a, G5_PLAN §8.3)", function()
     return n
   end
 
-  it("is the fifth atlas and the four frozen baselines stay pinned", function()
+  it("is the fifth atlas and every approved baseline stays pinned", function()
     assert.are.same({
       "units",
       "terrain",
@@ -718,10 +718,22 @@ describe("G5 items atlas (WP6a, G5_PLAN §8.3)", function()
       spec.atlases.ui.frozen_rgba_sha256
     )
     assert.is_nil(spec.atlases.items.frozen_rgba_sha256)
-    assert.is_nil(spec.atlases.terrain_countryside.frozen_rgba_sha256)
-    assert.is_nil(spec.atlases.terrain_industrial.frozen_rgba_sha256)
-    assert.is_nil(spec.atlases.terrain_winter.frozen_rgba_sha256)
-    assert.is_nil(spec.atlases.terrain_stronghold.frozen_rgba_sha256)
+    assert.are.equal(
+      "4893c8b0550d6b82e6dfdce0e7f12406059807703563ead2ce6cac2f014750ef",
+      spec.atlases.terrain_countryside.frozen_rgba_sha256
+    )
+    assert.are.equal(
+      "db845f0fbeecd282868b8edf1039aeef90adc8344186265fbb6f91ae48f5ccf5",
+      spec.atlases.terrain_industrial.frozen_rgba_sha256
+    )
+    assert.are.equal(
+      "f0d0abf765ed0615005277ff11e725648b067c810b974f397172dc7043943f74",
+      spec.atlases.terrain_winter.frozen_rgba_sha256
+    )
+    assert.are.equal(
+      "61f9cf376153836112384cced3e4a2e5e0e951a653a0b3818633da6175d4af1f",
+      spec.atlases.terrain_stronghold.frozen_rgba_sha256
+    )
   end)
 
   it("rebuilds identically and matches the committed quad metadata", function()
