@@ -60,7 +60,7 @@ end
 describe("campaign order (config/campaign.lua)", function()
   it("lists existing stages in order, target 50, campaign v1 and five chapters", function()
     local cfg = require("config.campaign")
-    assert.are.same(order(20), cfg.stages)
+    assert.are.same(order(50), cfg.stages)
     assert.are.equal(50, cfg.target)
     assert.are.equal(1, cfg.version)
     assert.are.same(chapters(), cfg.chapters)
@@ -280,7 +280,7 @@ describe("session", function()
     assert.is_false(pcall(new, { lives = TU.max_lives + 1 }))
     assert.is_false(pcall(new, { level = 4 }))
     assert.is_false(pcall(new, { score = TU.score_max + 1 }))
-    assert.is_false(pcall(new, { stage = 21 })) -- not in the campaign order
+    assert.is_false(pcall(new, { stage = 51 })) -- not in the campaign order
     assert.is_false(pcall(new, { players = 3 }))
     assert.is_false(pcall(new, { item_kinds = { "gun" } }))
     assert.is_false(pcall(new, { item_kinds = { "star", "star", "star", "star" } }))
@@ -304,11 +304,11 @@ describe("session", function()
 
   it("next_stage follows the order and ends after the last stage", function()
     local s = C.session()
-    for id = 1, 19 do
+    for id = 1, 49 do
       s.stage = id
       assert.are.equal(id + 1, campaign.next_stage(s))
     end
-    s.stage = 20
+    s.stage = 50
     assert.is_nil(campaign.next_stage(s))
     assert.are.equal(1, campaign.cycle_stage(s, s.stage))
   end)
@@ -612,17 +612,17 @@ describe("the stage chain", function()
   end)
 
   it("the last stage ends the campaign", function()
-    local s = C.session({ seed = 1, stage = 20, players = 1 })
+    local s = C.session({ seed = 1, stage = 50, players = 1 })
     local res = campaign.finish_stage((function()
-      local w = rules2({ players = 1, stage = 20 })
+      local w = rules2({ players = 1, stage = 50 })
       w.outcome = "victory"
       return w
     end)())
-    assert.are.equal(20, res.stage)
+    assert.are.equal(50, res.stage)
     assert.is_nil(campaign.next_stage(s))
     assert.is_nil(campaign.advance(s, res))
-    assert.are.equal(20, s.stage)
-    assert.are.equal(res, s.results[20])
+    assert.are.equal(50, s.stage)
+    assert.are.equal(res, s.results[50])
   end)
 end)
 

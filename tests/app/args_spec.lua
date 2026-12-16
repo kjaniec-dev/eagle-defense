@@ -253,10 +253,10 @@ describe("app.args dev entry (G5_PLAN §6.5)", function()
 
   it("takes its stages from config/campaign.lua", function()
     assert.are.same(require("src.sim.campaign").stages(), args.STAGES)
-    for id = 1, 20 do
+    for id = 1, 50 do
       assert.are.equal(id, args.parse({ "--stage=" .. id }).stage)
     end
-    assert.is_false(pcall(args.parse, { "--stage=21" }))
+    assert.is_false(pcall(args.parse, { "--stage=51" }))
   end)
 end)
 

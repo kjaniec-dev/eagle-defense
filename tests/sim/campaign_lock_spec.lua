@@ -49,10 +49,15 @@ describe("campaign identity lock", function()
     assert.are.same({}, freeze.verify(m))
   end)
 
-  it("verifies a candidate manifest when there is one", function()
-    if fs.read(CANDIDATE) then
-      assert.are.same({}, freeze.verify(assert(loadfile(CANDIDATE))()))
+  it("requires a validated candidate identity for every production stage", function()
+    local candidate = assert(loadfile(CANDIDATE))()
+    assert.are.same({}, freeze.verify(candidate))
+    local listed = {}
+    for id in pairs(candidate.stages) do
+      listed[#listed + 1] = id
     end
+    table.sort(listed)
+    assert.are.same(config.stages, listed)
   end)
 
   it("reports every changed field of a locked stage", function()
