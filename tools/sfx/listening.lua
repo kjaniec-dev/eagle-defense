@@ -1,7 +1,7 @@
--- Offline SFX evidence. Playback policy is the runtime's; equal-power
+-- Offline SFX and music evidence. Playback policy is the runtime's; equal-power
 -- panning here is a preview and does not model OpenAL or the native device.
 local audio = require("src.audio")
-local backend = require("src.audio.backend_null")
+local pcm_backend = require("tools.music.pcm_backend")
 local config = require("config.audio")
 local cues = require("src.audio.cues")
 local replay = require("src.sim.replay")
@@ -13,15 +13,17 @@ local frozen = require("tools.lib.frozen")
 local sha256 = require("tools.lib.sha256")
 local wav = require("tools.audio_lib.wav")
 local loud = require("tools.audio_lib.loudness")
+local measure = require("tools.music.measure")
 
 local root = assert(arg[1], "supply listening bundle directory")
+local decoded = assert(arg[2], "supply LÖVE-decoded PCM directory")
 local report = {
-  "# G7-D SFX measurements",
+  "# G7-D and G7-E listening measurements",
   "",
-  "Offline PCM at 44.1 kHz. True peak is a 4× intersample estimate.",
+  "44.1 kHz. OGG measurements use LÖVE-decoded PCM. True peak is a 4× intersample estimate.",
   "",
-  "| File | LUFS-M | LUFS-I | Sample dBFS | Est. dBTP | SHA-256 |",
-  "|---|---:|---:|---:|---:|---|",
+  "| File | Seconds | LUFS-M | LUFS-I | Sample dBFS | Est. dBTP | SHA-256 |",
+  "|---|---:|---:|---:|---:|---:|---|",
 }
 local mapping = {
   "# Event-to-cue mapping",
@@ -36,31 +38,27 @@ local function save(path, bytes)
   local out = assert(frozen.open_write(root .. "/" .. path))
   assert(out:write(bytes))
   assert(out:close())
-  if not path:match("^sfx/[^/]+_PLACEHOLDER%.wav$") then
-    checksums[#checksums + 1] = sha256.hex(bytes) .. "  " .. path
-  end
+  checksums[#checksums + 1] = sha256.hex(bytes) .. "  " .. path
 end
 
-local function save_wav(path, samples, channels, target_ceiling)
-  local measures = loud.measure(samples, channels)
-  assert(
-    measures.peak <= (target_ceiling or -1),
-    ("%s peak %.2f dBFS exceeds ceiling"):format(path, measures.peak)
-  )
-  local bytes = wav.encode(samples, channels)
-  save(path, bytes)
-  local digest = sha256.hex(bytes)
-  if path:match("^sfx/[^/]+_PLACEHOLDER%.wav$") then
-    checksums[#checksums + 1] = digest .. "  " .. path
-  end
-  report[#report + 1] = ("| `%s` | %.2f | %.2f | %.2f | %.2f | `%s` |"):format(
+local function report_row(path, bytes, samples, channels, measures)
+  report[#report + 1] = ("| `%s` | %.3f | %.2f | %.2f | %.2f | %.2f | `%s` |"):format(
     path,
+    #samples / (channels * wav.rate),
     measures.momentary,
     measures.integrated,
     measures.peak,
     measures.true_peak,
-    digest
+    sha256.hex(bytes)
   )
+end
+
+local function save_wav(path, samples, channels)
+  local measures = loud.measure(samples, channels)
+  assert(measures.peak <= -1, ("%s peak %.2f dBFS exceeds ceiling"):format(path, measures.peak))
+  local bytes = wav.encode(samples, channels)
+  save(path, bytes)
+  report_row(path, bytes, samples, channels, measures)
 end
 
 local function silence(out, ms)
@@ -145,56 +143,64 @@ compare("pickups_and_critical.wav", {
   "extra_life",
 })
 
-local per_tick = wav.rate / 60
+local per_tick = pcm_backend.per_tick
+local function read_music(track)
+  local bytes = assert(fs.read(decoded .. "/" .. track.id .. ".wav"))
+  assert(wav.validate(bytes, 2) == track.samples)
+  return bytes
+end
+
 local function mix_backend()
-  local device, voices = backend.new(), {}
-  local function pan(gain, position)
-    local angle = (position + 1) * math.pi / 4
-    return gain * math.cos(angle), gain * math.sin(angle)
-  end
-  device.play = function(r, gain, loop)
-    local l, rr = pan(gain, r.pan)
-    local handle =
-      { pcm = pcm[r.cue][r.variant], index = 1, loop = loop, l = l, r = rr, to_l = l, to_r = rr }
-    voices[#voices + 1] = handle
-    return handle
-  end
-  device.voice = function(h, gain, position)
-    h.to_l, h.to_r = pan(gain, position)
-  end
-  device.stop = function(h)
-    for i, current in ipairs(voices) do
-      if current == h then
-        table.remove(voices, i)
-        return
+  return pcm_backend.new(pcm, function(track)
+    return read_music(track):sub(45)
+  end)
+end
+
+local seams = {
+  "",
+  "Decoded loop seams (maximum channel step and nearby P99, PCM units).",
+  "",
+  "| Theme | Wrap step | Nearby P99 |",
+  "|---|---:|---:|",
+}
+for _, track in ipairs(config.music.order) do
+  local is_theme = track.bar_frames ~= nil
+  local folder = is_theme and "music" or "cues"
+  local path = folder .. "/" .. track.path:match("([^/]+)$")
+  local encoded = assert(fs.read(track.path))
+  local samples = wav.decode(read_music(track), 2)
+  local m = measure.track(track.id, samples, is_theme)
+  save(path, encoded)
+  report_row(path, encoded, samples, 2, m)
+  if is_theme then
+    seams[#seams + 1] = ("| %s | %d | %d |"):format(track.id, m.step, m.p99)
+    local cut, excerpt = 6 * 44100 * 2, {}
+    -- 12 seconds per crossing; a short edit fade between the two excerpts.
+    for pass = 1, 2 do
+      for i = 1, cut * 2 do
+        local sample = i <= cut and samples[#samples - cut + i] or samples[i - cut]
+        local edge = math.min(1, (i - 1) / 1764, (cut * 2 - i) / 1764)
+        excerpt[(pass - 1) * cut * 2 + i] = math.floor(sample * edge)
       end
     end
+    save_wav("music/" .. track.id .. "_seam.wav", excerpt, 2)
   end
-  local function render_tick(out)
-    for frame = 1, per_tick do
-      local l, r = 0, 0
-      for _, voice in ipairs(voices) do
-        local x = voice.pcm[voice.index]
-        if x then
-          local t = frame / per_tick
-          l = l + x * (voice.l + (voice.to_l - voice.l) * t)
-          r = r + x * (voice.r + (voice.to_r - voice.r) * t)
-          voice.index = voice.index + 1
-          if voice.loop and voice.index > #voice.pcm then
-            voice.index = 1
-          end
-        end
-      end
-      if out then
-        out[#out + 1] = math.floor(l + 0.5)
-        out[#out + 1] = math.floor(r + 0.5)
-      end
-    end
-    for _, voice in ipairs(voices) do
-      voice.l, voice.r = voice.to_l, voice.to_r
-    end
-  end
-  return device, render_tick
+  collectgarbage()
+end
+local mix_stats = {
+  "",
+  "Raw runtime-policy mixes before clip-edge fades.",
+  "",
+  "| Scene | Sample peak dBFS | Theme seconds | Lowest theme gain |",
+  "|---|---:|---:|---:|",
+}
+local function mix_row(path, stats)
+  mix_stats[#mix_stats + 1] = ("| %s | %.2f | %.3f | %.4f |"):format(
+    path,
+    20 * math.log10(stats.peak / 32768),
+    stats.music_frames / 44100,
+    stats.min_theme_gain
+  )
 end
 
 local function replay_window(name, path)
@@ -214,7 +220,7 @@ local function replay_window(name, path)
       best, from = count, i
     end
   end
-  local device, render_tick = mix_backend()
+  local device, render_tick, stats = mix_backend()
   local a = audio.new({
     backend_factory = function()
       return device
@@ -229,9 +235,13 @@ local function replay_window(name, path)
     end
   end
   assert(replay.run(fixture, active, opts))
-  local frames = window * per_tick * 2
-  for i = #out + 1, frames do
-    out[i] = 0
+  assert(#out == math.min(window, #counts - from + 1) * per_tick * 2)
+  if path == "mix_scene.wav" then
+    assert(#out == window * per_tick * 2, "primary combat window must be 30 seconds")
+    assert(
+      stats.min_theme_gain <= config.music_gain * 0.36,
+      "combat window missed critical ducking"
+    )
   end
   -- Apply a 10 ms clip-edge fade to edits cut inside a live sound.
   local edge = wav.rate / 100 * 2
@@ -241,6 +251,8 @@ local function replay_window(name, path)
     out[#out - i + 1] = math.floor(out[#out - i + 1] * gain)
   end
   save_wav(path, out, 2)
+  assert(stats.music_frames > 0, "combat clip must contain production music")
+  mix_row(path, stats)
   a.quit()
   return ("- `%s` uses `%s`, ticks %d–%d, %d mapped SFX requests."):format(
     path,
@@ -306,28 +318,110 @@ for _, row in ipairs({
   save_wav("sfx_repeat/" .. id .. ".wav", out, 2)
 end
 
+local function sequence(path, env, run)
+  local device, render_tick, stats = mix_backend()
+  local a = audio.new({
+    backend_factory = function()
+      return device
+    end,
+  })
+  local out, world = {}, { tick = 0, tuning = { fast_bullet_level = 1 }, tanks = {} }
+  local function start(name, fresh)
+    a.signal("stage_start", { env = name, fresh = fresh, players = 0 })
+    render_tick(out)
+  end
+  local function step(n, events)
+    for i = 1, n do
+      world.tick = world.tick + 1
+      a.events(i == 1 and events or {}, world)
+      render_tick(out)
+    end
+  end
+  start(env, true)
+  run(a, start, step, stats)
+  save_wav(path, out, 2)
+  mix_row(path, stats)
+  a.quit()
+end
+
+for _, env in ipairs({ "classic", "countryside", "industrial", "winter", "stronghold" }) do
+  sequence("sequences/start_" .. env .. ".wav", env, function(_, _, step)
+    step(209 + 20 * 60)
+  end)
+end
+sequence("sequences/clear.wav", "classic", function(a, _, step)
+  step(420)
+  step(1, { { type = "stage_clear" } })
+  a.signal("tally")
+  step(260)
+end)
+sequence("sequences/defeat.wav", "industrial", function(a, _, step, stats)
+  step(420)
+  step(1, { { type = "hq_destroyed" } })
+  step(10)
+  assert(stats.min_theme_gain <= 0.56 * 0.36, "critical HQ cue did not duck the preview")
+  step(1, { { type = "game_over" } })
+  a.signal("over")
+  step(340)
+end)
+sequence("sequences/chapter_10_to_11.wav", "classic", function(a, start, step)
+  step(480)
+  step(1, { { type = "stage_clear" } })
+  a.signal("tally")
+  a.prepare("countryside")
+  step(265)
+  start("countryside", false)
+  step(209 + 20 * 60)
+end)
+sequence("sequences/same_chapter_resume.wav", "winter", function(a, start, step)
+  step(600)
+  step(1, { { type = "stage_clear" } })
+  a.signal("tally")
+  a.prepare("winter")
+  step(265)
+  start("winter", false)
+  step(209 + 20 * 60)
+end)
+
 save(
   "README.md",
   table.concat({
-    "# G7-D SFX listening bundle",
+    "# Eagle Defense G7-D and G7-E listening checklist",
     "",
-    "Original SFX candidates rendered offline. Music enters the consolidated bundle in G7-E.",
+    "These are original candidate assets. Allow about 30–40 minutes. "
+      .. "Record your output device and setup.",
     "",
-    "- `sfx/` contains every original mono WAV and the tour in inventory order.",
-    "- `weapons_and_impacts.wav` and `pickups_and_critical.wav` compare the first variants.",
-    "- `treads_and_ice.wav` runs the tick-driven movement ramp, stereo traverse, skid and stop.",
-    "- `sfx_repeat/` cycles variants 20 times. Enemy shot/bound repeat at the 3/4-tick cooldown. "
-      .. "Player shot/brick break use representative 8/9-tick spacing. Repeats play at 0.55 gain.",
+    "1. Play the SFX tour and comparisons. "
+      .. "Check shot ownership, impacts, pickups, explosions and warnings.",
+    "2. Play the four repeat tests. "
+      .. "Mark harsh, tiring or overly dominant cues and listen to treads and skid.",
+    "3. Play the five complete themes. "
+      .. "Note chapter identity, development, fatigue, and any resemblance to existing music.",
+    "4. Play each seam excerpt. "
+      .. "Each contains two end-to-start crossings, six seconds into each half.",
+    "5. Compare the five stingers, two jingles and fanfare. "
+      .. "Check the chapter transition and same-chapter resume.",
+    "6. Play the combat scenes and defeat sequence. "
+      .. "Check masking, stereo placement and critical cues.",
+    "",
     scenes[1],
     scenes[2],
     "",
-    "The scenes use the shipped cue mapping and voice policy with offline equal-power stereo. "
-      .. "OpenAL playback, native panning and audible acceptance remain pending.",
+    "The scenes use shipped music decoded by LÖVE "
+      .. "and the runtime cue, voice, transition and ducking policies.",
+    "The offline preview uses equal-power stereo. "
+      .. "Native playback and artistic acceptance remain pending.",
     "",
-    "See `event_to_cue.md`, `loudness.md` and `SHA256SUMS`.",
+    "See the event map, loudness report and SHA256SUMS alongside this checklist.",
     "",
   }, "\n")
 )
+for _, line in ipairs(seams) do
+  report[#report + 1] = line
+end
+for _, line in ipairs(mix_stats) do
+  report[#report + 1] = line
+end
 save("loudness.md", table.concat(report, "\n") .. "\n")
 table.sort(checksums)
 local checksum_file = assert(frozen.open_write(root .. "/SHA256SUMS"))

@@ -34,7 +34,7 @@ local M = {
     powerup_spawned = units.TILE / 2,
   },
   -- Track descriptors enter this table with the G7-E content.
-  music = { themes = {}, stingers = {} },
+  music = require("config.music"),
   cues = {},
   order = {},
 }

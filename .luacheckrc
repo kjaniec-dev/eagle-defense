@@ -36,3 +36,4 @@ files["art/"] = { max_line_length = false }
 -- G3 R2 art generators share one signature gen(spec, ctx); not every
 -- generator needs its spec.
 files["tools/lib/artgen/*.lua"] = { unused_args = false }
+files["tools/music_probe/"] = { std = "luajit+love", globals = { "love" } }

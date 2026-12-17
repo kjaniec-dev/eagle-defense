@@ -1,0 +1,25 @@
+./tools/music_probe.sh production "/Volumes/kjdisk/projects/eagle-defense/build/music-decoded"
+fanfare_complete: LÖVE decoded 1058400 stereo frames, 0 bar seeks
+jingle_clear: LÖVE decoded 176400 stereo frames, 0 bar seeks
+jingle_over: LÖVE decoded 220500 stereo frames, 0 bar seeks
+stinger_start_classic: LÖVE decoded 154350 stereo frames, 0 bar seeks
+stinger_start_countryside: LÖVE decoded 154350 stereo frames, 0 bar seeks
+stinger_start_industrial: LÖVE decoded 154350 stereo frames, 0 bar seeks
+stinger_start_stronghold: LÖVE decoded 154350 stereo frames, 0 bar seeks
+stinger_start_winter: LÖVE decoded 154350 stereo frames, 0 bar seeks
+theme_classic: LÖVE decoded 4169454 stereo frames, 52 bar seeks
+theme_countryside: LÖVE decoded 4032000 stereo frames, 64 bar seeks
+theme_industrial: LÖVE decoded 4233600 stereo frames, 56 bar seeks
+theme_stronghold: LÖVE decoded 4456421 stereo frames, 64 bar seeks
+theme_winter: LÖVE decoded 3969000 stereo frames, 48 bar seeks
+Runtime campaign 10→11 (1P): clear fade, frozen tally, prepare, stinger, theme
+Runtime campaign 10→11 (2P): clear fade, frozen tally, prepare, stinger, theme
+Runtime campaign 20→21 (1P): clear fade, frozen tally, prepare, stinger, theme
+Runtime campaign 20→21 (2P): clear fade, frozen tally, prepare, stinger, theme
+Runtime campaign 30→31 (1P): clear fade, frozen tally, prepare, stinger, theme
+Runtime campaign 30→31 (2P): clear fade, frozen tally, prepare, stinger, theme
+Runtime campaign 40→41 (1P): clear fade, frozen tally, prepare, stinger, theme
+Runtime campaign 40→41 (2P): clear fade, frozen tally, prepare, stinger, theme
+Runtime resume, restart, defeat, complete and critical duck passed. Max 2 music, 7 SFX
+Runtime F12 and audio/music flags verified with real production Sources
+Runtime 24-SFX cap verified with two treads, a retiring voice and two music Sources

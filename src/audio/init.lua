@@ -36,7 +36,7 @@ function M.new(opts)
   end
   local function call(method, ...)
     local backend = requested ~= "off" and device
-    if backend then
+    if backend and (method ~= "music_position" or backend[method]) then
       local ok, value = pcall(backend[method], ...)
       if ok then
         return value
@@ -46,7 +46,15 @@ function M.new(opts)
     return silent[method](...)
   end
   local backend = {}
-  for _, name in ipairs({ "play", "voice", "stop", "open_music", "play_music", "music_gain" }) do
+  for _, name in ipairs({
+    "play",
+    "voice",
+    "stop",
+    "open_music",
+    "play_music",
+    "music_gain",
+    "music_position",
+  }) do
     backend[name] = function(...)
       return call(name, ...)
     end

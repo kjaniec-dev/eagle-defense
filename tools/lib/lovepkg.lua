@@ -15,6 +15,7 @@ M.REQUIRED = {
   "config/presentation.lua",
   "config/lighting.lua",
   "config/audio.lua",
+  "config/music.lua",
   "src/audio/init.lua",
   "src/audio/backend_love.lua",
   "src/audio/backend_null.lua",
@@ -64,6 +65,9 @@ function M.required()
     for variant = 1, audio.cues[cue].variants do
       list[#list + 1] = audio.asset(cue, variant)
     end
+  end
+  for _, track in ipairs(audio.music.order) do
+    list[#list + 1] = track.path
   end
   local environments = {}
   for name, profile in pairs(profiles) do
