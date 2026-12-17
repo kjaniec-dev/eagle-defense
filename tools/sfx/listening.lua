@@ -9,6 +9,7 @@ local tuning = require("src.sim.tuning")
 local levels = require("tools.lib.levels")
 local serialize = require("src.core.serialize")
 local fs = require("tools.lib.fs")
+local frozen = require("tools.lib.frozen")
 local sha256 = require("tools.lib.sha256")
 local wav = require("tools.audio_lib.wav")
 local loud = require("tools.audio_lib.loudness")
@@ -32,7 +33,7 @@ local checksums = {}
 local pcm = {}
 
 local function save(path, bytes)
-  local out = assert(io.open(root .. "/" .. path, "wb"))
+  local out = assert(frozen.open_write(root .. "/" .. path))
   assert(out:write(bytes))
   assert(out:close())
   if not path:match("^sfx/[^/]+_PLACEHOLDER%.wav$") then
@@ -329,7 +330,7 @@ save(
 )
 save("loudness.md", table.concat(report, "\n") .. "\n")
 table.sort(checksums)
-local checksum_file = assert(io.open(root .. "/SHA256SUMS", "wb"))
+local checksum_file = assert(frozen.open_write(root .. "/SHA256SUMS"))
 assert(checksum_file:write(table.concat(checksums, "\n") .. "\n"))
 assert(checksum_file:close())
 print(("listening-bundle: %d files checked and hashed in %s"):format(#checksums, root))
