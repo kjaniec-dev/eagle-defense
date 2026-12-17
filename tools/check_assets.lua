@@ -20,7 +20,29 @@ local files = fs.list_files("assets")
 local problems = assets.check(files, manifest, function(path)
   return sha256.hex(assert(fs.read(path)))
 end)
+local inventory = assert(
+  fs.read("docs/evidence/G7/music/approved-audio.sha256"),
+  "approved audio inventory missing"
+)
+local approved = {}
+for line in inventory:gmatch("[^\n]+") do
+  local digest, path = line:match("^([0-9a-f]+)  (assets/audio/[%w/_.%-]+)$")
+  if not digest or #digest ~= 64 then
+    problems[#problems + 1] = "malformed approved audio entry: " .. line
+  elseif approved[path] then
+    problems[#problems + 1] = path .. ": duplicate approved audio entry"
+  else
+    approved[path] = true
+    local entry = manifest.files[path]
+    if not entry or entry.sha256 ~= digest then
+      problems[#problems + 1] = path .. ": SHA-256 differs from owner-approved audio"
+    end
+  end
+end
 for _, path in ipairs(files) do
+  if path:match("^assets/audio/") and not approved[path] then
+    problems[#problems + 1] = path .. ": missing from approved audio inventory"
+  end
   if path:match("^assets/audio/sfx/.*%.wav$") then
     local bytes = assert(fs.read(path))
     local entry = manifest.files[path]

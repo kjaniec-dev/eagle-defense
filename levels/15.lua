@@ -5,7 +5,7 @@ return {
   env = "countryside",
   name = "Haystack Field",
   roster = { basic = 9, fast = 4, power = 5, armor = 2 },
-  sequence = "BPBBFBPBFPBABFPBFPBA",
+  sequence = "BBBAFPPBFPBBBFPBFPBA",
   map = {
     "EE..........EE..........EE",
     "EE..........EE..........EE",

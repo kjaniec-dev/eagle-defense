@@ -1,0 +1,151 @@
+
+stage08.txt
+workload: stage08-2p-r3
+frames: 2400
+window: 640x360@1.00
+draw_calls: mean=53.0 max=60
+canvas_switches: mean=10.0 max=11
+structural: OK
+terminal_ticks: 0
+combat: shots=485 kills=20 armor_hits=8 player_hits=8 spawns=18 cells_destroyed=116 hq_hits=0 victories=0 defeats=0
+rules2: carrier_drops=3 drops_failed=0 pickups=1 (star=0 grenade=1 helmet=0 clock=0 shovel=0 tank=0) shield_player_ticks=1260 clock_ticks=0 shovel_ticks=0 lives_lost=8
+renderer: OpenGL / 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1+dhi0 / Mesa / llvmpipe (LLVM 19.1.7, 128 bits)
+os: Linux
+problems: none
+PERF STRUCTURAL-ONLY mode=perf structural=OK problems=0 timing=NOT-JUDGED (sandbox: NOT native acceptance)
+
+stage11.txt
+workload: stage11-2p-r3
+frames: 2400
+window: 640x360@1.00
+draw_calls: mean=54.6 max=78
+canvas_switches: mean=10.0 max=12
+structural: OK
+terminal_ticks: 2
+combat: shots=456 kills=44 armor_hits=16 player_hits=11 spawns=44 cells_destroyed=476 hq_hits=0 victories=2 defeats=0
+rules2: carrier_drops=6 drops_failed=0 pickups=2 (star=0 grenade=0 helmet=1 clock=0 shovel=0 tank=1) shield_player_ticks=3087 clock_ticks=0 shovel_ticks=0 lives_lost=9
+renderer: OpenGL / 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1+dhi0 / Mesa / llvmpipe (LLVM 19.1.7, 128 bits)
+os: Linux
+problems: none
+PERF STRUCTURAL-ONLY mode=perf structural=OK problems=0 timing=NOT-JUDGED (sandbox: NOT native acceptance)
+
+stage26.txt
+workload: stage26-1p-r3
+frames: 1200
+window: 640x360@1.00
+draw_calls: mean=42.0 max=45
+canvas_switches: mean=10.0 max=11
+structural: FAIL
+terminal_ticks: 0
+combat: shots=98 kills=12 armor_hits=4 player_hits=0 spawns=14 cells_destroyed=28 hq_hits=0 victories=0 defeats=0
+rules2: carrier_drops=2 drops_failed=0 pickups=0 (star=0 grenade=0 helmet=0 clock=0 shovel=0 tank=0) shield_player_ticks=0 clock_ticks=0 shovel_ticks=0 lives_lost=0
+renderer: OpenGL / 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1+dhi0 / Mesa / llvmpipe (LLVM 19.1.7, 128 bits)
+os: Linux
+problems: invalid workload stage26-1p-r3: no power-up collected; invalid workload stage26-1p-r3: no shielded player tick
+PERF FAIL mode=perf structural=FAIL problems=2 timing=NOT-JUDGED (sandbox: NOT native acceptance)
+
+stage26-2p.txt
+workload: stage26-2p-r3
+frames: 3600
+window: 640x360@1.00
+draw_calls: mean=54.0 max=61
+canvas_switches: mean=10.0 max=12
+structural: OK
+terminal_ticks: 1
+combat: shots=349 kills=20 armor_hits=16 player_hits=6 spawns=23 cells_destroyed=40 hq_hits=0 victories=1 defeats=0
+rules2: carrier_drops=3 drops_failed=0 pickups=1 (star=0 grenade=0 helmet=0 clock=0 shovel=0 tank=1) shield_player_ticks=1490 clock_ticks=0 shovel_ticks=0 lives_lost=6
+renderer: OpenGL / 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1+dhi0 / Mesa / llvmpipe (LLVM 19.1.7, 128 bits)
+os: Linux
+problems: none
+PERF STRUCTURAL-ONLY mode=perf structural=OK problems=0 timing=NOT-JUDGED (sandbox: NOT native acceptance)
+
+stage28.txt
+workload: stage28-2p-r3
+frames: 2400
+window: 640x360@1.00
+draw_calls: mean=56.6 max=64
+canvas_switches: mean=10.0 max=11
+structural: OK
+terminal_ticks: 0
+combat: shots=1148 kills=10 armor_hits=10 player_hits=6 spawns=15 cells_destroyed=160 hq_hits=0 victories=0 defeats=0
+rules2: carrier_drops=1 drops_failed=0 pickups=1 (star=0 grenade=0 helmet=0 clock=1 shovel=0 tank=0) shield_player_ticks=1050 clock_ticks=599 shovel_ticks=0 lives_lost=6
+renderer: OpenGL / 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1+dhi0 / Mesa / llvmpipe (LLVM 19.1.7, 128 bits)
+os: Linux
+problems: none
+PERF STRUCTURAL-ONLY mode=perf structural=OK problems=0 timing=NOT-JUDGED (sandbox: NOT native acceptance)
+
+stage36.txt
+workload: stage36-2p-r3
+frames: 1200
+window: 640x360@1.00
+draw_calls: mean=59.8 max=85
+canvas_switches: mean=10.0 max=12
+structural: OK
+terminal_ticks: 1
+combat: shots=255 kills=36 armor_hits=34 player_hits=7 spawns=33 cells_destroyed=108 hq_hits=0 victories=1 defeats=0
+rules2: carrier_drops=6 drops_failed=0 pickups=3 (star=1 grenade=0 helmet=1 clock=0 shovel=0 tank=1) shield_player_ticks=2118 clock_ticks=0 shovel_ticks=0 lives_lost=7
+renderer: OpenGL / 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1+dhi0 / Mesa / llvmpipe (LLVM 19.1.7, 128 bits)
+os: Linux
+problems: none
+PERF STRUCTURAL-ONLY mode=perf structural=OK problems=0 timing=NOT-JUDGED (sandbox: NOT native acceptance)
+
+stage41-baseline.txt
+workload: stage41-2p-r3
+frames: 3600
+window: 640x360@1.00
+draw_calls: mean=55.3 max=63
+canvas_switches: mean=10.0 max=11
+structural: FAIL
+terminal_ticks: 0
+combat: shots=659 kills=20 armor_hits=24 player_hits=13 spawns=17 cells_destroyed=824 hq_hits=0 victories=0 defeats=0
+rules2: carrier_drops=3 drops_failed=0 pickups=2 (star=1 grenade=0 helmet=1 clock=0 shovel=0 tank=0) shield_player_ticks=1679 clock_ticks=0 shovel_ticks=0 lives_lost=6
+renderer: OpenGL / 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1+dhi0 / Mesa / llvmpipe (LLVM 19.1.7, 128 bits)
+os: Linux
+problems: Lua heap grew 298.5 KiB > 256 KiB after GC
+PERF FAIL mode=perf structural=FAIL problems=1 timing=NOT-JUDGED (sandbox: NOT native acceptance)
+
+stage41.txt
+workload: stage41-2p-r3
+frames: 3600
+window: 640x360@1.00
+draw_calls: mean=56.9 max=62
+canvas_switches: mean=10.0 max=11
+structural: FAIL
+terminal_ticks: 0
+combat: shots=440 kills=14 armor_hits=18 player_hits=11 spawns=19 cells_destroyed=764 hq_hits=0 victories=0 defeats=0
+rules2: carrier_drops=2 drops_failed=0 pickups=2 (star=1 grenade=0 helmet=1 clock=0 shovel=0 tank=0) shield_player_ticks=1453 clock_ticks=0 shovel_ticks=0 lives_lost=4
+renderer: OpenGL / 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1+dhi0 / Mesa / llvmpipe (LLVM 19.1.7, 128 bits)
+os: Linux
+problems: Lua heap grew 311.3 KiB > 256 KiB after GC
+PERF FAIL mode=perf structural=FAIL problems=1 timing=NOT-JUDGED (sandbox: NOT native acceptance)
+
+stage41-4800.txt
+workload: stage41-2p-r3
+frames: 4800
+window: 640x360@1.00
+draw_calls: mean=55.5 max=62
+canvas_switches: mean=10.1 max=12
+structural: FAIL
+terminal_ticks: 4
+combat: shots=1633 kills=55 armor_hits=58 player_hits=29 spawns=73 cells_destroyed=3384 hq_hits=3 victories=1 defeats=3
+rules2: carrier_drops=8 drops_failed=0 pickups=3 (star=1 grenade=0 helmet=1 clock=0 shovel=1 tank=0) shield_player_ticks=5811 clock_ticks=0 shovel_ticks=1199 lives_lost=22
+renderer: OpenGL / 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1+dhi0 / Mesa / llvmpipe (LLVM 19.1.7, 128 bits)
+os: Linux
+problems: Lua heap grew 294.3 KiB > 256 KiB after GC
+PERF FAIL mode=perf structural=FAIL problems=1 timing=NOT-JUDGED (sandbox: NOT native acceptance)
+
+stage44.txt
+workload: stage44-2p-r3
+frames: 1200
+window: 640x360@1.00
+draw_calls: mean=54.5 max=59
+canvas_switches: mean=10.1 max=12
+structural: OK
+terminal_ticks: 1
+combat: shots=254 kills=9 armor_hits=16 player_hits=0 spawns=17 cells_destroyed=532 hq_hits=1 victories=0 defeats=1
+rules2: carrier_drops=2 drops_failed=0 pickups=1 (star=1 grenade=0 helmet=0 clock=0 shovel=0 tank=0) shield_player_ticks=358 clock_ticks=0 shovel_ticks=0 lives_lost=0
+renderer: OpenGL / 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1+dhi0 / Mesa / llvmpipe (LLVM 19.1.7, 128 bits)
+os: Linux
+problems: none
+PERF STRUCTURAL-ONLY mode=perf structural=OK problems=0 timing=NOT-JUDGED (sandbox: NOT native acceptance)
+G7 FIVE-ENV OK switches=100 active_bytes=11059056 cycle_heap_delta_kib=-0.15

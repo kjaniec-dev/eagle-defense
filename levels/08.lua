@@ -1,5 +1,5 @@
 -- Stage 08 "Steel Seam" (G7, campaign v1). Original Eagle Defense battlefield.
--- A steel seam separates three brick breach points and two water windows.
+-- The open center crosses the seam between two brick plugs and two water windows.
 return {
   id = 8,
   env = "classic",
@@ -18,8 +18,8 @@ return {
     "............BB............",
     "..........................",
     "..........................",
-    "SSSSBBSSWWSSBBSSWWSSBBSSSS",
-    "SSSSBBSSWWSSBBSSWWSSBBSSSS",
+    "SSSSBBSSWWSS..SSWWSSBBSSSS",
+    "SSSSBBSSWWSS..SSWWSSBBSSSS",
     "..........................",
     "..........................",
     "..BBBBBB..........BBBBBB..",

@@ -5,7 +5,7 @@ return {
   env = "stronghold",
   name = "Rubble Mile",
   roster = { basic = 2, fast = 4, power = 7, armor = 7 },
-  sequence = "BAPPAFPAPFAPBAFPAFPA",
+  sequence = "BPFAAPPAPFAPBAFPAFPA",
   map = {
     "EE..........EE..........EE",
     "EE..........EE..........EE",

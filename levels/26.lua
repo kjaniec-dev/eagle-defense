@@ -1,5 +1,5 @@
 -- Stage 26 "Coolant Canals" (G7, campaign v1). Original Eagle Defense battlefield.
--- Offset catwalks link three banks; their water gaps still carry crossfire.
+-- Offset catwalks link three banks, with wider lower crossings and open water for crossfire.
 return {
   id = 26,
   env = "industrial",
@@ -21,8 +21,8 @@ return {
     "..BB..................BB..",
     "............SS............",
     "......WW....SS....WW......",
-    "WWWWWWWWW..WWWW..WWWWWWWWW",
-    "WWWWWWWWW..WWWW..WWWWWWWWW",
+    "WWWWWWWW....WW....WWWWWWWW",
+    "WWWWWWWW....WW....WWWWWWWW",
     "......WW..........WW......",
     "......WW..........WW......",
     "......WW..........WW......",

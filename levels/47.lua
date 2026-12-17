@@ -5,7 +5,7 @@ return {
   env = "stronghold",
   name = "Twin Citadels",
   roster = { basic = 0, fast = 6, power = 7, armor = 7 },
-  sequence = "FAAFPPPAAFAPFPAPAPFF",
+  sequence = "FAPFPPPAAFAPFPAPAAFF",
   map = {
     "EE....BB....EE....BB....EE",
     "EE....BB....EE....BB....EE",

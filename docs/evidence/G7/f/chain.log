@@ -1,0 +1,18 @@
+stage 01 1P tick 776 drop tank at (1536,1024)
+stage 01 1P tick 777 slot 1 took tank
+stage 01 1P tick 3071 drop helmet at (1536,0)
+stage 01 1P tick 3420 drop shovel at (512,2304)
+stage 01 1P HQ hit at tick 5903 from enemy basic, slot nil, shot tick 5859
+  player #1 at (7.95,22.00) facing left
+  enemy #19 at (12.00,16.91) facing down
+stage 01 1P defeat 5903 ticks, 18/20 kills, 3 drops, 1 pickups, 71339b68
+stage 01 2P tick 2628 drop tank at (3072,1536)
+stage 01 2P tick 3109 drop helmet at (512,2816)
+stage 01 2P tick 3601 drop shovel at (1792,2560)
+stage 01 2P tick 3869 slot 2 took shovel
+stage 01 2P victory 5095 ticks, 20/20 kills, 3 drops, 1 pickups, cd38dd5f
+stage 02 2P HQ hit at tick 4593 from enemy power, slot nil, shot tick 4551
+  player #1 at (14.89,13.00) facing up
+  player #2 at (16.00,15.00) facing up
+  enemy #6 at (12.00,11.69) facing down
+stage 02 2P defeat 4593 ticks, 8/14 kills, 0 drops, 0 pickups, ece1a281

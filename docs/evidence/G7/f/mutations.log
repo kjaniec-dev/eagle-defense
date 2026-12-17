@@ -1,0 +1,27 @@
+DETECTED golden-byte
+DETECTED golden-write-guard
+DETECTED frozen-stage-byte
+DETECTED candidate-stage-byte
+DETECTED missing-lock-row
+DETECTED catalog-order
+DETECTED catalog-completeness
+DETECTED chapter-environment
+DETECTED stage-id-presentation
+DETECTED steel-seam-closed
+DETECTED pipe-gallery-closed
+DETECTED coolant-catwalk-narrow
+DETECTED siege-edge-narrow
+DETECTED no-layered-cover
+DETECTED late-first-carrier
+DETECTED finale-over
+DETECTED boundary-no-carry
+DETECTED wrap
+DETECTED stale-release
+DETECTED stale-env-label
+DETECTED diagnostics-invariant
+DETECTED diagnostics-spawner
+DETECTED audio-inventory-entry
+DETECTED audio-provenance
+DETECTED audio-encoded-bytes
+DETECTED music-release
+g7-mutations: 26 detected
