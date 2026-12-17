@@ -15,7 +15,10 @@ Independent review verified all 50 level SHA-256 values against the candidate ma
 
 - Stage 08 Steel Seam remains a priority for human balance.
 - Stage 22 Pipe Gallery and stage 46 Siege Lines may take too long to clean up.
-- Carry forward the diagnostic observations on stages 26, 28, 47 and 48. [Diagnostics](diagnostics.md)
+- Stage 26 Coolant Canals had four E2 timeouts with 18–19 enemies defeated. Review late cleanup across the canal banks.
+- Stage 28 Smelter Gate had a 2P E2 timeout with one Power tank remaining on the north bank.
+- Stage 47 Twin Citadels retains the H4 finding for cumulative marker congestion under its recorded allowance. Review breakout timing and center-pulse defense.
+- Stage 48 Last Rampart cleared in all 32 2P E2 runs, with four late-cleanup stalls. Review solo rotation and co-op roles across the moat. [Diagnostics](diagnostics.md)
 - Stages 41 and 44 met the dense-terrain rendering budgets. No pickups were collected, so the probes did not satisfy the full workload requirement.
 - Both configured diagnostic chains ended in early defeat. I5(b) remains unimplemented.
 - Human gameplay balance and native performance remain unverified. Campaign freeze awaits the G7-F owner balance approval.

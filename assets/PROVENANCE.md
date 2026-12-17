@@ -28,6 +28,14 @@ Every file shipped under `assets/` is listed here and in `assets/manifest.lua`. 
 
 Codex GPT-6.2 High authored the procedural artwork, track and drain coordinates and the Industrial lamp pixel grid for B2. For B3, Codex authored the Winter snow, ice, and conifer compositions and the Stronghold flagstones, rubble plots, rampart plates, and brazier pixel grids in this repository. Small overlays reuse the project's original Classic generator with environment-specific roles. No outside samples, textures, game assets or image-generation services were used.
 
+## SFX
+
+| Files | Source and method | License | Approval |
+|---|---|---|---|
+| `assets/audio/sfx/*_PLACEHOLDER.wav` | 39 original cue recipes in `art/audio/sfx/`, rendered into 64 mono PCM variants by `tools/sfx` generator 1 and the in-repository fixed-point DSP in `tools/audio_lib` | Proprietary game content (`NOTICE.md`) | Production candidates marked PLACEHOLDER pending the consolidated G7-E listening review |
+
+Codex authored the oscillator, envelope, filtering, noise seeds, melodic figures, and mix parameters in this repository. No third-party samples, commercial-game audio, or cloud-generated audio entered the process. Each manifest entry records its precise parameter path, size, SHA-256, generator, and placeholder status. The offline checks regenerate every WAV byte. [Per-file hashes and measurements](../docs/evidence/G7/audio/loudness.md)
+
 ## AI-assisted content register
 
 For the Steam AI-content disclosure (G9). Every file whose manifest entry has `ai_assisted = true` is listed. For the earlier Claude-authored entries, the exact model version was not recorded.
@@ -44,8 +52,9 @@ For the Steam AI-content disclosure (G9). Every file whose manifest entry has `a
 | `assets/sprites/terrain_industrial.png`, `assets/sprites/terrain_industrial.lua` | Industrial atlas, lamp pixel grid and quad metadata | OpenAI Codex writing original source data and deterministic generator code | Final independent review PASS at `601edcc`. Consolidated owner art approval pending |
 | `assets/sprites/terrain_winter.png`, `assets/sprites/terrain_winter.lua` | Winter atlas and quad metadata | OpenAI Codex GPT-6.2 High writing original source data and deterministic generator code | Pending independent and consolidated owner art review |
 | `assets/sprites/terrain_stronghold.png`, `assets/sprites/terrain_stronghold.lua` | Stronghold atlas, animated brazier frames, and quad metadata | OpenAI Codex GPT-6.2 High writing original source data and deterministic generator code | Pending independent and consolidated owner art review |
+| `assets/audio/sfx/*_PLACEHOLDER.wav` | 64 waveform variants across 39 SFX cues | OpenAI Codex writing original Lua recipes and the offline synthesis pipeline | Independent technical review and consolidated owner listening pending |
 
-`reproducibility = "bit-exact"` means `make art-check` rebuilds the decoded RGBA pixels and quad metadata identically from the sources; the file bytes themselves are pinned by the manifest `sha256`.
+For artwork, `reproducibility = "bit-exact"` means `make art-check` rebuilds the decoded RGBA pixels and quad metadata identically from the sources; the file bytes themselves are pinned by the manifest `sha256`.
 
 ## Sources (not shipped)
 

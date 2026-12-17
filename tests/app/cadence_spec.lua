@@ -21,6 +21,9 @@
 --     what the frame before it drew, and a tick draws the same at 60, 144
 --     and 240 Hz and under jitter (tests/render/gfx_stub.lua).
 
+local audio = require("src.audio")
+local null_audio = require("src.audio.backend_null")
+local sha256 = require("tools.lib.sha256")
 local serialize = require("src.core.serialize")
 local hash = require("src.core.hash")
 local loop_mod = require("src.core.loop")
@@ -46,8 +49,9 @@ end
 
 -- The app state a golden runs in, wired as the app wires it (the render
 -- check opens a stage golden's stage and players, an arena golden's arena).
-local function new_state(r)
+local function new_state(r, sound)
   local ctx = {
+    audio = sound,
     stage = r.stage,
     players = r.players,
     rules = r.stage and (r.rules or 1) or nil,
@@ -127,9 +131,24 @@ end
 
 -- Plays a golden through the real loop at a cadence. Returns the state
 -- hash of every tick and the loop's accounting.
-local function play(r, cadence)
+local function play(r, cadence, disabled)
   local codes = replay.expand(r.frames)
-  local st = new_state(r)
+  local cue_log = {}
+  local sound = audio.new({
+    audio = not disabled,
+    backend_factory = null_audio.new,
+    request = function(cue)
+      cue_log[#cue_log + 1] = ("%d %s %d %.9f %.9f %d"):format(
+        cue.tick,
+        cue.cue,
+        cue.variant,
+        cue.pan,
+        cue.gain_db,
+        cue.key
+      )
+    end,
+  })
+  local st = new_state(r, sound)
   local loop = loop_mod.new()
   local hashes, stuns = {}, {}
   local out = { frames = 0, max_ran = 0, idle = 0, rendered = 0, after_stall = 0 }
@@ -163,6 +182,8 @@ local function play(r, cadence)
   out.world = st.world
   out.pres = pres_digest(st)
   out.ticks = #codes
+  out.cue_log = table.concat(cue_log, "\n") .. "\n"
+  sound.quit()
   return out
 end
 
@@ -181,8 +202,17 @@ local GOLDENS = {
   { name = "g3_showcase" },
   -- G6 (rules 3): a friendly stun and its 180-tick boundaries, and a stage-02
   -- golden entered from a recorded carry (the entry state is reconstructed)
-  { name = "stage01_g6_friendly_fire", stun = true },
-  { name = "stage02_g6_stun_hostile", stun = true, carry = true },
+  {
+    name = "stage01_g6_friendly_fire",
+    stun = true,
+    audio_digest = "ef948c1379a59ecba5fcb478a5ac40e2f524531e45d33d8d094019e9d76fcb8e",
+  },
+  {
+    name = "stage02_g6_stun_hostile",
+    stun = true,
+    carry = true,
+    audio_digest = "27f8df9cadecc0d59a326acd347a2ae9fced181a315b8970c9ef953ed077946d",
+  },
 }
 
 -- { label, make = a fresh cadence (generators are stateful), kind }
@@ -231,6 +261,18 @@ describe("refresh-rate independence: goldens at every rendering cadence", functi
         end
       end)
 
+      if g.audio_digest then
+        it(
+          "pins the ordered cue-request digest and preserves results with audio disabled",
+          function()
+            assert.are.equal(g.audio_digest, sha256.hex(ref.cue_log))
+            local disabled = play(r, fixed(60), true)
+            assert.are.equal(ref.cue_log, disabled.cue_log)
+            assert.are.same(ref.hashes, disabled.hashes)
+          end
+        )
+      end
+
       if g.stun then
         it("the reference really stuns, for exactly 180 ticks per uninterrupted stun", function()
           local runs, prev = 0, nil
@@ -267,6 +309,7 @@ describe("refresh-rate independence: goldens at every rendering cadence", functi
           end
           assert.are.equal(ref.world.outcome, got.world.outcome)
           assert.are.equal(ref.pres, got.pres)
+          assert.are.equal(ref.cue_log, got.cue_log)
           if g.stun then
             -- the stun counters (so every stun start and end) tick by tick
             for k = 1, got.ticks do

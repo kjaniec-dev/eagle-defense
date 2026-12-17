@@ -313,6 +313,9 @@ function M.new(ctx)
     if ctx.environments then
       env.discard(ctx.environments)
     end
+    if ctx.audio then
+      ctx.audio.discard()
+    end
     self.prep = nil
   end
 
@@ -330,7 +333,7 @@ function M.new(ctx)
 
   -- Makes built parts the live stage. Resets the per-stage counters and the
   -- session phase.
-  function state:install(parts, prof)
+  function state:install(parts, prof, continuing)
     self.world = parts.world
     self.recording = parts.recording
     self:install_presentation(parts.pres, prof)
@@ -343,6 +346,15 @@ function M.new(ctx)
     self.phase, self.phase_ticks = has_prog(self.rules) and "play" or nil, 0 -- (rules 2 only)
     self.overlay, self.result, self.prep = nil, nil, nil
     self.warm_pending = nil
+    if ctx.audio then
+      ctx.audio.signal("stage_start", {
+        env = self.env,
+        stage = self.stage,
+        fresh = not continuing,
+        players = self.players,
+        world = self.world,
+      })
+    end
   end
 
   -- reuse: the previous presentation state hands over its GPU resources
@@ -404,6 +416,9 @@ function M.new(ctx)
         reuse = reuse,
       })
       self:install_presentation(pres, prof)
+      if ctx.audio then
+        ctx.audio.signal("stage_start", { fresh = true, players = 2, world = self.world })
+      end
       prof_flush(prof)
     end
   end
@@ -515,6 +530,9 @@ function M.new(ctx)
         scores = self:scores(res),
       }
     end
+    if ctx.audio then
+      ctx.audio.signal(self.phase, res)
+    end
   end
 
   function state:scores(res)
@@ -594,6 +612,9 @@ function M.new(ctx)
       prep.warm = prep.warm + 1
       if name == "environment" then
         timed(prep.prof, name, warm_environment, prep.parts.pres)
+        if ctx.audio then
+          ctx.audio.prepare(prep.parts.env)
+        end
       elseif hooks then
         timed(prep.prof, name, hooks[name], prep.parts.pres, prep.parts.world)
       end
@@ -637,7 +658,7 @@ function M.new(ctx)
         self:build_step(parts, step, prof)
       end
     end
-    self:install(parts, (not self.prep or self.prep.warm == 1) and prof or nil)
+    self:install(parts, (not self.prep or self.prep.warm == 1) and prof or nil, true)
     if prof then
       prof.phases[#prof.phases + 1] = { "swap", (now() - t0) * 1000 }
       prof_flush(prof)
@@ -736,6 +757,9 @@ function M.new(ctx)
   -- effects and animation from the tick's drained events and the world.
   -- Reads the world, never writes it (tests/app/presentation_purity_spec).
   function state:present(events)
+    if ctx.audio then
+      ctx.audio.events(events, self.world)
+    end
     for _, e in ipairs(events) do
       if e.type == "shot" then
         self.counts.shots = self.counts.shots + 1
@@ -896,6 +920,7 @@ function M.new(ctx)
       modified = self.edit:modified(),
       save_status = self.save_status,
       pad_status = self.pad_status,
+      audio_status = ctx.audio_status and ctx.audio.status() or nil,
       title = self.stage and ("STAGE %02d"):format(self.stage) or M.TITLES[self.arena_name],
       stage_name = self.stage_name,
       env = self.env,

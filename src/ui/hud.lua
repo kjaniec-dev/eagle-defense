@@ -716,6 +716,8 @@ function M.draw_debug(lg, st)
       -- a controller notice (G6) takes the key-help row while it lasts
       local line = st.pad_status.notes and M.fit_notices(st.pad_status.notes) or st.pad_status.text
       text.draw(lg, line, 166, 342, "small", "gold5")
+    elseif st.audio_status then
+      text.draw(lg, st.audio_status, 166, 342, "small", "gold5")
     else
       text.draw(
         lg,

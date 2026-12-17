@@ -159,7 +159,7 @@ Stage mode (G4 development build, no menus yet): `love . --stage=1|2 [--players=
 
 The simulation emits **events**: shot, hit_brick, hit_steel, tank_destroyed, hq_destroyed, powerup_spawned, powerup_taken, spawn, stage_clear, game_over, player_stunned. Audio and VFX react only to these events and never change gameplay state.
 
-G7 audio (`docs/design/G7_AUDIO.md`, package G7-D; not implemented yet) consumes the same events through a pure mapping layer. Mapping and cue requests are deterministic; native playback timing is not claimed to be. Audio has no effect on the world, the hash or a replay.
+G7 audio (`docs/design/G7_AUDIO.md`, package G7-D) consumes the same events through a pure mapping layer. Mapping and cue requests are deterministic; native playback timing is not claimed to be. Audio has no effect on the world, the hash or a replay.
 
 G4 event names (C5; fields in TECHNICAL_DESIGN §5): `enemy_spawn_marker`, `spawn_blocked`, `tank_spawn`, `tank_destroyed` (enemies), `bullet_hit_hq`, `hq_destroyed`, `stage_clear`, `game_over`; `tank_hit` gains `archetype` and `hp_left` on enemy targets. The `spawn` event of the list above is `tank_spawn`. Every event carries the coordinates, identity, archetype and attribution needed after the entity has been removed. A player hit stays a `tank_hit`.
 
