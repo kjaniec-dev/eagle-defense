@@ -286,6 +286,7 @@ local function cycle_production()
   local atlas = require("src.render.atlas")
   local args = require("src.app.args")
   local campaign = require("src.sim.campaign")
+  local retained_heap = require("tools.lib.retained_heap")
   local resources = require("src.render.env").new()
   local ctx = {
     stage = 1,
@@ -303,8 +304,8 @@ local function cycle_production()
   local lut = render.post_state().lut
   local function measure()
     lg.flushBatch()
-    collectgarbage("collect")
-    return lg.getStats().texturememory, collectgarbage("count")
+    local heap = retained_heap.measure()
+    return lg.getStats().texturememory, heap
   end
   local function round_trip()
     for i = 1, #args.STAGES do
@@ -333,12 +334,14 @@ local function cycle_production()
   end
   local bytes, heap = round_trip()
   local again, final_heap = round_trip()
-  assert(bytes == again and final_heap - heap <= 256, "five-environment cycle leaked resources")
+  local growth = final_heap - heap
+  assert(bytes == again, ("five-environment cycle texture bytes: %d -> %d"):format(bytes, again))
+  assert(growth <= 256, ("five-environment cycle retained Lua heap grew %.2f KiB"):format(growth))
   print(
     ("G7 FIVE-ENV OK switches=%d active_bytes=%d cycle_heap_delta_kib=%.2f"):format(
       #args.STAGES * 2,
       again,
-      final_heap - heap
+      growth
     )
   )
 end
