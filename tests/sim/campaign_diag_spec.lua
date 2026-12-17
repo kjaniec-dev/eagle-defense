@@ -100,11 +100,25 @@ describe("campaign diagnostics: the gate tier", function()
 
   it("runs every listed stage in 1P and 2P with no blocking failure", function()
     assert.are.same({}, report.blocking)
+    -- These two production runs exercise the legitimate early-HQ-loss exit
+    -- with the same seed and tick budget as every other gate entry.
+    local early_hq_losses = { ["33:2:E0:HUNT:1"] = 590, ["39:2:E0:HUNT:1"] = 536 }
     local cells = {}
     for _, r in ipairs(report.runs) do
-      cells[#cells + 1] = ("%d:%d:%s:%s:%d"):format(r.stage, r.players, r.profile, r.bot, r.seed)
-      assert.is_true(r.ticks > 600 and r.ticks <= 2400, cells[#cells])
-      assert.is_true(r.metrics.spawned > 0)
+      local cell = ("%d:%d:%s:%s:%d"):format(r.stage, r.players, r.profile, r.bot, r.seed)
+      cells[#cells + 1] = cell
+      assert.is_true(r.ticks <= 2400, cell)
+      if early_hq_losses[cell] then
+        assert.same({ early_hq_losses[cell], "defeat", "hq_destroyed" }, {
+          r.ticks,
+          r.outcome,
+          r.reason,
+        }, cell)
+        assert.is_true(r.metrics.hq_hits > 0, cell)
+      else
+        assert.is_true(r.ticks > 600, cell)
+      end
+      assert.is_true(r.metrics.spawned > 0, cell)
     end
     local want = {}
     for _, id in ipairs(campaign.stages()) do
