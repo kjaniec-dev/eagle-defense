@@ -1,0 +1,4 @@
+gate: verified all 100 distinct cases and 100 byte-equivalent rerun records against the candidate identities, with 0 chain entries
+configured 1P chain: defeat on stage 01
+configured 2P chain: defeat on stage 02
+extended: verified all 10400 distinct cases and 650 byte-equivalent rerun records against the candidate identities, with 3 chain entries

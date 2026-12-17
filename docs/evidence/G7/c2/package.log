@@ -1,0 +1,6 @@
+./tools/build_love.sh --commit
+love: 9353ca671e0b93495261f10dbd0c2cb09dff24ba8572c7b3778dbe6303765ebd  eagle-defense.love
+love: 165 files, source 64678d317212a8775805565b4a62c75c5f185d4f
+luajit tools/check_love_package.lua dist/eagle-defense.love
+love-package: OK (165 entries; 42 required runtime files; no source or tool files)
+50 production stage files in the release package

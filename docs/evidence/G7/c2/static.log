@@ -1,0 +1,20 @@
+levels: warning: levels/01.lua: frozen stage, reported only: L5 two-wide clearance: 8 half-tiles in 1-wide strips, first at column 2 row 15
+levels: warning: levels/02.lua: frozen stage, reported only: L5 two-wide clearance: 26 half-tiles in 1-wide strips, first at column 6 row 5
+levels: warning: levels/08.lua: open path: the enemy spawn at column 0 needs digging to reach the HQ
+levels: warning: levels/08.lua: open path: the enemy spawn at column 12 needs digging to reach the HQ
+levels: warning: levels/08.lua: open path: the enemy spawn at column 24 needs digging to reach the HQ
+levels: warning: levels/22.lua: open path: the enemy spawn at column 0 needs digging to reach the HQ
+levels: warning: levels/22.lua: open path: the enemy spawn at column 12 needs digging to reach the HQ
+levels: warning: levels/22.lua: open path: the enemy spawn at column 24 needs digging to reach the HQ
+levels: warning: levels/28.lua: open path: the enemy spawn at column 0 needs digging to reach the HQ
+levels: warning: levels/28.lua: open path: the enemy spawn at column 12 needs digging to reach the HQ
+levels: warning: levels/28.lua: open path: the enemy spawn at column 24 needs digging to reach the HQ
+levels: warning: levels/38.lua: open path: the enemy spawn at column 0 needs digging to reach the HQ
+levels: warning: levels/38.lua: open path: the enemy spawn at column 12 needs digging to reach the HQ
+levels: warning: levels/38.lua: open path: the enemy spawn at column 24 needs digging to reach the HQ
+levels: warning: levels/44.lua: open path: the enemy spawn at column 0 needs digging to reach the HQ
+levels: warning: levels/44.lua: open path: the enemy spawn at column 12 needs digging to reach the HQ
+levels: warning: levels/44.lua: open path: the enemy spawn at column 24 needs digging to reach the HQ
+levels: warning: levels/47.lua: open path: the enemy spawn at column 0 needs digging to reach the HQ
+levels: warning: levels/47.lua: open path: the enemy spawn at column 24 needs digging to reach the HQ
+levels: OK (52 files)

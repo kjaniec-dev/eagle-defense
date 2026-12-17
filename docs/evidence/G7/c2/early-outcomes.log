@@ -1,0 +1,6 @@
+stage 33, 2P, tick 590: return {   at_spawn = false,   bullet = 23,   by = 9,   destroyed = true,   tick = 590,   type = "bullet_hit_hq",   x = 1664,   y = 3070, }
+stage 33, 2P, tick 590: return {   bullet = 23,   by = 9,   by_archetype = "power",   by_kind = "enemy",   tick = 590,   type = "hq_destroyed",   x = 1536,   y = 3072, }
+stage 33 2P 590 ticks: defeat/hq_destroyed spawned=8 destroyed=3 hash=c4ef9af5
+stage 39, 2P, tick 536: return {   at_spawn = false,   bullet = 31,   by = 2,   destroyed = true,   tick = 536,   type = "bullet_hit_hq",   x = 1796,   y = 3200, }
+stage 39, 2P, tick 536: return {   bullet = 31,   by = 2,   by_kind = "player",   by_slot = 2,   tick = 536,   type = "hq_destroyed",   x = 1536,   y = 3072, }
+stage 39 2P 536 ticks: defeat/hq_destroyed spawned=6 destroyed=3 hash=4cae144f

@@ -1,8 +1,5 @@
 -- G7 development selectors and environment metadata (G7_PLAN §2.6): the
--- chapter jump (Shift+F6), the presentation-only environment override
--- (--env) and the chapter boundaries of a complete 50-stage order. The order
--- and the files for the complete 50-stage scenario are injected. The C1
--- production-catalog checks load the committed stages instead.
+-- chapter jump (Shift+F6), environment overrides and production campaign flow.
 
 local levels = require("tools.lib.levels")
 local serialize = require("src.core.serialize")
@@ -12,6 +9,7 @@ local campaign = require("src.sim.campaign")
 local config = require("config.campaign")
 local arena_state = require("src.app.states.arena")
 local bot = require("src.app.stage_bot")
+local S = require("tests.sim.stage_helpers")
 
 local function idle()
   return {
@@ -20,20 +18,13 @@ local function idle()
   }
 end
 
-local function any_stage(id)
-  local _, env = campaign.chapter_of(id)
-  local text = levels.read_stage(1)
-  text = text:gsub("id = 1,", "id = " .. id .. ",", 1)
-  return (text:gsub('env = "classic"', 'env = "' .. env .. '"', 1))
-end
-
 local function new_state(extra)
   local ctx = {
     stage = 1,
     players = 1,
     rules = 3,
     read_level = levels.read_arena,
-    read_stage = any_stage,
+    read_stage = levels.read_stage,
     quit = function() end,
     save_replay = function()
       return "mem"
@@ -90,84 +81,107 @@ local function continue_to(st, stage)
   error("stage " .. stage .. " not reached")
 end
 
-describe("a complete 50-stage order", function()
-  it("ends the campaign after stage 50, and F6 wraps 50 -> 1", function()
-    with_order(50, function()
-      local st = new_state({ stage = 50 })
-      assert.are.equal(50, st.world.stage)
-      force_victory(st)
-      assert.are.equal("complete", st.phase)
-      st:keypressed("f6")
-      assert.are.equal(1, st.world.stage)
-      assert.are.equal("play", st.phase)
-    end)
-  end)
-
-  it("carries the exact state over every chapter boundary", function()
-    with_order(50, function()
-      for _, last in ipairs({ 10, 20, 30, 40 }) do
-        local st = new_state({ stage = last, lives = 5, score = 700, level = 2 })
-        force_victory(st)
-        assert.are.equal("tally", st.phase)
-        local out = st.result.carry_out
-        continue_to(st, last + 1)
-        assert.are.same(out, st.recording.header.carry)
-        assert.are.same({ 5, 700, 2 }, { out[1].lives, out[1].score, out[1].level })
-        local _, env = campaign.chapter_of(last + 1)
-        assert.are.equal(env, st:view_model().env)
+describe("the production campaign", function()
+  it("opens all 50 stages directly with their production identities and environments", function()
+    local candidate = assert(loadfile("tests/fixtures/campaign_v1.candidate.lua"))()
+    for players = 1, 2 do
+      for stage = 1, 50 do
+        local st = new_state({ stage = stage, players = players })
+        local expected = candidate.stages[stage]
+        assert.equal(stage, st.world.stage)
+        assert.equal(players, st.world.players)
+        assert.equal(expected.name, st:view_model().stage_name)
+        assert.equal(expected.env, st:view_model().env)
+        assert.equal(expected[("stage_id_%dp"):format(players)], st.recording.header.stage_id)
       end
-    end)
+    end
   end)
-end)
 
-describe("the production C1 campaign", function()
   for players = 1, 2 do
-    it(("carries the live result from Classic to Countryside in %dP"):format(players), function()
-      local st = new_state({
-        stage = 10,
-        players = players,
-        lives = 5,
-        score = 700,
-        level = 2,
-        read_stage = levels.read_stage,
-      })
-      assert.are.equal("classic", st:view_model().env)
-      assert.are.equal("Garrison Square", st:view_model().stage_name)
+    for _, last in ipairs({ 10, 20, 30, 40 }) do
+      it(
+        ("carries the exact %dP state across %02d -> %02d"):format(players, last, last + 1),
+        function()
+          local carry = { S.carry(5, 19800, 2, { 9, 8, 7, 6 }, 4) }
+          if players == 2 then
+            local lives, level = 2, 3
+            if last == 40 then
+              lives, level = 0, 0
+            end
+            carry[2] = S.carry(lives, 29000, level, { 4, 3, 2, 1 }, 2)
+          end
+          local st = new_state({
+            stage = last,
+            players = players,
+            entry = { carry = carry, seed = campaign.stage_seed(11, last) },
+          })
+          local _, from = campaign.chapter_of(last)
+          assert.equal(from, st:view_model().env)
+          force_victory(st)
+          assert.equal("tally", st.phase)
+          assert.same(carry, st.result.carry_out)
+          continue_to(st, last + 1)
+          local _, to = campaign.chapter_of(last + 1)
+          assert.equal(to, st:view_model().env)
+          assert.equal(0, st.world.tick)
+          assert.same(carry, st.session.carry)
+          assert.same(carry, st.recording.header.carry)
+          for slot, expected in ipairs(carry) do
+            local actual = st.world.prog.players[slot]
+            assert.equal(expected.lives, actual.lives)
+            assert.equal(expected.score, actual.score)
+            assert.equal(slot * 20000, actual.next_extra)
+            assert.same(expected.kills, actual.kills)
+            assert.equal(expected.pickups, actual.pickups)
+            assert.equal(expected.lives == 0, actual.out)
+            local tank = S.player(st.world, slot)
+            if actual.out then
+              assert.is_nil(tank)
+            else
+              assert.equal(expected.level, tank.level)
+            end
+          end
+        end
+      )
+    end
+
+    it(("completes at stage 50 in %dP and wraps to stage 01 with F6"):format(players), function()
+      local st = new_state({ stage = 50, players = players })
+      assert.equal("Eagle's Keep", st:view_model().stage_name)
       force_victory(st)
-      assert.are.equal("tally", st.phase)
-      local out = st.result.carry_out
-      continue_to(st, 11)
-      assert.are.equal("countryside", st:view_model().env)
-      assert.are.equal("Hedgerow Run", st:view_model().stage_name)
-      assert.are.same(out, st.recording.header.carry)
-      assert.are.same({ 5, 700, 2 }, { out[1].lives, out[1].score, out[1].level })
+      assert.equal("complete", st.phase)
+      assert.equal("campaign_complete", st.overlay.kind)
+      assert.equal(50, st.world.stage)
+      st:keypressed("f6")
+      assert.equal(1, st.world.stage)
+      assert.equal("classic", st:view_model().env)
+      assert.equal("play", st.phase)
     end)
   end
 
-  it("completes at stage 20 and wraps to stage 01 with F6", function()
-    local st = new_state({ stage = 20, read_stage = levels.read_stage })
-    force_victory(st)
-    assert.are.equal("complete", st.phase)
+  it("visits stages 01 through 50 in order with F6 and returns to stage 01", function()
+    local st = new_state()
+    for stage = 2, 50 do
+      st:keypressed("f6")
+      assert.equal(stage, st.world.stage)
+      assert.equal(0, st.world.tick)
+    end
     st:keypressed("f6")
-    assert.are.equal(1, st.world.stage)
-    assert.are.equal("classic", st:view_model().env)
-    assert.are.equal("play", st.phase)
+    assert.equal(1, st.world.stage)
   end)
 end)
 
 describe("Shift+F6 (the chapter jump)", function()
   it("goes to the first stage of the next chapter and wraps to the first", function()
-    with_order(50, function()
-      local st = new_state({ stage = 7, lives = 6 })
-      local seen = {}
-      for _ = 1, 6 do
-        st:keypressed("shift_f6")
-        seen[#seen + 1] = st.world.stage
-        assert.are.equal(0, st.world.tick)
-        assert.are.equal(6, st.recording.header.carry[1].lives) -- the dev entry is kept
-      end
-      assert.are.same({ 11, 21, 31, 41, 1, 11 }, seen)
-    end)
+    local st = new_state({ stage = 7, lives = 6 })
+    local seen = {}
+    for _ = 1, 6 do
+      st:keypressed("shift_f6")
+      seen[#seen + 1] = st.world.stage
+      assert.equal(0, st.world.tick)
+      assert.equal(6, st.recording.header.carry[1].lives)
+    end
+    assert.same({ 11, 21, 31, 41, 1, 11 }, seen)
   end)
 
   it("goes to the first listed stage of a partial order", function()
@@ -181,9 +195,9 @@ describe("Shift+F6 (the chapter jump)", function()
   end)
 
   it("works for rules 1 stages, and switches the arena like F6 in an arena", function()
-    local st = new_state({ stage = 2, rules = 1, read_stage = levels.read_stage })
+    local st = new_state({ stage = 35, rules = 1 })
     st:keypressed("shift_f6")
-    assert.are.equal(11, st.world.stage)
+    assert.are.equal(41, st.world.stage)
     st:keypressed("shift_f6")
     assert.are.equal(1, st.world.stage)
     st = new_state({ arena = "g2_terrain" })
