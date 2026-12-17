@@ -10,4 +10,4 @@
 | Merge commit | `e4c5adbd7d0ce868c318c81f32275678b11242a9` |
 | Remote main before and after | `4c055af6b83381c916db28f8cf2036b0b578180b` |
 
-Independent review verified all 64 WAV files against their manifest SHA-256, file size, PCM format and sample peak ceiling. This closes technical review. Artistic audio approval remains pending consolidated owner listening.
+Independent review verified all 64 WAV files against their manifest SHA-256, file size, PCM format and sample peak ceiling. This closes technical review. The consolidated G7-D/E listening approval and shipped asset freeze are recorded in the audio closure. [Owner approval and frozen inventory](../music/closure.md)
