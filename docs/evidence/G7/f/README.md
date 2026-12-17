@@ -61,9 +61,13 @@ tools/g7_mutations.sh
 
 ## Sandbox performance
 
-Actual LÖVE 11.5 captures ran under Linux/Xvfb/llvmpipe with the OpenAL silent driver. Across the valid stage 08, 11, 26, 28, 36 and 44 captures, draw calls peaked at 85 and canvas switches at 12, within 100/12. Each valid workload exercised pickups, shields, a fully occupied enemy field and terrain damage. The initial 1P stage 26 probe and the longer stage 41 runs remain in the log with their original failure verdicts. Stage 41 collected two pickups during the 3,600-frame run, where retained Lua heap grew by 311.3 KiB. The same setup on the integration base also exceeded the 256 KiB budget at 298.5 KiB. At 4,800 frames, the candidate recorded 294.3 KiB. The campaign switch-cycle passed both real F6 sweeps (100 switches, 11,059,056 texture bytes on each return to Classic and −0.15 KiB retained Lua heap). The stage 41 retained-heap budget finding remains open. [Performance probes](performance.log)
+Actual LÖVE 11.5 captures ran under Linux/Xvfb/llvmpipe with the OpenAL silent driver. Across the valid stage 08, 11, 26, 28, 36 and 44 captures, draw calls peaked at 85 and canvas switches at 12, within 100/12. Each valid workload exercised pickups, shields, a fully occupied enemy field and terrain damage. The initial 1P stage 26 probe and the longer stage 41 runs remain in the log with their original failure verdicts. Stage 41 collected two pickups during the 3,600-frame run, where retained Lua heap grew by 311.3 KiB. The same setup on the integration base also exceeded the 256 KiB budget at 298.5 KiB. At 4,800 frames, the candidate recorded 294.3 KiB. The campaign switch-cycle passed both real F6 sweeps (100 switches, 11,059,056 texture bytes on each return to Classic and −0.15 KiB retained Lua heap in the focused check and +0.10 KiB in the consolidated gate). The stage 41 retained-heap budget finding remains open. [Performance probes](performance.log)
 
 The structural captures used `--rules=3 --lives=5 --window=640x360 --vsync=off`. For example, `xvfb-run -a love . --stage=26 --players=2 --level=0 --perf=3600 --rules=3 --lives=5 --window=640x360 --vsync=off` runs the Industrial pickup workload under the sandbox's silent audio driver. The other representative captures use stage, level and sample-frame combinations 08/3/2400, 11/1/2400, 36/0/1200 and 44/0/1200, all in 2P.
+
+## Consolidated gate
+
+`make check` passed with 1,821 tests and 33 historical smoke runs. The gate also verified the F6 render sweep, approved art, shader identities and fallbacks, and simulated HiDPI. The extended rules-3 fuzz covered 3,200 stage/mode/seed cases and 57.6 million ticks, plus 100 deterministic reruns. The candidate mutation suite detected all 26 changes, and the full music check reproduced every track. [Full gate output](make-check.log.gz) · [Fuzz](fuzz.log) · [Mutation detections](mutations.log) · [Music regeneration](music-check.log)
 
 ## Acceptance boundaries
 

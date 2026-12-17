@@ -25,3 +25,18 @@ d6b5c4f9b6345f48ce7cc89139ae43c925c19feb0425676cbc528bad8327125d  docs/evidence/
 2292bf77681906b4880d0d350a7a1bc7d96811718605b155cff641ea0961ebd1  docs/evidence/G7/diag/c2/extended.lua.gz
 5388e5b0b8aebeb561da3e8a50863ec64800625ad35afa1ecc9c0b667c2c5b07  docs/evidence/G7/f/candidate.lua.gz
 All 50 stages retain their production roster counts, numbers, names and environments.
+
+Consolidated make check (exit 0) at implementation commit f9e622b507994293b0d9a48fb3bc1bd5a98e2eae:
+Total: 0 warnings / 0 errors in 500 files
+1821 successes / 0 failures / 0 errors / 0 pending : 687.510899 seconds
+boundaries: OK (29 pure files checked)
+render-purity: OK (37 presentation files checked)
+assets: OK (99 files, manifest consistent)
+levels: OK (52 files)
+art-check: OK
+audio-check: 39 cues, 64 WAVs, 2111678 bytes, format, LUFS-M, sample peaks and loop seam passed
+smoke: OK runs=33 (arenas: g1_arena g2_terrain g3_showcase stage01 stage01r2 stage01r3; sizes: 1280x720 1920x1080 1366x768 800x600 post on, 800x600 post off; injected keys) on Linux -> <repo>/build
+G7 FIVE-ENV OK switches=100 active_bytes=11059056 cycle_heap_delta_kib=0.10
+G7 PRODUCTION ART OK five installed atlases, silhouettes, concealment and fixture removal
+shader-check: OK -> <repo>/build/shader-check
+hidpi-sim: OK (integer 1366x768, fit 900x600; scales 1 1.25 1.5 2) -> <repo>/build/hidpi-sim
