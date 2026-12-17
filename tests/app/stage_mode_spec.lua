@@ -31,11 +31,11 @@ local IDLE = {
 
 -- The frozen G4 stage behaviour: rules 1 explicitly (the app's stage default is
 -- the G5 rules 2; tests/app/campaign_flow_spec.lua covers that).
-local function new_state(stage, players)
+local function new_state(stage, players, rules)
   local ctx = {
     stage = stage,
     players = players,
-    rules = 1,
+    rules = rules or 1,
     saved = {},
     read_level = levels.read_arena,
     read_stage = levels.read_stage,
@@ -84,6 +84,21 @@ describe("stage mode", function()
     assert.are.equal(1, kinds.tank_spawn)
     assert.is_true((kinds.terrain_destroyed or 0) >= 1)
     assert.are.equal("enemy", st.world.tanks[3].kind)
+  end)
+
+  it("reproduces the Stage 41 rules-3 non-Classic smoke pin", function()
+    local st = new_state(41, 2, 3)
+    for tick = 1, 120 do
+      st:tick(args.stage_smoke_frame(tick))
+    end
+    local info = st:smoke_info()
+    local line = ("p1=%s p2=%s hash=%s"):format(info.p1, info.p2, info.hash)
+    local pinned = fs.read("tools/lib/smoke_expect.sh")
+      :match('SMOKE_EXPECT_STAGE41_R3_120="([^"]+)"')
+    assert.are.equal(pinned, line)
+    assert.are.equal("stage41-2p", info.arena)
+    assert.are.equal("stronghold", st.env)
+    assert.are.equal(3, st.world.rules)
   end)
 
   it("parses --stage and --players and refuses invalid combinations", function()

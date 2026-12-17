@@ -1,21 +1,31 @@
 # G7-F native macOS acceptance
 
-**Owner session pending.** Allow about 40 minutes with your normal Mac, display, dock and audio setup. Use LÖVE 11.5. The session covers representative play, audio, readability and observed frame pacing. [Approved session scope](../plans/G7_PLAN.md#67-the-single-native-acceptance-session-about-40-minutes) · [Hardware independence policy](../HARDWARE_INDEPENDENCE.md)
+**Owner acceptance PASS (7/7)** at `a0f435cf0deafc4b540d08d08c02b859beecf1ed` (tree `2ce180930bf0c91d9dea398154535c63d364d816`). The owner approved the campaign balance at that commit and authorized the production content freeze under G7_PLAN F2. [Approved session scope](../plans/G7_PLAN.md#67-the-single-native-acceptance-session-about-40-minutes) · [Hardware independence policy](../HARDWARE_INDEPENDENCE.md)
 
-## Check out the Draft PR head
+| Native owner check | Result |
+|---|---|
+| N1 Classic | PASS |
+| N2 Countryside | PASS |
+| N3 Industrial | PASS |
+| N4 Winter | PASS |
+| N5 Stronghold | PASS |
+| N6 Co-op | PASS |
+| N7 Audio | PASS |
 
-Run this block from your local Eagle Defense checkout in a macOS Terminal. It fetches PR #20 into a detached worktree and records the full SHA and tree. Compare the printed HEAD with the acceptance SHA in the PR description before launching. The checkout must be the documentation follow-up directly on the measured candidate, with identical files outside `docs/`. [Draft PR #20](https://github.com/kjaniec-dev/eagle-defense/pull/20)
+The owner reported the seven verdicts above. Hardware configuration, exact stage entries and modes played, per-stage ratings, device details, performance measurements, chapter-transition and completion observations, and physical-controller results were unreported.
+
+## Reproduce the accepted checkout
+
+The original procedure called for about 40 minutes on the owner's normal setup with LÖVE 11.5. Run this block from your local Eagle Defense checkout in a macOS Terminal to create a detached worktree at the accepted revision. [Draft PR #20](https://github.com/kjaniec-dev/eagle-defense/pull/20)
 
 ```sh
 g7_setup() {
   [ "$(uname -s)" = Darwin ] || { printf '%s\n' 'Run on macOS.' >&2; return 1; }
   g7_repo="$(git rev-parse --show-toplevel)" || return 1
-  g7_candidate=bde16864396c4ce60d65b68f7a8c3c50a714d0c1
+  g7_head=a0f435cf0deafc4b540d08d08c02b859beecf1ed
   git -C "$g7_repo" fetch origin refs/pull/20/head || return 1
-  g7_head="$(git -C "$g7_repo" rev-parse FETCH_HEAD)" || return 1
-  if [ "$(git -C "$g7_repo" rev-list --parents -n 1 "$g7_head")" != "$g7_head $g7_candidate" ] ||
-     ! git -C "$g7_repo" diff --quiet "$g7_candidate" "$g7_head" -- . ':!docs'; then
-    printf '%s\n' 'PR HEAD moved outside the documented acceptance revision. Check PR #20.' >&2
+  if [ "$(git -C "$g7_repo" rev-parse "${g7_head}^{tree}")" != 2ce180930bf0c91d9dea398154535c63d364d816 ]; then
+    printf '%s\n' 'Could not verify the accepted tree. Check PR #20.' >&2
     return 1
   fi
 
@@ -97,4 +107,4 @@ Mark each row **PASS**, **FAIL** or **NOT TESTED**. For balance rows, give the m
 | Native performance | Briefly use F3 in each environment, including 41. Record FPS, frame time, draw calls and framebuffer size/scale as observed. Note visible hitches during dense combat, retries and any reached transition. The session uses live play with the normal display configuration. |
 | Local co-op inputs | Check simultaneous movement and fire with a partner. If pads are available, record the models, connections and observed P1/P2 assignment. Mark unavailable partner or physical-controller checks NOT TESTED. |
 
-Report the full HEAD, hardware observations, row results and any balance changes you want before freeze. [Sandbox review and Stage 41 evidence](../evidence/G7/f/README.md)
+For a reproduction, record the full HEAD and the hardware facts and results observed in that session. [Sandbox review and Stage 41 evidence](../evidence/G7/f/README.md)

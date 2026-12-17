@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# G7 candidate review mutations. Each detector runs green before a deliberate
+# G7 review mutations. Each detector runs green before a deliberate
 # edit in a private copy. The log retains the detector's actual failure.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -63,9 +63,10 @@ return {' "$failed" spec tests/sim/golden_manifest_spec.lua
 mutation golden-write-guard tools/lib/frozen.lua 'if M.is_frozen(path) then' 'if false then' 'historical replay writable' sha_files
 mutation frozen-stage-byte levels/01.lua 'Opening Gate' 'Opening Field' 'stage 01: file_sha256' lock
 mutation candidate-stage-byte levels/08.lua 'Steel Seam' 'Steel Pass' 'stage 08: file_sha256' lock
-mutation missing-lock-row tests/fixtures/campaign_v1.lock.lua '    [2] = {' '    [3] = {' 'missing stage 02' lock
+mutation missing-lock-row tests/fixtures/campaign_v1.lock.lua '    [50] = {' '    [49] = {' 'missing stage 50' lock
 mutation catalog-order src/sim/campaign.lua '    if id ~= i then' '    if false then' "$failed" spec --filter='identity = position' "$campaign"
 mutation catalog-completeness src/sim/campaign.lua '  if opts and opts.complete and not' '  if false and not' "$failed" spec --filter='completeness rule' "$campaign"
+mutation production-completeness tools/validate_levels.lua 'opts = { complete = true }' 'opts = { complete = false }' "$failed" spec --filter='production catalog by default' "$campaign"
 mutation chapter-environment levels/08.lua 'env = "classic"' 'env = "winter"' 'belongs to chapter classic' catalog
 mutation stage-id-presentation src/sim/level.lua '  h:str(arena.id(built))' '  h:str(arena.id(built)):str(built.meta.env)' "$failed" spec --filter='outside the stage identity' tests/sim/campaign_lock_spec.lua
 mutation steel-seam-closed levels/08.lua 'SSSSBBSSWWSS..SSWWSSBBSSSS' 'SSSSBBSSWWSSBBSSWWSSBBSSSS' "$failed" spec --filter='shoot%-free center crossing' "$routes"

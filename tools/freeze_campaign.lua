@@ -10,8 +10,8 @@
 --   tests/fixtures/campaign_v1.candidate.lua  candidate content before
 --       balance approval; --candidate rewrites it (default: every listed
 --       stage).
---   --check requires the production lock and verifies the candidate if
---       present.
+--   --check requires all 50 stages in the production lock and verifies
+--       the candidate if present.
 -- Exit status: 0, 1 (a mismatch or a refusal), 2 (usage).
 
 package.path = "./?.lua;" .. package.path
@@ -207,7 +207,7 @@ local function main(argv)
   if mode == "check" then
     local lock = load_manifest(M.LOCK) or fail(1, M.LOCK, " is missing")
     local problems, checked = {}, 0
-    for id = 1, 2 do
+    for id = 1, 50 do
       if not lock.stages[id] then
         problems[#problems + 1] = ("%s: missing stage %02d"):format(M.LOCK, id)
       end

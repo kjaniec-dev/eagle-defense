@@ -34,7 +34,7 @@ help:
 	@echo "fmt-check  verify formatting"
 	@echo "lint       luacheck + shellcheck"
 	@echo "test       busted unit/scenario tests (LuaJIT)"
-	@echo "validate   architecture boundaries + presentation purity + asset manifest + DPI audit + level files"
+	@echo "validate   boundaries + presentation purity + assets + DPI + levels + campaign lock"
 	@echo "audio-check  verify SFX and short music excerpts"
 	@echo "music-check  regenerate full PCM and verify the soundtrack inventory"
 	@echo "music-probe  verify the committed OGG inventory and runtime with LÖVE 11.5"
@@ -95,6 +95,7 @@ validate:
 	$(LUAJIT) tools/check_assets.lua
 	$(LUAJIT) tools/check_dpi.lua
 	$(LUAJIT) tools/validate_levels.lua
+	$(LUAJIT) tools/freeze_campaign.lua --check
 
 # G3 asset pipeline (G3-D1): headless, CPU-only LÖVE tool; no Xvfb needed.
 art-check:
