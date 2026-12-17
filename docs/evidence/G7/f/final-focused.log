@@ -1,0 +1,68 @@
+G7-F final freeze focused validation (Linux aarch64, LuaJIT)
+Commit 4ec89f3c3147d74c89ee941e73e909a6150db242
+Tree ae018283f897da03f5186f12d566791162d4c8c9
+
+Focused specs: campaign catalog and lock, G7 replays, historical golden protection, Stage 41 smoke
+102 successes / 0 failures / 0 errors / 0 pending : 10.313156 seconds
+
+Identity checks
+Protected paths and all 17 historical replay files match the accepted tree.
+All six historical smoke pins match their accepted bytes.
+freeze_campaign: 2 manifest(s) match the level files
+Approved audio verified: 77 files
+Tuning id rules 1: 26a231f3
+Tuning id rules 2: 15bc6fa1
+Tuning id rules 3: cb459ac5
+70a0fb7e78d7e93965ad1fc705e191826113f874a4907110e8454e2d876d27e2  tests/fixtures/campaign_v1.lock.lua
+0f7f97828bc780e0abf1a105c0833a81df34ec27f5591e28a83f8ab20e251618  tests/fixtures/replays/stage13_g7_countryside.lua
+bc31a64abdaa525b39e73fe51fc11e756ec996fd37dfa00d9164823f1628c14a  tests/fixtures/replays/stage28_g7_industrial.lua
+0818c52d2120cd2a6b0dd27f1494534485dee8e7e24a0c189fab484d3ab261e7  tests/fixtures/replays/stage32_g7_winter.lua
+c61bbb4cdc216a119eaef42206491fd1f83f94bafcb9bdb5b15e8f6bea1a442b  tests/fixtures/replays/stage47_g7_stronghold.lua
+
+Isolated replay generation and checkpoint reproduction
+gen_g7: stage13_g7_countryside, stage seed 1633293361, 1200 ticks, outcome in progress
+gen_g7: stage28_g7_industrial, stage seed 2429758561, 1200 ticks, outcome in progress
+gen_g7: stage32_g7_winter, stage seed 40633899, 1200 ticks, outcome in progress
+gen_g7: stage47_g7_stronghold, stage seed 3425550542, 1200 ticks, outcome in progress
+goldens: tests/fixtures/replays/stage13_g7_countryside.lua REGENERATED (20 checkpoints)
+goldens: tests/fixtures/replays/stage28_g7_industrial.lua REGENERATED (20 checkpoints)
+goldens: tests/fixtures/replays/stage32_g7_winter.lua REGENERATED (20 checkpoints)
+goldens: tests/fixtures/replays/stage47_g7_stronghold.lua REGENERATED (20 checkpoints)
+All four replays byte-identical after isolated regeneration.
+
+Frozen F1 evidence audit
+F1 retained: 50 locked stage SHAs, 10400 runs, 650 reruns, 3 chain runs, 0 blocking
+F1 instrument SHA-256: 849c24b8e826adfc82dcf3e16cfe8d1ea990f4f9338f81bb5053e1d43a31bcfe
+
+Mutation results
+DETECTED golden-byte
+DETECTED golden-write-guard
+DETECTED frozen-stage-byte
+DETECTED candidate-stage-byte
+DETECTED missing-lock-row
+DETECTED catalog-order
+DETECTED catalog-completeness
+DETECTED production-completeness
+DETECTED chapter-environment
+DETECTED stage-id-presentation
+DETECTED steel-seam-closed
+DETECTED pipe-gallery-closed
+DETECTED coolant-catwalk-narrow
+DETECTED siege-edge-narrow
+DETECTED no-layered-cover
+DETECTED late-first-carrier
+DETECTED finale-over
+DETECTED boundary-no-carry
+DETECTED wrap
+DETECTED stale-release
+DETECTED stale-env-label
+DETECTED diagnostics-invariant
+DETECTED diagnostics-spawner
+DETECTED audio-inventory-entry
+DETECTED audio-provenance
+DETECTED audio-encoded-bytes
+DETECTED music-release
+g7-mutations: 27 detected
+
+Focused LÖVE smoke: Stage 41, 2P rules 3, 1280x720, 120 ticks, post and audio on
+SMOKE OK ticks=120 state=arena p1=744,2816 p2=2328,2816 hash=cc1e64dd arena=stage41-2p logical=1280x720 physical=1280x720 dpi=1.00 screenshot=1280x720 mode=integer canvas=640x360 canvas_dpi=1.00 scale=2 offset=0,0 pixels_checked=921600 expected_checked=921600 mismatches=0 letterbox_checked=0 expected_letterbox=0 letterbox_bad=0 internal=world:640x360@1.00,terrain:312x312@1.00,canopy:312x312@1.00,shade:640x360@1.00,light:320x180@1.00,emissive:160x90@1.00,bloom_a:160x90@1.00,bloom_b:80x45@1.00 post=lights=on,bloom=on,preset=balanced passes=bloom_blur+bloom_blur+bloom_down+composite+bloom_add overlay=off keys_ignored=0 display=1/1 problems=none out=<sandbox-capture> renderer=OpenGL / 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1+dhi0 / Mesa / llvmpipe (LLVM 19.1.7, 128 bits) os=Linux

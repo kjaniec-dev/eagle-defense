@@ -1,6 +1,6 @@
-# G7-F candidate review
+# G7-F campaign balance evidence
 
-**G7-F READY FOR NATIVE ACCEPTANCE.** PR #20 remains Draft. The campaign waits for independent review and explicit owner acceptance before its production lock and post-acceptance fixtures are written. [Draft PR #20](https://github.com/kjaniec-dev/eagle-defense/pull/20) · [Exact-HEAD native macOS procedure](../../../acceptance/G7-macos.md)
+The owner accepted the campaign balance with 7/7 native checks at `a0f435cf0deafc4b540d08d08c02b859beecf1ed` and authorized the F2 freeze. The lock, new fixtures and final evidence are in the freeze review. This page preserves the candidate comparison that preceded acceptance. [Final freeze review](final-review.md) · [Native owner acceptance](../../../acceptance/G7-macos.md) · [Draft PR #20](https://github.com/kjaniec-dev/eagle-defense/pull/20)
 
 G7-E closed after independent review and explicit owner approval of all shipped audio. The comparison base is the guarded G7-E merge `e2c00d923d60a81d8ee6d178ed555419f9badd8c`, tree `1ef8102da6c2a56ff3810eae27af2fd684ead5f1`. The measured candidate is `bde16864396c4ce60d65b68f7a8c3c50a714d0c1`. [G7-E closure](../music/closure.md) · [Approved audio SHA-256](../music/approved-audio.sha256)
 
@@ -81,6 +81,6 @@ For G7-F, the exception allows up to **320 KiB** of stable post-GC growth for th
 
 ## Acceptance boundaries
 
-The production lock still covers the two historical opening stages. The 50-stage candidate identity manifest was regenerated with `tools/freeze_campaign.lua --candidate` and checked against the candidate files. The approved art, audio, tuning, 17 historical replay files and smoke pins are unchanged. G7's post-approval replay fixtures, new pinned smoke target, final production lock and release integration remain on the post-acceptance side of the approved plan. The stage 41 direct app smoke reproduced `cc1e64dd` as candidate evidence.
+Before acceptance the production lock covered the two historical opening stages. The 50-stage candidate identity manifest was regenerated with `tools/freeze_campaign.lua --candidate` and checked against the candidate files. The approved art, audio, tuning, 17 historical replay files and smoke pins carried through the freeze. The Stage 41 direct app smoke reproduced `cc1e64dd` in the candidate run and became the new pin. [Final production inventory](final-review.md#production-identity-inventory)
 
-Native balance, native audio, hardware/controller behaviour and native performance are pending. Sandbox performance timing was unjudged. The diagnostic runner still lacks enemy-bullet attribution for destroyed enclosure cells (I5b). Narrow passages, the inherited defeat order of the opening chains and late-game solo pressure remain open for native checks. [Native acceptance checklist](../../../acceptance/G7-macos.md)
+The owner accepted the seven native checks and the balance at the documented SHA. Hardware measurements and optional scenarios were unreported. Sandbox timing was unjudged. The diagnostic runner still lacks enemy-bullet attribution for destroyed enclosure cells (I5b). [Native owner record](../../../acceptance/G7-macos.md) · [Outstanding release risks](final-review.md#release-risks-and-integration)

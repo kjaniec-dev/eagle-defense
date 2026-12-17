@@ -1,0 +1,78 @@
+G7-F production cycle measurement investigation (sandbox Linux/Xvfb/llvmpipe)
+First gate test revision: 4ec89f3c3147d74c89ee941e73e909a6150db242
+Corrected measurement revision: dd5f32ac84e7bfe04e2dd885666b1d6477dd0452
+
+Original production cycle failure
+main.lua:336: five-environment cycle leaked resources
+stack traceback:
+	[C]: in function 'assert'
+	main.lua:336: in function 'cycle_production'
+	main.lua:375: in function <main.lua:371>
+	[C]: in function 'xpcall'
+	main.lua:371: in function <main.lua:347>
+	[C]: in function 'xpcall'
+	[love "boot.lua"]:368: in function <[love "boot.lua"]:355>
+	[C]: in function 'xpcall'
+	[love "boot.lua"]:377: in function <[love "boot.lua"]:344>
+
+Stock isolated retries of the original probe
+G7 FIVE-ENV OK switches=100 active_bytes=11059056 cycle_heap_delta_kib=0.10
+G7 FIVE-ENV OK switches=100 active_bytes=11059056 cycle_heap_delta_kib=0.16
+G7 FIVE-ENV OK switches=100 active_bytes=11059056 cycle_heap_delta_kib=0.10
+
+Temporary six-sweep measurement, GC passes 1 through 4 at each checkpoint
+sweep=1 first texture=11059056 heap=3662.941 traces=0
+sweep=1 gc=2 texture=11059056 heap=3261.066
+sweep=1 gc=3 texture=11059056 heap=3245.066
+sweep=1 gc=4 texture=11059056 heap=3237.066
+sweep=2 first texture=11059056 heap=3261.129 traces=0
+sweep=2 gc=2 texture=11059056 heap=3245.066
+sweep=2 gc=3 texture=11059056 heap=3237.066
+sweep=2 gc=4 texture=11059056 heap=3233.066
+sweep=3 first texture=11059056 heap=3662.941 traces=0
+sweep=3 gc=2 texture=11059056 heap=3261.066
+sweep=3 gc=3 texture=11059056 heap=3245.066
+sweep=3 gc=4 texture=11059056 heap=3237.066
+sweep=4 first texture=11059056 heap=3261.129 traces=0
+sweep=4 gc=2 texture=11059056 heap=3245.066
+sweep=4 gc=3 texture=11059056 heap=3237.066
+sweep=4 gc=4 texture=11059056 heap=3233.066
+sweep=5 first texture=11059056 heap=3662.941 traces=0
+sweep=5 gc=2 texture=11059056 heap=3261.066
+sweep=5 gc=3 texture=11059056 heap=3245.066
+sweep=5 gc=4 texture=11059056 heap=3237.066
+sweep=6 first texture=11059056 heap=3261.129 traces=0
+sweep=6 gc=2 texture=11059056 heap=3245.066
+sweep=6 gc=3 texture=11059056 heap=3237.066
+sweep=6 gc=4 texture=11059056 heap=3233.066
+
+Regression with the old single collection (expected failure)
+-+
+1 success / 1 failure / 0 errors / 0 pending : 0.005432 seconds
+
+Failure -> tests/tools/retained_heap_spec.lua @ 12
+settled Lua heap measurement collects data released by a finalizer before counting retained bytes
+tests/tools/retained_heap_spec.lua:16: finalizer data still counted: 655.42 KiB
+Expected objects to be the same.
+Passed in:
+(boolean) false
+Expected:
+(boolean) true
+
+Regression after the settled-GC change
+++
+2 successes / 0 failures / 0 errors / 0 pending : 0.00619 seconds
+
+Corrected production cycle, three unchanged workload repeats
+settled cycle run=1
+G7 FIVE-ENV OK switches=100 active_bytes=11059056 cycle_heap_delta_kib=0.10
+settled cycle run=2
+G7 FIVE-ENV OK switches=100 active_bytes=11059056 cycle_heap_delta_kib=0.10
+settled cycle run=3
+G7 FIVE-ENV OK switches=100 active_bytes=11059056 cycle_heap_delta_kib=0.10
+
+Temporary positive controls through the real corrected cycle (expected failures)
+cycle control=retained exit=1
+main.lua:345: five-environment cycle retained Lua heap grew 400.18 KiB
+cycle control=texture exit=1
+main.lua:344: five-environment cycle texture bytes: 11059056 -> 11075440
