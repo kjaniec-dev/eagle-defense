@@ -1,0 +1,42 @@
+G7-F-01 Stage 41 retained Lua heap stability, sandbox Linux aarch64
+Sample start 2026-12-17 23:00:45 +0100, elapsed 102.3 s (600 s timeout)
+Candidate commit, runtime and command:
+bde16864396c4ce60d65b68f7a8c3c50a714d0c1
+LOVE 11.5 (Mysterious Mysteries)
+ALSOFT_DRIVERS=null LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=4 xvfb-run -a love <temporary-probe-source> --stage=41 --players=2 --rules=3 --lives=5 --level=0 --window=640x360 --vsync=off --perf=9000
+F-01 frames=0 ticks=0 restarts=0 pickups=0 cells=0 texture_bytes=11059056 retained_kib=4231.40 delta_kib=-0.75
+F-01 frames=900 ticks=3600 restarts=0 pickups=2 cells=664 texture_bytes=11059056 retained_kib=4497.68 delta_kib=+265.53
+F-01 frames=1800 ticks=7200 restarts=1 pickups=3 cells=1248 texture_bytes=11059056 retained_kib=4512.42 delta_kib=+280.27
+F-01 frames=2700 ticks=10800 restarts=3 pickups=3 cells=2156 texture_bytes=11059056 retained_kib=4507.60 delta_kib=+275.45
+F-01 frames=3600 ticks=14400 restarts=4 pickups=3 cells=3028 texture_bytes=11059056 retained_kib=4513.11 delta_kib=+280.96
+F-01 frames=4500 ticks=18000 restarts=6 pickups=3 cells=3724 texture_bytes=11059056 retained_kib=4513.46 delta_kib=+281.31
+F-01 frames=5400 ticks=21600 restarts=6 pickups=5 cells=4348 texture_bytes=11059056 retained_kib=4517.49 delta_kib=+285.34
+F-01 frames=6300 ticks=25200 restarts=8 pickups=6 cells=5140 texture_bytes=11059056 retained_kib=4512.47 delta_kib=+280.32
+F-01 frames=7200 ticks=28800 restarts=9 pickups=9 cells=5676 texture_bytes=11059056 retained_kib=4516.32 delta_kib=+284.17
+F-01 frames=8100 ticks=32400 restarts=10 pickups=9 cells=6252 texture_bytes=11059056 retained_kib=4513.08 delta_kib=+280.93
+F-01 frames=9000 ticks=36000 restarts=11 pickups=11 cells=7008 texture_bytes=11059056 retained_kib=4515.94 delta_kib=+283.79
+
+Selected stock perf report fields:
+mode: perf
+workload: stage41-2p-r3
+frames: 9000
+warmup: 120 (+ the controlled-GC frame and the frame after it, not sampled)
+window: 640x360@1.00
+draw_calls: mean=54.5 max=63
+canvas_switches: mean=10.1 max=12
+texture_mib: 10.55
+lua_heap_growth_kib: 283.8
+sim_ticks: 36000 in 102.30 s (351.89 Hz), dropped 0.000 s
+structural: FAIL
+timing_budgets: NOT-JUDGED (not the native platform: sandbox numbers are not timing evidence)
+active_ticks: 35989
+terminal_ticks: 11
+restarts: 11
+occupancy: mean 4.52 max 6 cap 6 ticks_at_cap 18146
+combat: shots=3582 kills=143 armor_hits=131 player_hits=48 spawns=178 cells_destroyed=7008 hq_hits=5 victories=5 defeats=6
+rules2: carrier_drops=21 drops_failed=0 pickups=11 (star=1 grenade=4 helmet=3 clock=1 shovel=1 tank=1) shield_player_ticks=11786 clock_ticks=599 shovel_ticks=1199 lives_lost=39
+renderer: OpenGL / 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1+dhi0 / Mesa / llvmpipe (LLVM 19.1.7, 128 bits)
+os: Linux
+problems: Lua heap grew 283.8 KiB > 256 KiB after GC
+PERF FAIL mode=perf structural=FAIL problems=1 timing=NOT-JUDGED (sandbox: NOT native acceptance)
+exit=1

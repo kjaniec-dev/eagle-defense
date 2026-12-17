@@ -1,19 +1,100 @@
-# G7 native macOS acceptance
+# G7-F native macOS acceptance
 
-**Pending.** Run one session of about 40 minutes from the independently reviewed candidate on the owner's usual setup. Enter directly with `love . --stage=N --players=P`. Rules 3 is the campaign default. `--lives` and `--level` below are optional developer entry settings that approximate a plausible carry.
+**Owner session pending.** Allow about 40 minutes with your normal Mac, display, dock and audio setup. Use LÖVE 11.5. The session covers representative play, audio, readability and observed frame pacing. [Approved session scope](../plans/G7_PLAN.md#67-the-single-native-acceptance-session-about-40-minutes) · [Hardware independence policy](../HARDWARE_INDEPENDENCE.md)
 
-Record the candidate HEAD, macOS and LÖVE versions, Mac/GPU, connected displays and observed refresh/resolution/scale, window mode, input devices and active audio output. Record unknown display facts as unknown. Leave the normal display, dock and monitor configuration in place. Mark each row PASS, FAIL or NOT TESTED. For the balance samples record **too easy**, **right** or **too hard**, with a brief reason and the mode played.
+## Check out the Draft PR head
 
-| Sample | Entry and observations |
+Run this block from your local Eagle Defense checkout in a macOS Terminal. It fetches PR #20 into a detached worktree and records the full SHA and tree. Compare the printed HEAD with the acceptance SHA in the PR description before launching. The checkout must be the documentation follow-up directly on the measured candidate, with identical files outside `docs/`. [Draft PR #20](https://github.com/kjaniec-dev/eagle-defense/pull/20)
+
+```sh
+g7_setup() {
+  [ "$(uname -s)" = Darwin ] || { printf '%s\n' 'Run on macOS.' >&2; return 1; }
+  g7_repo="$(git rev-parse --show-toplevel)" || return 1
+  g7_candidate=bde16864396c4ce60d65b68f7a8c3c50a714d0c1
+  git -C "$g7_repo" fetch origin refs/pull/20/head || return 1
+  g7_head="$(git -C "$g7_repo" rev-parse FETCH_HEAD)" || return 1
+  if [ "$(git -C "$g7_repo" rev-list --parents -n 1 "$g7_head")" != "$g7_head $g7_candidate" ] ||
+     ! git -C "$g7_repo" diff --quiet "$g7_candidate" "$g7_head" -- . ':!docs'; then
+    printf '%s\n' 'PR HEAD moved outside the documented acceptance revision. Check PR #20.' >&2
+    return 1
+  fi
+
+  g7_love=/Applications/love.app/Contents/MacOS/love
+  if [ ! -x "$g7_love" ]; then
+    g7_love="$(command -v love)" || { printf '%s\n' 'Install LÖVE 11.5.' >&2; return 1; }
+  fi
+  if ! "$g7_love" --version | grep -Eq '^LOVE 11\.5([[:space:]]|$)'; then
+    printf '%s\n' 'This session requires LÖVE 11.5.' >&2
+    return 1
+  fi
+
+  mkdir -p "$g7_repo/.worktrees" || return 1
+  g7_session="$(mktemp -d "$g7_repo/.worktrees/g7-f-native.XXXXXX")" || return 1
+  g7_game="$g7_session/game"
+  git -C "$g7_repo" worktree add --detach "$g7_game" "$g7_head" || return 1
+
+  {
+    printf 'HEAD %s\nTree %s\n' "$g7_head" "$(git -C "$g7_game" rev-parse 'HEAD^{tree}')"
+    sw_vers
+    uname -m
+    sysctl -n hw.model
+    "$g7_love" --version
+  } > "$g7_session/session.txt"
+  system_profiler SPDisplaysDataType SPAudioDataType > "$g7_session/display-audio.txt"
+  cat "$g7_session/session.txt"
+  printf 'Session files: %s\n' "$g7_session"
+}
+
+g7_play() (
+  cd "${g7_game:?Run g7_setup first}" || exit 1
+  [ "$(git rev-parse HEAD)" = "$g7_head" ] &&
+    [ -z "$(git status --porcelain --untracked-files=all)" ] ||
+    { printf '%s\n' 'Acceptance worktree HEAD or files changed.' >&2; exit 1; }
+  "$g7_love" . --rules=3 "$@"
+)
+
+g7_setup
+```
+
+## Play the samples
+
+Use the same Terminal and run one line at a time. **Esc** quits, **F2** retries from the stage entry, **F3** toggles the stats overlay, and fire or **Enter** continues from a stage tally. P1 uses WASD and Space. P2 uses arrows and Right Ctrl or keypad Enter. Pads use the D-pad or left stick and A/B to fire.
+
+```sh
+g7_play --stage=3  --players=1
+g7_play --stage=8  --players=1 --level=1
+g7_play --stage=13 --players=1 --level=1
+g7_play --stage=22 --players=1 --lives=4 --level=2
+g7_play --stage=22 --players=2 --lives=4 --level=2
+g7_play --stage=36 --players=1 --lives=4 --level=2
+g7_play --stage=41 --players=2 --lives=5 --level=0
+g7_play --stage=46 --players=2 --lives=5 --level=3
+g7_play --stage=13 --players=1 --audio=off
+```
+
+If a partner is unavailable, sample Stronghold in 1P with `g7_play --stage=41 --players=1 --lives=5 --level=0` and mark the co-op balance observations NOT TESTED.
+
+For a chapter transition, continue naturally when available or try the optional Stage 40 entry. The forced drops help reach the tally. Record this as a transition observation. Stage 50 is an optional solo ceiling and completion sample.
+
+```sh
+g7_play --stage=40 --players=1 --lives=9 --level=3 --powerups=grenade,grenade,grenade --restart-profile 2>&1 | tee "$g7_session/transition-40-41.log"
+g7_play --stage=50 --players=1 --lives=5 --level=3
+```
+
+## Record the result
+
+Mark each row **PASS**, **FAIL** or **NOT TESTED**. For balance rows, give the mode and **too easy**, **right** or **too hard**, with a brief reason. For failures, include the stage, mode and what happened. Record the Mac/GPU, macOS and LÖVE versions, observed displays and refresh/resolution/scale, actual game window mode, input devices and active audio output. Use **unknown** for hardware facts you cannot observe.
+
+| Sample | What to check |
 |---|---|
-| Classic | 1P stage 03 after the legacy difficulty jump, then stage 08 Steel Seam (`--level=1`). Try reaching the north field via the open seam and recovering a drop across it. Judge the last enemies, readability of plugs and water, and whether the HQ has defensible approaches. |
-| Countryside | 1P stage 13 (`--level=1`). Watch Fast tanks in the orchards and check foliage concealment, bullet contrast and drop visibility. Try stage 15 if time permits to judge recovery pacing. |
-| Industrial | 1P stage 21 or 22 (`--lives=4 --level=2`). Observe the opening carrier and use a side service passage during cleanup. Stage 26 can check whether the wider catwalks give both players room to rotate. |
-| Winter | 1P stage 32 or 36 (`--lives=4 --level=2`). Observe control on ice, the opening wave and whether a pickup can be reached without confusing forest, ice and ground. |
-| Stronghold | 2P stage 46 or 47 if a partner is available (`--lives=5 --level=3`). Check port rotations, flank breakout, HQ protection, shared pickups and friendly-fire readability. A solo stage 50 entry can sample the intended difficulty ceiling. |
-| Transitions and completion | If reached naturally, continue across a finale boundary, preferably 10→11 or 40→41, and play the first 30 seconds. Check carry, HUD, fresh terrain/fixtures and music continuity. If stage 50 clears, check Campaign Complete and its fanfare. |
-| Native audio | Play all five themes during the samples. Listen for SFX clarity and overload during dense combat, stereo placement, audible loop seams, start/result music and carry-over between stages. Start an entry with `--audio=off`, then exercise F12. Record the observed output and any audible failure. |
-| Performance | Observe F3 FPS and draw calls during the five samples. Note frame pacing during dense effects, restarts and chapter transitions, along with the observed display facts. |
-| Local co-op inputs | If a partner and pads are available, record the devices and check two input slots, simultaneous controls and expected friendly fire. Record any untested controller row explicitly. |
+| Classic, 1P 03 and 08 | Judge the early difficulty jump. On Steel Seam, use the open center route, try to recover a drop on the far side, and check late cleanup and whether HQ is defensible. Distinguish water windows from destructible plugs. |
+| Countryside, 1P 13 | Read Fast tanks under foliage, bullets and drops against the ground. Judge whether the opening leaves time to react. |
+| Industrial, 1P and 2P 22 | Compare the same entry in both modes. Check early HQ pressure, opening carrier access, side passages, rotation space and whether one player can defend HQ while the other pursues a drop. |
+| Winter, 1P 36 | Judge opening pressure and movement on ice. Check that ice, forest, bullets and drops stay readable during play. |
+| Stronghold, 2P 41 and 46 | On Outer Works, check tank, bullet, pickup and HQ visibility against the dusk palette and fire effects. On Siege Lines, check port rotations, crossfire, pickup sharing and the friendly-fire stun cue and recovery. Rate co-op pressure. |
+| Chapter boundary and completion | If reached, check 40→41 carry, new terrain and fixtures, HUD label, and the theme change. If 50 clears, check Campaign Complete and its fanfare. Record unobserved results as NOT TESTED. |
+| Native audio | Hear all five themes where played, SFX and music balance in dense combat, left/right placement, and any loop seam or start/result cue reached. From the audio-off entry, verify silence and cycle F12 through all audio, SFX only and off while firing. |
+| Native performance | Briefly use F3 in each environment, including 41. Record FPS, frame time, draw calls and framebuffer size/scale as observed. Note visible hitches during dense combat, retries and any reached transition. The session uses live play with the normal display configuration. |
+| Local co-op inputs | Check simultaneous movement and fire with a partner. If pads are available, record the models, connections and observed P1/P2 assignment. Mark unavailable partner or physical-controller checks NOT TESTED. |
 
-Use the existing automated evidence for the full campaign sweep, all chapter boundaries and completion. Record only outcomes observed in this session. [Approved session scope](../plans/G7_PLAN.md#67-the-single-native-acceptance-session-about-40-minutes)
+Report the full HEAD, hardware observations, row results and any balance changes you want before freeze. [Sandbox review and Stage 41 evidence](../evidence/G7/f/README.md)

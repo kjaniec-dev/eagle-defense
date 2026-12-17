@@ -1,6 +1,8 @@
 # G7-F candidate review
 
-G7-E closed after independent review and explicit owner approval of all shipped audio. The comparison base is the guarded G7-E merge `e2c00d923d60a81d8ee6d178ed555419f9badd8c`, tree `1ef8102da6c2a56ff3810eae27af2fd684ead5f1`. The Draft PR records the exact candidate commit and tree. The campaign waits for independent review and explicit owner acceptance before its production lock and post-acceptance fixtures are written. [G7-E closure](../music/closure.md) · [Approved audio SHA-256](../music/approved-audio.sha256) · [Native macOS checklist](../../../acceptance/G7-macos.md)
+**G7-F READY FOR NATIVE ACCEPTANCE.** PR #20 remains Draft. The campaign waits for independent review and explicit owner acceptance before its production lock and post-acceptance fixtures are written. [Draft PR #20](https://github.com/kjaniec-dev/eagle-defense/pull/20) · [Exact-HEAD native macOS procedure](../../../acceptance/G7-macos.md)
+
+G7-E closed after independent review and explicit owner approval of all shipped audio. The comparison base is the guarded G7-E merge `e2c00d923d60a81d8ee6d178ed555419f9badd8c`, tree `1ef8102da6c2a56ff3810eae27af2fd684ead5f1`. The measured candidate is `bde16864396c4ce60d65b68f7a8c3c50a714d0c1`. [G7-E closure](../music/closure.md) · [Approved audio SHA-256](../music/approved-audio.sha256)
 
 ## Balance and traversal
 
@@ -61,13 +63,21 @@ tools/g7_mutations.sh
 
 ## Sandbox performance
 
-Actual LÖVE 11.5 captures ran under Linux/Xvfb/llvmpipe with the OpenAL silent driver. Across the valid stage 08, 11, 26, 28, 36 and 44 captures, draw calls peaked at 85 and canvas switches at 12, within 100/12. Each valid workload exercised pickups, shields, a fully occupied enemy field and terrain damage. The initial 1P stage 26 probe and the longer stage 41 runs remain in the log with their original failure verdicts. Stage 41 collected two pickups during the 3,600-frame run, where retained Lua heap grew by 311.3 KiB. The same setup on the integration base also exceeded the 256 KiB budget at 298.5 KiB. At 4,800 frames, the candidate recorded 294.3 KiB. The campaign switch-cycle passed both real F6 sweeps (100 switches, 11,059,056 texture bytes on each return to Classic and −0.15 KiB retained Lua heap in the focused check and +0.10 KiB in the consolidated gate). The stage 41 retained-heap budget finding remains open. [Performance probes](performance.log)
+Actual LÖVE 11.5 captures ran under Linux/Xvfb/llvmpipe with the OpenAL silent driver. Across the valid stage 08, 11, 26, 28, 36 and 44 captures, draw calls peaked at 85 and canvas switches at 12, within 100/12. Each valid workload exercised pickups, shields, a fully occupied enemy field and terrain damage. The initial 1P stage 26 probe and the longer stage 41 runs retain their original failure verdicts. Stage 41 collected two pickups in the 3,600-frame run, where retained Lua heap grew by 311.3 KiB. The same setup on the integration base also exceeded the 256 KiB budget at 298.5 KiB. At 4,800 frames, the candidate recorded 294.3 KiB. The campaign switch-cycle passed both real F6 sweeps (100 switches, 11,059,056 texture bytes on each return to Classic and −0.15 KiB retained Lua heap in the focused check and +0.10 KiB in the consolidated gate). [Original performance probes](performance.log)
 
 The structural captures used `--rules=3 --lives=5 --window=640x360 --vsync=off`. For example, `xvfb-run -a love . --stage=26 --players=2 --level=0 --perf=3600 --rules=3 --lives=5 --window=640x360 --vsync=off` runs the Industrial pickup workload under the sandbox's silent audio driver. The other representative captures use stage, level and sample-frame combinations 08/3/2400, 11/1/2400, 36/0/1200 and 44/0/1200, all in 2P.
 
+### G7-F-01 closed under the Stage 41 exception
+
+The owner authorized a bounded exception on 2026-12-17, subject to stability verification. One Linux/Xvfb/llvmpipe run used the real LÖVE 11.5 app and its Stage 41 2P rules-3 perf bot with automatic restarts and the OpenAL null driver. A temporary wrapper supplied four fixed simulation ticks per rendered frame and sampled the Lua heap after two full collections every 900 sampled frames. The baseline and final sample came from the existing perf capture. The run was bounded to 9,000 sampled frames and a 600-second wall timeout. It completed 36,000 simulation ticks, 11 restarts, 11 pickups and 7,008 destroyed cells. Texture memory stayed at 11,059,056 bytes at every checkpoint. [Stage 41 stability log](stage41-heap-stability.log)
+
+Retained heap first reached +265.53 KiB at 3,600 ticks. From 7,200 through 36,000 ticks it stayed between +275.45 and +285.34 KiB and ended at +283.79 KiB, within 3.52 KiB of the 7,200-tick checkpoint despite 10 more restarts. The bounded run showed an initial increase followed by a plateau. The accelerated cadence and silent device limit this result to sandbox retention evidence. The stock report returned exit 1 with the heap overage as its sole problem.
+
+For G7-F, the exception allows up to **320 KiB** of stable post-GC growth for the **Stage 41 (Outer Works), 2P, rules-3 retained Lua heap finding**. This ceiling covers the archived candidate peak of 311.3 KiB. The global 256 KiB threshold and every other structural budget still apply in the benchmark. The original FAIL verdicts stand. Sustained growth or a result above 320 KiB reopens F-01.
+
 ## Consolidated gate
 
-`make check` passed with 1,821 tests and 33 historical smoke runs. The gate also verified the F6 render sweep, approved art, shader identities and fallbacks, and simulated HiDPI. The extended rules-3 fuzz covered 3,200 stage/mode/seed cases and 57.6 million ticks, plus 100 deterministic reruns. The candidate mutation suite detected all 26 changes, and the full music check reproduced every track. [Full gate output](make-check.log.gz) · [Fuzz](fuzz.log) · [Mutation detections](mutations.log) · [Music regeneration](music-check.log)
+`make check` passed with 1,821 tests and 33 historical smoke runs. The gate also verified the F6 render sweep, approved art, shader identities and fallbacks, and simulated HiDPI. The extended rules-3 fuzz covered 3,200 stage/mode/seed cases and 57.6 million ticks, plus 100 deterministic reruns. The candidate mutation suite detected all 26 changes, and the full music check reproduced every track. Those are the archived candidate results. The F-01 follow-up changed documentation and added the diagnostic record, so the consolidated gate, extended fuzz and F1 matrix were not repeated. [Full gate output](make-check.log.gz) · [Fuzz](fuzz.log) · [Mutation detections](mutations.log) · [Music regeneration](music-check.log)
 
 ## Acceptance boundaries
 
