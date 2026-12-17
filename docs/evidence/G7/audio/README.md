@@ -10,6 +10,10 @@ The G7-D package consumes the same drained events as visual presentation, once p
 - Music infrastructure warms, releases and switches streams, starts stingers and result cues, stores same-environment resume positions on bar boundaries, and fades during frozen overlays. Tests use synthetic track descriptors. The production catalog has no music tracks in G7-D.
 - The null backend supports audio-off runs and device or source failure. Focus loss keeps playback ticking. Quit releases Sources and decoded data. F12 cycles the available modes and is ignored in automated or unfocused runs. `--audio-log=PATH` records mixer actions in Lua form.
 
+## Compatibility and packaging
+
+The 50-stage candidate manifest and historical lock both validate. The 17 historical replay files, six smoke pins, frozen atlas and tuning files, simulation code, and accepted early-HQ-defeat assertions match the reviewed integration base. The compiled `.love` contains 236 entries and all 113 required runtime files, including the 64 SFX variants. [Identity checks](compatibility.log) · [Package check](package.log) · [Device probes](device-smoke.log)
+
 ## Offline listening bundle
 
 Run `make listening-bundle` from the review checkout. It writes the following to `build/listening/`.
@@ -24,6 +28,10 @@ Run `make listening-bundle` from the review checkout. It writes the following to
 The bundle runs the runtime allocation policy with an offline equal-power stereo backend. All 64 mono candidates passed their individual LUFS-M targets and −1 dBFS sample ceiling. The 22,050-sample tread loop also passed the seam transient check. The owner listening review takes place after G7-E.
 
 [Event-to-cue inventory](event_to_cue.md) · [Loudness, peaks and individual asset hashes](loudness.md) · [Bundle checksums](SHA256SUMS) · [Provenance](../../../../assets/PROVENANCE.md)
+
+## Consolidated sandbox gate
+
+Linux aarch64, LÖVE 11.5, Xvfb, Mesa llvmpipe and silent audio drivers. The consolidated run on `4a2551c` passed formatting, lint, validation, art, offline audio, all 33 smoke runs, the 50-stage render sweep, GL and GLES shader checks, and simulated HiDPI. Two LuaJIT assertions required per-file AI-register paths and guarded writes in the listening generator. The focused fixes passed both affected specs and reproduced the listening checksums. The full recovery on `4231983` passed **1,806 tests with zero failures, errors or pending**, along with formatting, lint, validation and `audio-check`. Both runs used the sandbox LuaJIT preload for the Debian C modules. [Combined gate and recovery output](make-check.log.gz)
 
 ## Evidence and open items
 
