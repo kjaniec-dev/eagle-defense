@@ -1,0 +1,14 @@
+NAME="Docker Hardened Images (Debian)"
+ID="debian"
+VERSION_ID="13"
+aarch64
+LOVE 11.5 (Mysterious Mysteries)
+LuaJIT 2.1.1737090214 -- Copyright (C) 2005-2025 Mike Pall. https://luajit.org/
+audio-check: 39 cues, 64 WAVs, 2111678 bytes, format, LUFS-M, sample peaks and loop seam passed
+freeze_campaign: 2 manifest(s) match the level files
+Campaign levels, candidate manifest, freeze anchors, historical replays, smoke pins, frozen art, sim, tuning and diagnostic assertions match the reviewed integration base.
+1	26a231f3
+2	15bc6fa1
+3	cb459ac5
+Listening bundle: all 77 checksums verified.
+bda56fd397476908729bfd279a089d40802a47300464e2b9ba88f38b8fc9a9a5  build/g7-d-listening.zip

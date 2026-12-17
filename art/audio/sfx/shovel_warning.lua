@@ -1,0 +1,36 @@
+return {
+  id = "shovel_warning",
+  generator = 1,
+  seed = 2029,
+  length_ms = 600,
+  echo = 28,
+  feedback = 5400,
+  variants = {
+    { pitch = 65536, seed = 0, norm_gain_q16 = 18359 },
+  },
+  layers = {
+    { osc = "pulse", ms = 90, gain = 18000, hz = 1200, at = 0, a = 4, s = 6500, r = 12, duty = 50 },
+    {
+      osc = "pulse",
+      ms = 90,
+      gain = 18000,
+      hz = 1200,
+      at = 160,
+      a = 4,
+      s = 6500,
+      r = 12,
+      duty = 50,
+    },
+    {
+      osc = "pulse",
+      ms = 90,
+      gain = 18000,
+      hz = 1200,
+      at = 320,
+      a = 4,
+      s = 6500,
+      r = 12,
+      duty = 50,
+    },
+  },
+}

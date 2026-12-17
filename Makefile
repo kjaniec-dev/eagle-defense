@@ -23,7 +23,7 @@ export LUA_CPATH := $(ROCKS)/lib/lua/5.1/?.so;;
 
 LUA_SOURCES := main.lua conf.lua src config tests tools art assets/manifest.lua
 
-.PHONY: campaign-diag help bootstrap toolchain require-toolchain fmt fmt-check lint test validate art-check art-build \
+.PHONY: audio-check listening-bundle campaign-diag help bootstrap toolchain require-toolchain fmt fmt-check lint test validate art-check art-build \
 	art-sheets smoke render-check shader-check hidpi-sim review-captures love \
 	love-dev run check evidence evidence-dev mockups busted-version luacheck-version stylua-version clean
 
@@ -35,6 +35,8 @@ help:
 	@echo "lint       luacheck + shellcheck"
 	@echo "test       busted unit/scenario tests (LuaJIT)"
 	@echo "validate   architecture boundaries + presentation purity + asset manifest + DPI audit + level files"
+	@echo "audio-check  verify the bit-exact SFX inventory, loudness, peak and loop seam"
+	@echo "listening-bundle  build offline SFX listening evidence"
 	@echo "art-check  rebuild atlases from art/ in memory: decoded RGBA + quad metadata + art rules (LÖVE)"
 	@echo "art-build  rebuild assets/sprites/* from art/src and art/palette.gpl (LÖVE, CPU only)"
 	@echo "art-sheets review sheets and animation previews -> build/art/ (LÖVE, CPU only)"
@@ -45,7 +47,7 @@ help:
 	@echo "review-captures  verified canvas + window in-game captures -> REVIEW_OUT (default build/review-captures; sandbox only)"
 	@echo "love       build dist/eagle-defense.love from the committed HEAD (+ .sha256, .commit)"
 	@echo "love-dev   build dist/eagle-defense.love from the working tree (marked -dirty)"
-	@echo "check      fmt-check lint test validate art-check smoke render-check shader-check hidpi-sim"
+	@echo "check      fmt-check lint test validate art-check audio-check smoke render-check shader-check hidpi-sim"
 	@echo "campaign-diag  extended campaign diagnostics (outside check; DIAG_ARGS=...) -> build/campaign-diag/"
 	@echo "evidence   FINAL review evidence package (requires a clean tree; fails closed)"
 	@echo "evidence-dev  development snapshot package (dirty tree allowed, marked DEV)"
@@ -104,6 +106,13 @@ art-sheets:
 	$(LOVE) tools/build_sprites --sheet $(BUILD)/art
 	$(LOVE) tools/build_sprites --preview $(BUILD)/art/preview
 
+audio-check:
+	$(LUAJIT) tools/sfx/main.lua --check
+
+listening-bundle:
+	@mkdir -p $(BUILD)/listening/sfx $(BUILD)/listening/sfx_repeat
+	$(LUAJIT) tools/sfx/listening.lua $(BUILD)/listening
+
 smoke:
 	./tools/smoke.sh $(SMOKE_TICKS) $(BUILD)/smoke.png
 
@@ -134,7 +143,7 @@ love-dev:
 run:
 	$(LOVE) .
 
-check: fmt-check lint test validate art-check smoke render-check shader-check hidpi-sim
+check: fmt-check lint test validate art-check audio-check smoke render-check shader-check hidpi-sim
 
 # The extended tier of the campaign diagnostics (G7_PLAN §6.3). Not part of
 # check: run it for content and balance batches. DIAG_ARGS narrows the matrix.

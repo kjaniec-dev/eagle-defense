@@ -21,6 +21,8 @@
 --     on the lit path, R3) and no `multiply` blend (C2).
 -- And per replay: the checkpoint hashes equal the pure run and the golden.
 
+local audio = require("src.audio")
+local null_audio = require("src.audio.backend_null")
 local fs = require("tools.lib.fs")
 local levels = require("tools.lib.levels")
 local serialize = require("src.core.serialize")
@@ -72,6 +74,7 @@ end
 
 local function new_state(r)
   local ctx = {
+    audio = audio.new({ backend_factory = null_audio.new }),
     arena = r.arena,
     stage = r.stage,
     players = r.players,

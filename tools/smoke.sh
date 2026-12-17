@@ -35,9 +35,9 @@
 #     <OUT>-<arena>-<size>.png (each with -window.png and .log).
 #   One more run, <OUT>-injected-keys.png (first arena, first size), pushes
 #     presentation and debug shortcuts (F3 overlay, F4 scale mode, F11
-#     fullscreen, F6 arena, F2 restart, F5 tuning editor, 1 lights) through
+#     fullscreen, F6 arena, F2 restart, F5 tuning editor, 1 lights, F12 audio) through
 #     the real event queue at tick TICKS/2 (--inject-keys): the automated mode
-#     must ignore them all (keys_ignored=7, overlay=off) and the run must
+#     must ignore them all (keys_ignored=8, overlay=off) and the run must
 #     still meet every expectation (N1 regression).
 #   Every run must report overlay=off. The last line counts the runs
 #     (runs=N), so a caller can check it read exactly this execution's logs.
@@ -132,12 +132,18 @@ smoke_one() {
   expect="$(expect_for "$arena")" || exit 1
   local post="${4:-on}"
   local inject="${5:-}"
+  local audio_mode="${6:-on}"
+  local cue_log="${7:-}"
   local label targs
   label="$(target_label "$arena")"
   targs="$(target_args "$arena")"
   # shellcheck disable=SC2206 # target_args is one or two plain words
   local run=("$LOVE" "$ROOT" "--smoke=$TICKS" $targs "--window=$size" "--smoke-out=$out"
-    "--smoke-window-out=$window_out" "--post=$post")
+    "--smoke-window-out=$window_out" "--post=$post" "--audio=$audio_mode")
+  if [[ -n "$cue_log" ]]; then
+    rm -f "$cue_log"
+    run+=("--audio-log=$cue_log")
+  fi
   if [[ -n "$inject" ]]; then
     run+=("--inject-keys=$inject@$INJECT_TICK")
   fi
@@ -228,5 +234,16 @@ done
 # N1 regression: shortcuts injected through the real event queue
 read -r first_arena _ <<<"$ARENAS"
 read -r first_size _ <<<"$SIZES"
-smoke_one "$first_arena" "$first_size" "${OUT%.png}-injected-keys.png" on "f3,f4,f11,f6,f2,f5,1"
+smoke_one "$first_arena" "$first_size" "${OUT%.png}-injected-keys.png" on "f3,f4,f11,f6,f2,f5,1,f12"
+# Compare the real playback and disabled paths under identical input.
+if [[ "$TICKS" == "120" ]]; then
+  audio_base="${OUT%.png}-audio"
+  smoke_one stage01r3 "$first_size" "$audio_base-on.png" on "" on "$audio_base-on.lua"
+  smoke_one stage01r3 "$first_size" "$audio_base-off.png" on "" off "$audio_base-off.lua"
+  ! grep -q '^AUDIO OFF:' "$audio_base-on.log" || { cat "$audio_base-on.log"; exit 1; }
+  grep -q 'cue = "shot_player"' "$audio_base-on.lua"
+  cmp "$audio_base-on.lua" "$audio_base-off.lua"
+  cmp "$audio_base-on.png" "$audio_base-off.png"
+  echo "smoke: audio on/off cue actions and canvas match at the rules-3 pin"
+fi
 echo "smoke: OK runs=$RUNS (arenas: $ARENAS; sizes: $SIZES post on, $POST_OFF_SIZE post off; injected keys) on $OS -> $(dirname "$OUT")"

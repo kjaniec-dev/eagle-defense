@@ -1,0 +1,37 @@
+return {
+  id = "powerup_spawned",
+  generator = 1,
+  seed = 1710,
+  length_ms = 600,
+  echo = 90,
+  feedback = 10362,
+  variants = {
+    { pitch = 65536, seed = 0, norm_gain_q16 = 21946 },
+  },
+  layers = {
+    { osc = "sine", ms = 145, gain = 17000, hz = 1320, at = 0, a = 4 },
+    {
+      osc = "pulse",
+      ms = 145,
+      gain = 6100,
+      hz = 1320,
+      at = 0,
+      a = 4,
+      duty = 13,
+      filter = "lp",
+      cutoff = 6000,
+    },
+    { osc = "sine", ms = 325, gain = 17000, hz = 1760, at = 152, a = 4 },
+    {
+      osc = "pulse",
+      ms = 325,
+      gain = 6100,
+      hz = 1760,
+      at = 152,
+      a = 4,
+      duty = 13,
+      filter = "lp",
+      cutoff = 6000,
+    },
+  },
+}

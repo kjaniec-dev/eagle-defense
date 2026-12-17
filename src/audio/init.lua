@@ -1,0 +1,154 @@
+local config = require("config.audio")
+local cues = require("src.audio.cues")
+local mixer = require("src.audio.mixer")
+local music = require("src.audio.music")
+local real = require("src.audio.backend_love")
+local null = require("src.audio.backend_null")
+
+local M = {}
+
+function M.new(opts)
+  opts = opts or {}
+  local silent = null.new()
+  local device, failed
+  local requested = opts.audio == false and "off" or opts.music == false and "sfx" or "all"
+  local factory = opts.backend_factory or real.new
+  local api = {}
+  local music_state
+  local function unavailable(reason, detail)
+    if device then
+      device.quit()
+      device = nil
+    end
+    failed = reason
+    if opts.notice then
+      opts.notice("AUDIO OFF: " .. reason, detail)
+    end
+  end
+  local function open()
+    if not device and not failed then
+      local reason, detail
+      device, reason, detail = factory()
+      if not device then
+        unavailable(reason or "DEVICE UNAVAILABLE", detail)
+      end
+    end
+  end
+  local function call(method, ...)
+    local backend = requested ~= "off" and device
+    if backend then
+      local ok, value = pcall(backend[method], ...)
+      if ok then
+        return value
+      end
+      unavailable("DEVICE FAILURE", value)
+    end
+    return silent[method](...)
+  end
+  local backend = {}
+  for _, name in ipairs({ "play", "voice", "stop", "open_music", "play_music", "music_gain" }) do
+    backend[name] = function(...)
+      return call(name, ...)
+    end
+  end
+  local mix = mixer.new(backend, opts.trace)
+  music_state = music.new(backend, opts.tracks or config.music)
+  music_state.gain = mix.music_gain
+  local cue_state, frozen, closed = cues.new(), false, false
+  if requested ~= "off" then
+    open()
+  end
+  music.enable(music_state, requested == "all" and not failed)
+  function api.mode()
+    return failed and "off" or requested
+  end
+  function api.status()
+    if failed then
+      return "AUDIO OFF: " .. failed
+    elseif requested == "off" then
+      return "AUDIO OFF"
+    elseif requested == "sfx" then
+      return "AUDIO SFX ONLY"
+    end
+  end
+  function api.cycle()
+    if closed or failed then
+      return
+    end
+    local next_mode = ({ all = "sfx", sfx = "off", off = "all" })[requested]
+    if next_mode == "off" then
+      music.enable(music_state, false)
+      if device then
+        device.quit()
+        device = nil
+      end
+    end
+    if (requested == "off") ~= (next_mode == "off") then
+      -- Logical requests are preserved across the toggle. Current sounds
+      -- are discontinued and the loops start again from silence.
+      mix = mixer.new(backend, opts.trace)
+      mix.players = api.players or 0
+    end
+    requested = next_mode
+    if requested ~= "off" then
+      open()
+    end
+    music.enable(music_state, requested == "all" and not failed)
+  end
+  function api.signal(name, data)
+    if name == "stage_start" then
+      api.players = data.players
+      cue_state, frozen = cues.new(data.world), false
+      mixer.install(mix, data.players)
+      music.stage_start(music_state, data.env, data.fresh)
+    else
+      frozen = true
+      music.result(music_state, name)
+    end
+  end
+  function api.prepare(env)
+    music.prepare(music_state, env)
+  end
+  function api.discard()
+    music.discard(music_state)
+  end
+  function api.events(events, world)
+    if closed then
+      return
+    end
+    local requests, loops = cues.map(cue_state, events, world, frozen)
+    mixer.advance(mix, loops)
+    for _, request in ipairs(requests) do
+      if opts.request then
+        opts.request(request)
+      end
+      mixer.request(mix, request)
+    end
+    music.advance(music_state, mix.music_gain)
+    for _, event in ipairs(events) do
+      if event.type == "stage_clear" or event.type == "game_over" then
+        music.outcome(music_state, event.type)
+      end
+    end
+    if failed and music_state.enabled then
+      music.enable(music_state, false)
+    end
+    return requests
+  end
+  function api.focus(_)
+    -- Gameplay continues with neutral input, so audio keeps its tick clock.
+  end
+  function api.quit()
+    if not closed then
+      closed = true
+      music.quit(music_state)
+      if device then
+        device.quit()
+        device = nil
+      end
+    end
+  end
+  return api
+end
+
+return M

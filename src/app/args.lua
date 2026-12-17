@@ -8,6 +8,7 @@
 --                      g3_showcase
 --   --stage=N          play campaign stage N (levels/NN.lua; G4: 1 or 2)
 --                      instead of an arena
+--   --audio=on|off, --music=on|off, --audio-log=PATH (cue trace)
 --   --env=NAME         dev selector (G7): show the stage with the classic,
 --                      countryside, industrial, winter or stronghold
 --                      environment. Presentation only: never in the
@@ -231,6 +232,10 @@ function M.parse(argv)
           opts.faults[name] = true
         end
       end
+    elseif key == "audio" or key == "music" then
+      opts[key] = on_off(key, value)
+    elseif key == "audio-log" then
+      opts.audio_log = value
     elseif key == "post" then
       local on = on_off(key, value)
       opts.lights, opts.bloom = on, on
