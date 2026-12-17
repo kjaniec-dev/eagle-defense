@@ -17,13 +17,8 @@ local function uint(bytes, first, size)
   return value
 end
 
-function M.encode(samples, channels)
-  local pcm = {}
-  for i, s in ipairs(samples) do
-    assert(s == math.floor(s) and s >= -32768 and s <= 32767, "PCM sample out of range")
-    pcm[i] = string.char(s % 256, math.floor(s / 256) % 256)
-  end
-  local size = #samples * 2
+function M.from_pcm(pcm, channels)
+  local size = #pcm
   assert(size % (channels * 2) == 0, "partial PCM frame")
   return "RIFF"
     .. le(size + 36, 4)
@@ -37,7 +32,16 @@ function M.encode(samples, channels)
     .. le(16, 2)
     .. "data"
     .. le(size, 4)
-    .. table.concat(pcm)
+    .. pcm
+end
+
+function M.encode(samples, channels)
+  local pcm = {}
+  for i, s in ipairs(samples) do
+    assert(s == math.floor(s) and s >= -32768 and s <= 32767, "PCM sample out of range")
+    pcm[i] = string.char(s % 256, math.floor(s / 256) % 256)
+  end
+  return M.from_pcm(table.concat(pcm), channels)
 end
 
 function M.validate(bytes, channels)

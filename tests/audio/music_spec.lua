@@ -9,10 +9,14 @@ local function tracks()
   local function track(name, ticks)
     return { path = name, ticks = ticks }
   end
+  local bar_frames = {}
+  for i = 0, 29 do
+    bar_frames[i + 1] = i * 14700
+  end
   return {
     themes = {
-      classic = { path = "classic", samples = 441000, bar_samples = 14700, stream = true },
-      countryside = { path = "country", samples = 441000, bar_samples = 14700, stream = true },
+      classic = { path = "classic", samples = 441000, bar_frames = bar_frames, stream = true },
+      countryside = { path = "country", samples = 441000, bar_frames = bar_frames, stream = true },
     },
     stingers = { classic = track("intro", 3), countryside = track("country intro", 4) },
     tally = track("clear", 5),
@@ -80,6 +84,27 @@ describe("music lifecycle with test track descriptors", function()
     ticks(m, 3)
     assert.are.same({ "play", "classic", 29400, true }, log[#log])
     music.stage_start(m, "classic", true)
+    ticks(m, 3)
+    assert.are.same({ "play", "classic", 0, true }, log[#log])
+  end)
+
+  it("chooses the next bar from the backend clock and wraps the last bar", function()
+    local m, log, _, adapter = harness()
+    local cursor = 14700
+    adapter.music_position = function()
+      return cursor
+    end
+    music.stage_start(m, "classic", true)
+    ticks(m, 3)
+    music.outcome(m, "stage_clear")
+    ticks(m, 60)
+    music.stage_start(m, "classic", false)
+    ticks(m, 3)
+    assert.are.same({ "play", "classic", 29400, true }, log[#log])
+    cursor = 440999
+    music.outcome(m, "stage_clear")
+    ticks(m, 60)
+    music.stage_start(m, "classic", false)
     ticks(m, 3)
     assert.are.same({ "play", "classic", 0, true }, log[#log])
   end)

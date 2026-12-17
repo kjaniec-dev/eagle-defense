@@ -36,6 +36,10 @@ Codex GPT-6.2 High authored the procedural artwork, track and drain coordinates 
 
 Codex authored the oscillator, envelope, filtering, noise seeds, melodic figures, and mix parameters in this repository. No third-party samples, commercial-game audio, or cloud-generated audio entered the process. Each manifest entry records its precise parameter path, size, SHA-256, generator, and placeholder status. The offline checks regenerate every WAV byte. [Per-file hashes and measurements](../docs/evidence/G7/audio/loudness.md)
 
+## Music
+
+The 13 OGG Vorbis files in `assets/audio/music/` come from original tracker scores in `art/audio/music/`, the Eagle call in G7_AUDIO, and the in-repository fixed-point renderer. Codex composed the notes, harmonies and arrangements without external recordings, sample packs or reference transcriptions. Each asset is proprietary game content (`NOTICE.md`) and remains a PLACEHOLDER pending the owner listening review. The manifest records the score, encoder, PCM SHA-256, OGG SHA-256 and file size. [Encoder source and licence](../docs/evidence/G7/music/encoder.md)
+
 ## AI-assisted content register
 
 For the Steam AI-content disclosure (G9). Every file whose manifest entry has `ai_assisted = true` is listed. For the earlier Claude-authored entries, the exact model version was not recorded.
@@ -56,7 +60,7 @@ For the Steam AI-content disclosure (G9). Every file whose manifest entry has `a
 
 ### G7-D SFX file register
 
-OpenAI Codex wrote the original Lua recipes and offline synthesis pipeline for all entries below. Independent technical review and consolidated owner listening are pending.
+OpenAI Codex wrote the original Lua recipes and offline synthesis pipeline for all entries below. Independent technical review passed for G7-D. Consolidated owner listening remains pending.
 
 | Cue | AI-assisted WAV files |
 |---|---|
@@ -101,6 +105,26 @@ OpenAI Codex wrote the original Lua recipes and offline synthesis pipeline for a
 | `tread_loop` | `assets/audio/sfx/tread_loop_PLACEHOLDER.wav` |
 
 For artwork, `reproducibility = "bit-exact"` means `make art-check` rebuilds the decoded RGBA pixels and quad metadata identically from the sources; the file bytes themselves are pinned by the manifest `sha256`.
+
+### G7-E music file register
+
+Composing agent for all rows is OpenAI Codex. The linked scores carry each motif and harmonic derivation. Independent technical review and owner artistic approval are pending.
+
+| Candidate OGG | Tracker source | Motif derivation |
+|---|---|---|
+| `assets/audio/music/theme_classic_PLACEHOLDER.ogg` | [Score](../art/audio/music/theme_classic.lua) | Reference Dorian call and countermelody |
+| `assets/audio/music/theme_countryside_PLACEHOLDER.ogg` | [Score](../art/audio/music/theme_countryside.lua) | Major-third Mixolydian call in 6/8 |
+| `assets/audio/music/theme_industrial_PLACEHOLDER.ogg` | [Score](../art/audio/music/theme_industrial.lua) | Phrygian call fragments with a lowered-second answer |
+| `assets/audio/music/theme_winter_PLACEHOLDER.ogg` | [Score](../art/audio/music/theme_winter.lua) | Augmented Aeolian bell call |
+| `assets/audio/music/theme_stronghold_PLACEHOLDER.ogg` | [Score](../art/audio/music/theme_stronghold.lua) | Raised-seventh call with brass and countermelody |
+| `assets/audio/music/stinger_start_classic_PLACEHOLDER.ogg` | [Score](../art/audio/music/stinger_start_classic.lua) | Dorian call head on pulse |
+| `assets/audio/music/stinger_start_countryside_PLACEHOLDER.ogg` | [Score](../art/audio/music/stinger_start_countryside.lua) | Mixolydian call head with echo and pluck |
+| `assets/audio/music/stinger_start_industrial_PLACEHOLDER.ogg` | [Score](../art/audio/music/stinger_start_industrial.lua) | Phrygian call head over saw and metal hits |
+| `assets/audio/music/stinger_start_winter_PLACEHOLDER.ogg` | [Score](../art/audio/music/stinger_start_winter.lua) | Aeolian call head on bells and detuned pad |
+| `assets/audio/music/stinger_start_stronghold_PLACEHOLDER.ogg` | [Score](../art/audio/music/stinger_start_stronghold.lua) | Harmonic-minor call head with FM brass and timpani |
+| `assets/audio/music/jingle_clear_PLACEHOLDER.ogg` | [Score](../art/audio/music/jingle_clear.lua) | D major ascending call and cadence |
+| `assets/audio/music/jingle_over_PLACEHOLDER.ogg` | [Score](../art/audio/music/jingle_over.lua) | D minor falling inversion |
+| `assets/audio/music/fanfare_complete_PLACEHOLDER.ogg` | [Score](../art/audio/music/fanfare_complete.lua) | D major brass call with square-wave answer |
 
 ## Sources (not shipped)
 

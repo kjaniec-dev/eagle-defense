@@ -1,0 +1,8 @@
+aarch64
+LOVE 11.5 (Mysterious Mysteries)
+LuaJIT 2.1.1737090214 -- Copyright (C) 2005-2025 Mike Pall. https://luajit.org/
+freeze_campaign: 2 manifest(s) match the level files
+1	26a231f3
+2	15bc6fa1
+3	cb459ac5
+All 50 candidate stages, locked stages 01 and 02, simulation and enemy AI, tuning, 17 historical replay files, six smoke pins, frozen artwork, G7-D PCM and SFX mixer match the G7-D integration base.

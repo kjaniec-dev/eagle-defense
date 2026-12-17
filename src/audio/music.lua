@@ -121,6 +121,17 @@ function M.enable(m, enabled)
   end
 end
 
+local function next_bar(current, position)
+  local track = current.track
+  position = position % track.samples
+  for _, start in ipairs(track.bar_frames) do
+    if start > position then
+      return start
+    end
+  end
+  return 0
+end
+
 function M.advance(m, gain)
   m.gain = gain
   local current = m.active
@@ -135,11 +146,9 @@ function M.advance(m, gain)
     m.backend.music_gain(current.handle, bus * f.level * f.left / f.total)
     if f.left == 0 then
       if current.save_resume then
-        local track = current.track
-        local position = current.sample + current.age * (track.rate or 44100) / 60
-        m.resume[current.save_resume] = (
-          math.ceil(position / track.bar_samples) * track.bar_samples
-        ) % track.samples
+        local position = m.backend.music_position and m.backend.music_position(current.handle)
+        position = position or current.sample + current.age * 735
+        m.resume[current.save_resume] = next_bar(current, position)
       end
       release(m)
       if f.after then

@@ -23,7 +23,7 @@ export LUA_CPATH := $(ROCKS)/lib/lua/5.1/?.so;;
 
 LUA_SOURCES := main.lua conf.lua src config tests tools art assets/manifest.lua
 
-.PHONY: audio-check listening-bundle campaign-diag help bootstrap toolchain require-toolchain fmt fmt-check lint test validate art-check art-build \
+.PHONY: audio-check music-check music-probe listening-bundle campaign-diag help bootstrap toolchain require-toolchain fmt fmt-check lint test validate art-check art-build \
 	art-sheets smoke render-check shader-check hidpi-sim review-captures love \
 	love-dev run check evidence evidence-dev mockups busted-version luacheck-version stylua-version clean
 
@@ -35,8 +35,10 @@ help:
 	@echo "lint       luacheck + shellcheck"
 	@echo "test       busted unit/scenario tests (LuaJIT)"
 	@echo "validate   architecture boundaries + presentation purity + asset manifest + DPI audit + level files"
-	@echo "audio-check  verify the bit-exact SFX inventory, loudness, peak and loop seam"
-	@echo "listening-bundle  build offline SFX listening evidence"
+	@echo "audio-check  verify SFX and short music excerpts"
+	@echo "music-check  regenerate full PCM and verify the soundtrack inventory"
+	@echo "music-probe  verify the committed OGG inventory and runtime with LÖVE 11.5"
+	@echo "listening-bundle  build the consolidated SFX and music listening archive"
 	@echo "art-check  rebuild atlases from art/ in memory: decoded RGBA + quad metadata + art rules (LÖVE)"
 	@echo "art-build  rebuild assets/sprites/* from art/src and art/palette.gpl (LÖVE, CPU only)"
 	@echo "art-sheets review sheets and animation previews -> build/art/ (LÖVE, CPU only)"
@@ -108,10 +110,23 @@ art-sheets:
 
 audio-check:
 	$(LUAJIT) tools/sfx/main.lua --check
+	$(LUAJIT) tools/music/check.lua
+
+music-check:
+	@mkdir -p "$(BUILD)/music"
+	$(LUAJIT) tools/music/check.lua --full "$(BUILD)/music"
+
+music-probe:
+	./tools/music_probe.sh production "$(BUILD)/music-decoded"
 
 listening-bundle:
-	@mkdir -p $(BUILD)/listening/sfx $(BUILD)/listening/sfx_repeat
-	$(LUAJIT) tools/sfx/listening.lua $(BUILD)/listening
+	./tools/music_probe.sh decode "$(BUILD)/music-decoded"
+	@mkdir -p "$(BUILD)/listening"/sfx "$(BUILD)/listening"/sfx_repeat "$(BUILD)/listening"/music "$(BUILD)/listening"/cues "$(BUILD)/listening"/sequences
+	$(LUAJIT) tools/sfx/listening.lua "$(BUILD)/listening" "$(BUILD)/music-decoded"
+	cd "$(BUILD)/listening" && if command -v sha256sum >/dev/null 2>&1; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi
+	cd "$(BUILD)/listening" && { cut -c 67- SHA256SUMS; echo SHA256SUMS; } | zip -q -FS "$(BUILD)/g7-d-e-listening.zip" -@
+	unzip -tq "$(BUILD)/g7-d-e-listening.zip"
+
 
 smoke:
 	./tools/smoke.sh $(SMOKE_TICKS) $(BUILD)/smoke.png

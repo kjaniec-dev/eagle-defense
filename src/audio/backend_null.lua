@@ -24,6 +24,7 @@ function M.new(record)
     play_music = function(handle, sample, loop, gain)
       event("play_music", handle, sample, loop, gain)
     end,
+    music_position = function() end,
     music_gain = function(handle, gain)
       event("music_gain", handle, gain)
     end,

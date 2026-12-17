@@ -74,6 +74,9 @@ function M.new()
       end
       assert(source:play(), "music Source failed to start")
     end,
+    music_position = function(source)
+      return source:tell("samples")
+    end,
     music_gain = function(source, gain)
       source:setVolume(gain)
     end,
