@@ -1,8 +1,8 @@
 # G7-F final freeze review
 
-**G7-F FINAL FREEZE COMPLETE — READY FOR INDEPENDENT REVIEW.**
+**G7-F final independent review approved and integration closure verified.**
 
-[Draft PR #20](https://github.com/kjaniec-dev/eagle-defense/pull/20) records the exact head and tree for independent review. The evidence commit carries the gate results. Its parent is the revision used for the consolidated retry.
+PR #20 records the exact head and tree for independent review. The evidence commit carries the gate results. Its parent is the revision used for the consolidated retry. [PR #20](https://github.com/kjaniec-dev/eagle-defense/pull/20)
 
 | Revision | Commit | Tree |
 |---|---|---|
@@ -50,8 +50,19 @@ The first consolidated attempt stopped at the production environment cycle's com
 
 The original extended F1 matrix and extended fuzz cover the same gameplay inputs and instruments as the frozen revision. The archived results cover 10,400 F1 runs and 650 deterministic reruns with no blocking failures, and 57.6 million fuzz ticks with 100 deterministic reruns. The archive audit matched all 50 stage SHA-256 values, the stage IDs used by every run, and the instrument fingerprint. The earlier full soundtrack regeneration applies to the same frozen audio byte inventory. [Candidate verification](verification.log) · [Extended F1 results](extended.md) · [Extended fuzz](fuzz.log) · [Full music regeneration](music-check.log)
 
-## Release risks and integration
+## Release risks
 
 F-01 remains scoped to the Stage 41 2P rules-3 retained-heap finding, with the 320 KiB ceiling on stable post-GC growth and the benchmark's global 256 KiB threshold in force. Its archived FAIL verdicts stand. The native 1440p workload, frame-pacing investigation, benchmark display selection, restart hitch, presentation interpolation, five-tick catch-up limit and physical-controller validation carry forward under the approved plan. Native audio-device observations are limited to the reported N7 result. [F-01 closure](README.md#g7-f-01-closed-under-the-stage-41-exception) · [G7 release risks](../../../plans/G7_PLAN.md#74-release-risks-preserved-unchanged-still-open) · [Roadmap](../../../ROADMAP.md)
 
-PR #20 remains open and Draft for independent review of its exact head under F6. Release integration and G8 are pending.
+## Integration closure
+
+On 2026-12-18, final independent review approved PR #20 at the exact HEAD below. GitHub squash-merged it into `g7/integration` using `gh pr merge --squash --match-head-commit` under T4/F6. The fetched merge commit has the expected parent and its full Git tree matches the independently approved tree. [Merged PR #20](https://github.com/kjaniec-dev/eagle-defense/pull/20)
+
+| Verification | SHA |
+|---|---|
+| Approved HEAD | `e331e247d880084501c17eab50d7b488947769a3` |
+| Approved and merged tree | `4d9eec799c37e89a54319bfdfceb4e3989dad91d` |
+| Integration base and squash parent | `e2c00d923d60a81d8ee6d178ed555419f9badd8c` |
+| G7-F squash commit | `8d8f951fd4125f4f75db985c03f8ba55f3183071` |
+
+The final integration Draft PR reuses the consolidated gate from `dd5f32ac84e7bfe04e2dd885666b1d6477dd0452`. The diff from that revision contains only documentation and archived evidence. The Draft PR awaits a separate owner decision to merge to `main`. [Full final gate log](final-make-check.log.gz)
