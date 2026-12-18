@@ -1,8 +1,12 @@
 # G8 implementation plan v1 — Product experience
 
-**Status: ready for owner review.** Every decision marked D1–D8 is a proposal. Implementation begins only after the owner approves this plan and any clarifications. The baseline is the G7 squash merge on `main`, `0091c26ec2ae58ad86fd9cd08b200b398b0860a3`, tree `4226d10ee9ee4b003695459779b79097d65c7e4d`. [G7 closure and archived validation](../evidence/G7.md#g7-milestone-closure)
+**Status: approved with clarifications.** The owner approved D1–D8 at the planning PR #22 head, `f31de5d9f44e72674c0e7803f42167502d0fb3e7`. The clarifications below govern implementation. The baseline is the G7 squash merge on `main`, `0091c26ec2ae58ad86fd9cd08b200b398b0860a3`, tree `4226d10ee9ee4b003695459779b79097d65c7e4d`. [G7 closure and archived validation](../evidence/G7.md#g7-milestone-closure)
 
 G8 gives the frozen 50-stage campaign a complete player-facing flow. A player can launch to the title, start solo or local co-op, return to their highest reached stage, pause and change settings, finish a run, and see local scores. The flow works with a keyboard or a supported controller. The game retains the approved simulation and assets, including under the new pause and accessibility settings. [Roadmap](../ROADMAP.md) · [Game design](../GAME_DESIGN.md) · [Technical design](../TECHNICAL_DESIGN.md) · [Art direction](../ART_DIRECTION.md)
+
+- **C1.** Only a normal New Game from Stage 01 is eligible for the leaderboard. Continue and Retry remain available, and Retry makes the run unranked. Unranked product runs can still unlock stages and completion. Development controls must not affect legitimate scores or progress.
+- **C2.** Deliver an original, polished and readable arcade interface with clear keyboard and gamepad focus. Reuse the frozen artwork and audio.
+- **C3.** Explain that Continue starts at the highest unlocked stage with default starting lives, base upgrades and zero score.
 
 ## 1. Scope and compatibility
 
@@ -41,7 +45,7 @@ The state machine in `src/core/statemachine.lua` keeps explicit transitions. The
 | Title | Play opens setup. High Scores opens Solo and Co-op lists. Settings opens a returnable screen. Quit brings up a confirmation with Cancel focused. |
 | Mode and controller setup | Select a mode and device assignments, then New Game or Continue. Back returns to title without starting a session. Continue is available after reaching stage 02 in that mode. New Game starts stage 01 and keeps the existing unlock and score records. Show the exact stage and chapter on the Continue row. |
 | Stage play | The world advances only on a gameplay tick. Pause intercepts its edge before that tick reaches the sim. Focus loss while live enters pause at the next safe app boundary. The first held command after focus return has no effect until neutral; focus return alone leaves the pause open. |
-| Pause | Resume returns to the same world, recorder and campaign. Retry Stage confirms before rebuilding from the current stage's entry carry and seed and remains eligible for that run's eventual score. Settings and assignments return to Pause. Title confirms abandonment and commits no terminal score. |
+| Pause | Resume returns to the same world, recorder and campaign. Retry Stage confirms before rebuilding from the current stage's entry carry and seed and makes the run unranked while retaining eligibility for progress and completion. Settings and assignments return to Pause. Title confirms abandonment and commits no terminal score. |
 | Stage tally | Use existing kill, pickup and score attribution. A living player's accepted action after the existing tally delay proceeds once to the prepared successor, with exact carry. Show the next stage and chapter. Pausing an already resolved screen does not reopen or duplicate its transaction. |
 | Game Over / Campaign Complete | Show the reason or completion, reached stage, player scores, team total for co-op and an earned rank when applicable. New Run starts stage 01 in the same mode if assignments are usable. Continue uses the mode unlock and begins a fresh unranked run. Title returns to the main menu. Stage 50 victory completes the campaign once. |
 

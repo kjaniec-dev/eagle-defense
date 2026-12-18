@@ -2,7 +2,7 @@
 
 A retro top-down tank arcade game, with single player and 2-player local co-op, built with [LÖVE](https://love2d.org) 11.5. It is a commercial project targeting Steam.
 
-> **Status: G2 — battlefield, terrain and destruction (Draft PR).** The app opens the G2 terrain test arena: destructible brick, steel that level-3 shots break, water, forest, ice slides, and the original G1 combat. It is drawn with **PLACEHOLDER** shapes. Final art is G3, at the approved concept A (24 px tiles, 640×360).
+> **G8 product experience.** Play the original 50-stage campaign in Solo or Local Co-op.
 
 ## Requirements
 
@@ -19,13 +19,33 @@ love .                                          # Linux / love on PATH
 love . --arena=g1_arena                         # start in the G1 combat arena
 ```
 
-Controls in the test arenas (`g2_terrain`, the default, and `g1_arena`):
+### Play the campaign
+
+Use the arrow keys to navigate, Enter or Space to select, and Escape to go back. On a controller, use the D-pad or left stick, the south face button to select, and the east face button to go back.
+
+Choose **Play**, then **Solo** or **Local Co-op**. Choose each player's device in setup or from **Pause → Devices**. The assigned player's keyboard remains available with a controller. You can edit bindings under **Settings → Controls**.
+
+| Action | Player One | Player Two | Controller |
+|---|---|---|---|
+| Move | WASD | Arrow keys | D-pad or left stick |
+| Fire | Space | Right Ctrl or keypad Enter | South or east face button |
+| Pause | P | Backspace | Start |
+
+Escape also opens Pause. After switching away from a live battle, choose **Resume** to return. **Retry Stage** restarts with the current stage's entry state and marks the run unranked.
+
+**New Game** starts at Stage 01 and is eligible for the mode's local top ten. **Continue** starts a fresh, unranked session at the highest stage unlocked for that mode, with default starting lives, base upgrades and zero score. Retry and Continue can both unlock stages and complete the campaign. The game saves completion, progress, scores and applied settings in the local LÖVE profile. F8 saves the current stage's input recording.
+
+Settings include display and render pacing, lighting and motion options, and separate music and effects volume. Use **Apply** to save changes.
+
+### Development arenas
+
+Controls in the test arenas (for example, `--arena=g2_terrain` or `--arena=g1_arena`):
 
 | Action | Keys |
 |---|---|
 | P1 move / fire | WASD / Space |
 | P2 move / fire | arrow keys / Right Ctrl or keypad Enter |
-| Gamepads | the first pad of a session → P1, the next → P2 (D-pad / left stick, A or B fires); Start does nothing until the G8 pause screen. See "Local co-op" below |
+| Gamepads | the first pad of a session → P1, the next → P2 (D-pad / left stick, A or B fires); Start is unbound on the direct arena route |
 | Restart the arena (keeps the arena, the level and the F5 copy) | F2 |
 | Debug tuning editor (in-memory copy) | F5, then `[` `]` select, `-` `=` adjust, Backspace reset |
 | Switch arena (terrain ↔ G1) | F6 |
@@ -47,7 +67,7 @@ Controllers belong to a slot by the pad object, not by plug-in order: unplugging
 returning pad gets its own slot back once every button is released (`PAD NEUTRAL FIRST`); a spare pad claims a vacant slot
 by pressing fire; in a one-player stage a different pad can take over P1 the same way (no restart). Notices appear in the
 strip at the bottom. Two identical pads can come back swapped after being re-plugged in the opposite order: LÖVE identifies a
-pad by model, not by unit. There is no controller-selection menu until G8.
+pad by model, not by unit. The product setup and pause screens support explicit assignment.
 
 If a pad is not recognised as a gamepad, SDL accepts extra mappings through its standard environment variable, set before
 starting the game from a shell: `SDL_GAMECONTROLLERCONFIG="<guid>,<name>,a:b0,..." love .` (verified on the Linux sandbox
@@ -58,7 +78,7 @@ runtime only; a double-clicked macOS app does not inherit your shell environment
 ```sh
 love . --stage=1 --players=2      # a campaign session from stage 01 (rules 3, the default: G5 plus the friendly-fire stun)
 love . --rules=3                  # the same, from the first stage of config/campaign.lua
-love . --stage=1 --env=winter     # development: another environment's presentation (label only until G7-B); never recorded
+love . --stage=1 --env=winter     # development: another environment's presentation, excluded from recordings
 love . --stage=1 --rules=2        # the G5 rules (no friendly-fire stun)
 love . --stage=1 --rules=1        # the frozen G4 stage rules: no lives, tally or session
 love . --stage=1 --lives=1 --score=19800 --level=3 --powerups=helmet,shovel,clock
@@ -82,8 +102,8 @@ love . --stage=1 --lives=1 --score=19800 --level=3 --powerups=helmet,shovel,cloc
 
 ```sh
 make bootstrap   # pinned local toolchain → .rocks/<platform>/, .tools/<platform>/
-make check       # fmt-check + lint + test + validate + smoke (both arenas) + hidpi-sim (required before every PR)
-make test        # unit tests only
+make check       # consolidated project gate, including direct and product smoke
+make test        # LuaJIT unit and scenario tests
 make love        # dist/eagle-defense.love (+ .sha256)
 make evidence    # review evidence package → evidence/
 make mockups     # re-render the G1 art-direction concepts (docs/art/mockups/)
