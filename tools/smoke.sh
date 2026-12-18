@@ -29,7 +29,8 @@
 #                       display; HiDPI makes physical = logical x DPI scale)
 #     Can also be set via the SMOKE_SIZES environment variable.
 #   SMOKE_ARENAS (environment): default "g1_arena g2_terrain g3_showcase
-#     stage01 stage01r2 stage01r3".
+#     stage01 stage01r2 stage01r3". The default suite also runs stage41r3
+#     once at the first size, with post and audio on.
 #   Outputs: OUT_PNG for the G1 arena at the first size, then
 #     <OUT>-<size>.png; every other arena uses <OUT>-<arena>.png and
 #     <OUT>-<arena>-<size>.png (each with -window.png and .log).
@@ -104,6 +105,7 @@ expect_for() {
     stage01) echo "$SMOKE_EXPECT_STAGE01_120" ;;
     stage01r2) echo "$SMOKE_EXPECT_STAGE01_R2_120" ;;
     stage01r3) echo "$SMOKE_EXPECT_STAGE01_R3_120" ;;
+    stage41r3) echo "$SMOKE_EXPECT_STAGE41_R3_120" ;;
     *) echo "smoke: unknown arena '$1'" >&2; return 1 ;;
   esac
 }
@@ -114,12 +116,14 @@ target_args() {
     stage01) echo "--stage=1 --rules=1 --players=2" ;;
     stage01r2) echo "--stage=1 --rules=2 --players=2" ;;
     stage01r3) echo "--stage=1 --rules=3 --players=2" ;;
+    stage41r3) echo "--stage=41 --rules=3 --players=2" ;;
     *) echo "--arena=$1" ;;
   esac
 }
 target_label() {
   case "$1" in
     stage01 | stage01r2 | stage01r3) echo "stage01-2p" ;;
+    stage41r3) echo "stage41-2p" ;;
     *) echo "$1" ;;
   esac
 }
@@ -235,6 +239,9 @@ done
 read -r first_arena _ <<<"$ARENAS"
 read -r first_size _ <<<"$SIZES"
 smoke_one "$first_arena" "$first_size" "${OUT%.png}-injected-keys.png" on "f3,f4,f11,f6,f2,f5,1,f12"
+if [[ -z "${SMOKE_ARENAS:-}" ]]; then
+  smoke_one stage41r3 "$first_size" "${OUT%.png}-stage41r3.png"
+fi
 # Compare the real playback and disabled paths under identical input.
 if [[ "$TICKS" == "120" ]]; then
   audio_base="${OUT%.png}-audio"
@@ -246,4 +253,4 @@ if [[ "$TICKS" == "120" ]]; then
   cmp "$audio_base-on.png" "$audio_base-off.png"
   echo "smoke: audio on/off cue actions and canvas match at the rules-3 pin"
 fi
-echo "smoke: OK runs=$RUNS (arenas: $ARENAS; sizes: $SIZES post on, $POST_OFF_SIZE post off; injected keys) on $OS -> $(dirname "$OUT")"
+echo "smoke: OK runs=$RUNS (multi-size targets: $ARENAS; sizes: $SIZES post on, $POST_OFF_SIZE post off; injected keys) on $OS -> $(dirname "$OUT")"

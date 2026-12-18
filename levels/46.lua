@@ -1,25 +1,25 @@
 -- Stage 46 "Siege Lines" (G7, campaign v1). Original Eagle Defense battlefield.
--- The three sally-port lines force rotations from edge to center and back.
+-- Wider northern and central sally ports allow rotations through three siege lines.
 return {
   id = 46,
   env = "stronghold",
   name = "Siege Lines",
   roster = { basic = 2, fast = 5, power = 6, armor = 7 },
-  sequence = "FPAFAPBAFPAFPABPAFPA",
+  sequence = "FPAFAPBAFPAAPABPAFPF",
   map = {
     "EE..........EE..........EE",
     "EE..........EE..........EE",
     "..........................",
     "..........................",
     "..........................",
-    "SS..SSSSSSSSSSSSSSSSSS..SS",
-    "BB..BBBBBBBBBBBBBBBBBB..BB",
-    "WW..WWWWWWWWWWWWWWWWWW..WW",
+    "SS....SSSSSSSSSSSSSS....SS",
+    "BB....BBBBBBBBBBBBBB....BB",
+    "WW....WWWWWWWWWWWWWW....WW",
     "..........................",
     "..........................",
-    "SSSSSSSSSSSS..SSSSSSSSSSSS",
-    "BBBBBBBBBBBB..BBBBBBBBBBBB",
-    "WWWWWWWWWWWW..WWWWWWWWWWWW",
+    "SSSSSSSSSSS....SSSSSSSSSSS",
+    "BBBBBBBBBBB....BBBBBBBBBBB",
+    "WWWWWWWWWWW....WWWWWWWWWWW",
     "..........................",
     "..........................",
     "........SSSSSSSSSS........",

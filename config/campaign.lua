@@ -3,8 +3,7 @@
 -- checks the level files against it.
 --   version   campaign content version (campaign v1); sim.step never reads it
 --   stages    the progression order (levels/NN.lua). Stage N is position N.
---             It lists only the stages that exist: G7-C extends it, and the
---             completeness rule (all 50) is switched on in G7-F
+--             Production validation requires all 50 stages (G7-F).
 --   target    the final number of stages
 --   chapters  five environments of ten stages, in the approved order. The
 --             runtime environment comes from each level file; this table

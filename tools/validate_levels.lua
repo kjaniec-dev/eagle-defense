@@ -77,7 +77,10 @@ end
 -- The campaign order (config/campaign.lua, G5_PLAN §6.1): every listed
 -- stage must exist as levels/NN.lua. Returns a list of problems.
 function M.check_campaign(cfg, exists, opts)
-  cfg = cfg or require("config.campaign")
+  if cfg == nil then
+    cfg = require("config.campaign")
+    opts = { complete = true }
+  end
   exists = exists or function(id)
     return fs.read(("levels/%02d.lua"):format(id)) ~= nil
   end

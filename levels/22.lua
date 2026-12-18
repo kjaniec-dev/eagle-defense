@@ -1,5 +1,5 @@
 -- Stage 22 "Pipe Gallery" (G7, campaign v1). Original Eagle Defense battlefield.
--- Steel galleries have a central opening and removable valves for new routes.
+-- Steel galleries have removable valves and side service passages.
 return {
   id = 22,
   env = "industrial",
@@ -18,7 +18,7 @@ return {
     "..........................",
     "............SS............",
     "............SS............",
-    "SSBBSSSSBBSSSSSSBBSSSSBBSS",
+    "SSBB..SSBBSSSSSSBBSS..BBSS",
     "........SS......SS........",
     "........SS......SS........",
     "..........................",

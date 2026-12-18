@@ -150,6 +150,19 @@ describe("campaign order (config/campaign.lua)", function()
     )
   end)
 
+  it("applies the completeness rule to the production catalog by default", function()
+    local cfg = require("config.campaign")
+    local original = cfg.stages
+    cfg.stages = order(49)
+    local ok, problems = pcall(validate.check_campaign, nil, all_files)
+    cfg.stages = original
+    assert.is_true(ok, tostring(problems))
+    assert.are.same(
+      { "config/campaign.lua: campaign: not complete: 49 of 50 stages listed (all 50 required)" },
+      problems
+    )
+  end)
+
   it("maps a stage number to its chapter and environment", function()
     for n = 1, 50 do
       local index, env = campaign.chapter_of(n)

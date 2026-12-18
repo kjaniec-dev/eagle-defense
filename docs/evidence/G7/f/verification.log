@@ -1,0 +1,42 @@
+G7-F sandbox verification
+Integration base: e2c00d923d60a81d8ee6d178ed555419f9badd8c
+Integration tree: 1ef8102da6c2a56ff3810eae27af2fd684ead5f1
+Baseline run: 1,179 wall seconds, 1,129.8 CPU seconds.
+Baseline result: campaign_diag: 10400 runs, 0 blocking, 130 flags, 46 soft flags; reports build/g7-f/baseline/extended.md and build/g7-f/baseline/extended.lua
+Fresh integration baseline matches C2 in all 10,400 runs, 650 reruns, chain entries, stage hashes and flags.
+Candidate chain entries have identical inputs, outcome ticks and checkpoint/final hashes.
+Changed candidate stage hashes: 8, 9, 15, 21, 22, 26, 36, 44, 45, 46, 47
+configured 1P chain: defeat on stage 01
+configured 2P chain: defeat on stage 02
+extended: verified all 10400 distinct cases and 650 byte-equivalent rerun records against the candidate identities, with 3 chain entries
+F1 instrument SHA-256: 849c24b8e826adfc82dcf3e16cfe8d1ea990f4f9338f81bb5053e1d43a31bcfe
+Empty protected-path diff against the integration base.
+Verified 64 WAVs and 13 OGGs against approved SHA-256 inventory.
+freeze_campaign: 2 manifest(s) match the level files
+assets: OK (99 files, manifest consistent)
+Extended fuzz: 50 stages, both modes, seeds 1–32, 18,000 ticks per cell.
+3,200 cells, 57,600,000 ticks, 25,695 runs, 100 deterministic reruns.
+g7-mutations: 26 detected
+music-check: 13 tracks; full PCM and excerpts and committed OGG SHA-256 verified
+G7 FIVE-ENV OK switches=100 active_bytes=11059056 cycle_heap_delta_kib=-0.15
+SMOKE OK ticks=120 state=arena p1=744,2816 p2=2328,2816 hash=cc1e64dd arena=stage41-2p logical=640x360 physical=640x360 dpi=1.00 screenshot=640x360 mode=integer canvas=640x360 canvas_dpi=1.00 scale=1 offset=0,0 pixels_checked=230400 expected_checked=230400 mismatches=0 letterbox_checked=0 expected_letterbox=0 letterbox_bad=0
+Remote main: 4c055af6b83381c916db28f8cf2036b0b578180b
+d6b5c4f9b6345f48ce7cc89139ae43c925c19feb0425676cbc528bad8327125d  docs/evidence/G7/music/approved-audio.sha256
+2292bf77681906b4880d0d350a7a1bc7d96811718605b155cff641ea0961ebd1  docs/evidence/G7/diag/c2/extended.lua.gz
+5388e5b0b8aebeb561da3e8a50863ec64800625ad35afa1ecc9c0b667c2c5b07  docs/evidence/G7/f/candidate.lua.gz
+All 50 stages retain their production roster counts, numbers, names and environments.
+
+Consolidated make check (exit 0) at implementation commit f9e622b507994293b0d9a48fb3bc1bd5a98e2eae:
+Total: 0 warnings / 0 errors in 500 files
+1821 successes / 0 failures / 0 errors / 0 pending : 687.510899 seconds
+boundaries: OK (29 pure files checked)
+render-purity: OK (37 presentation files checked)
+assets: OK (99 files, manifest consistent)
+levels: OK (52 files)
+art-check: OK
+audio-check: 39 cues, 64 WAVs, 2111678 bytes, format, LUFS-M, sample peaks and loop seam passed
+smoke: OK runs=33 (arenas: g1_arena g2_terrain g3_showcase stage01 stage01r2 stage01r3; sizes: 1280x720 1920x1080 1366x768 800x600 post on, 800x600 post off; injected keys) on Linux -> <repo>/build
+G7 FIVE-ENV OK switches=100 active_bytes=11059056 cycle_heap_delta_kib=0.10
+G7 PRODUCTION ART OK five installed atlases, silhouettes, concealment and fixture removal
+shader-check: OK -> <repo>/build/shader-check
+hidpi-sim: OK (integer 1366x768, fit 900x600; scales 1 1.25 1.5 2) -> <repo>/build/hidpi-sim

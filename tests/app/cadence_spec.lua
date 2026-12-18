@@ -213,6 +213,10 @@ local GOLDENS = {
     carry = true,
     audio_digest = "27f8df9cadecc0d59a326acd347a2ae9fced181a315b8970c9ef953ed077946d",
   },
+  { name = "stage13_g7_countryside" },
+  { name = "stage28_g7_industrial" },
+  { name = "stage32_g7_winter" },
+  { name = "stage47_g7_stronghold" },
 }
 
 -- { label, make = a fresh cadence (generators are stateful), kind }

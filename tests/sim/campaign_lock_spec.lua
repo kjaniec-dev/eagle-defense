@@ -1,6 +1,6 @@
 -- The content identity locks (G7_PLAN §2.3, clarification F2). The immutable
--- production lock holds stages 01 and 02 (G7-A); stages 03-50 are appended
--- after balance approval. A candidate manifest (C2) is verified the same way.
+-- production lock holds all 50 approved stages, with 01 and 02 preserved
+-- from G7-A. The accepted candidate manifest is retained as evidence.
 
 local fs = require("tools.lib.fs")
 local sha256 = require("tools.lib.sha256")
@@ -42,10 +42,14 @@ describe("campaign identity lock", function()
     end
   end)
 
-  it("locks exactly stages 01 and 02 and matches the files", function()
+  it("locks all 50 approved candidate stages and matches the files", function()
     local m = lock()
     assert.are.equal(config.version, m.version)
-    assert.are.same(FROZEN, m.stages)
+    for id, entry in pairs(FROZEN) do
+      assert.are.same(entry, m.stages[id])
+    end
+    local candidate = assert(loadfile(CANDIDATE))()
+    assert.are.same(candidate.stages, m.stages)
     assert.are.same({}, freeze.verify(m))
   end)
 
@@ -71,7 +75,7 @@ describe("campaign identity lock", function()
   end)
 
   it("only ever appends to the production lock", function()
-    local m = lock()
+    local m = { version = 1, stages = FROZEN }
     local extra = { file_sha256 = "a", stage_id_1p = "b", stage_id_2p = "c", env = "e", name = "n" }
     local merged = assert(freeze.merge(m, 1, { [3] = extra, [1] = FROZEN[1] }))
     assert.are.same(extra, merged.stages[3])
@@ -165,8 +169,18 @@ describe("campaign identity lock", function()
       assert.matches("stage 02", out)
     end)
 
+    it("rejects a missing late-stage lock row even with a complete candidate", function()
+      local stages = lock().stages
+      write(dir .. "/" .. CANDIDATE, stages)
+      stages[50] = nil
+      write(dir .. "/" .. LOCK, stages)
+      local out = check()
+      assert.matches("rc=1", out)
+      assert.matches("missing stage 50", out)
+    end)
+
     it("accepts an absent candidate and verifies it when present", function()
-      write(dir .. "/" .. LOCK, FROZEN)
+      write(dir .. "/" .. LOCK, lock().stages)
       assert.matches("1 manifest%(s%) match.*rc=0", check())
       write(dir .. "/" .. CANDIDATE, { [2] = FROZEN[2] })
       assert.matches("2 manifest%(s%) match.*rc=0", check())

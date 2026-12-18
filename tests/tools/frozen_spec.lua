@@ -15,6 +15,7 @@ local WRITERS = {
   "tools/gen_g4_replay_inputs.lua",
   "tools/gen_g5_replay_inputs.lua",
   "tools/gen_g6_replay_inputs.lua",
+  "tools/gen_g7_replay_inputs.lua",
 }
 
 local function run(cmd)
@@ -42,17 +43,19 @@ describe("frozen goldens", function()
       end
     end
     assert.are.equal(17, n)
-    assert.is_false(frozen.is_frozen(DIR .. "stage41_g7_stronghold.lua"))
+    assert.is_false(frozen.is_frozen(DIR .. "stage47_g7_stronghold.lua"))
     assert.is_false(frozen.is_frozen("/tmp/anything.lua"))
   end)
 
   it("refuses to open a frozen file for writing, and opens another one", function()
     for _, path in ipairs(fs.list_files(DIR, "%.lua$")) do
-      local before = fs.read(path)
-      local f, err = frozen.open_write(path)
-      assert.is_nil(f)
-      assert.matches("frozen", err)
-      assert.are.equal(before, fs.read(path))
+      if not path:find("_g7_", 1, true) then
+        local before = fs.read(path)
+        local f, err = frozen.open_write(path)
+        assert.is_nil(f)
+        assert.matches("frozen", err)
+        assert.are.equal(before, fs.read(path))
+      end
     end
     local tmp = os.tmpname()
     local f = assert(frozen.open_write(tmp))

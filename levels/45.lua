@@ -5,7 +5,7 @@ return {
   env = "stronghold",
   name = "Ash Garden",
   roster = { basic = 4, fast = 4, power = 6, armor = 6 },
-  sequence = "BPFABPAFPBAPFABPFAPA",
+  sequence = "BPBAFPAFPBPAFABPFAPA",
   map = {
     "EE..........EE..........EE",
     "EE..........EE..........EE",

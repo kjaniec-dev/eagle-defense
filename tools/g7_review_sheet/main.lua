@@ -284,9 +284,12 @@ end
 local function cycle_production()
   local render = require("src.render.arena_view")
   local atlas = require("src.render.atlas")
+  local args = require("src.app.args")
+  local campaign = require("src.sim.campaign")
+  local retained_heap = require("tools.lib.retained_heap")
   local resources = require("src.render.env").new()
   local ctx = {
-    stage = 2,
+    stage = 1,
     players = 2,
     rules = 3,
     environments = resources,
@@ -301,20 +304,29 @@ local function cycle_production()
   local lut = render.post_state().lut
   local function measure()
     lg.flushBatch()
-    collectgarbage("collect")
-    return lg.getStats().texturememory, collectgarbage("count")
+    local heap = retained_heap.measure()
+    return lg.getStats().texturememory, heap
   end
   local function round_trip()
-    for _, name in ipairs({ "countryside", "industrial", "winter", "stronghold", "classic" }) do
+    for i = 1, #args.STAGES do
+      local next_stage = args.STAGES[i % #args.STAGES + 1]
+      local _, name = campaign.chapter_of(next_stage)
       local old = st.pres.terrain
-      ctx.env = name
-      st:start()
+      local previous_env = st.env
+      st:keypressed("f6")
+      st:tick(args.stage_smoke_frame(120))
       frame(st, screen)
       local live = st.pres.terrain
       local path = config.ENVIRONMENTS[name].terrain
       local image = atlas.image(path)
-      assert(resources.active == path and not resources.prepared and st.env == name)
-      assert(old.batch == nil and old.anim == nil, "released terrain retains its batches")
+      assert(
+        st.stage == next_stage and st.env == name,
+        "F6 did not advance to the next campaign stage"
+      )
+      assert(resources.active == path and not resources.prepared)
+      if previous_env ~= name then
+        assert(old.batch == nil and old.anim == nil, "released terrain retains its batches")
+      end
       assert(live.batch:getTexture() == image and live.anim:getTexture() == image)
       assert(render.post_state().lut == lut, "changed LUT during production sweep")
     end
@@ -322,9 +334,15 @@ local function cycle_production()
   end
   local bytes, heap = round_trip()
   local again, final_heap = round_trip()
-  assert(bytes == again and final_heap - heap <= 256, "five-environment cycle leaked resources")
+  local growth = final_heap - heap
+  assert(bytes == again, ("five-environment cycle texture bytes: %d -> %d"):format(bytes, again))
+  assert(growth <= 256, ("five-environment cycle retained Lua heap grew %.2f KiB"):format(growth))
   print(
-    ("G7 FIVE-ENV OK active_bytes=%d cycle_heap_delta_kib=%.2f"):format(again, final_heap - heap)
+    ("G7 FIVE-ENV OK switches=%d active_bytes=%d cycle_heap_delta_kib=%.2f"):format(
+      #args.STAGES * 2,
+      again,
+      growth
+    )
   )
 end
 

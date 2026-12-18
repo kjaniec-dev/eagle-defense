@@ -921,6 +921,8 @@ Chapter goal: sieges. Thick fortifications, attrition, crossfire and spawn citad
 
 ## F. Balance indicators and diagnostics
 
+The stage recipes in §E describe the authoring baseline. The G7-F candidate records the bounded terrain and spawn-order changes, their measured effects, and the remaining native observations. The candidate version of each stage is in `levels/`. [G7-F consolidated review](../evidence/G7/f/README.md)
+
 ### F.1 Indicators
 
 Each indicator is computed by a tool from the event stream and read-only world state. **No simulation change is needed.** "Event" refers to the existing contracts (GAME_DESIGN §8, G4/G5/G6 plans).

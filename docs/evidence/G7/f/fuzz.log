@@ -1,0 +1,20 @@
+g4_fuzz: rules 3 extended tier OK  512 cells  9216000 ticks  4138 runs  320 victories  3306 defeats  278.89 s CPU
+g4_fuzz: determinism OK (16 cells re-run, every checkpoint hash identical)
+g4_fuzz: rules 3 extended tier OK  576 cells  10368000 ticks  5016 runs  288 victories  4152 defeats  298.77 s CPU
+g4_fuzz: determinism OK (18 cells re-run, every checkpoint hash identical)
+g4_fuzz: rules 3 extended tier OK  448 cells  8064000 ticks  2822 runs  244 victories  2131 defeats  271.95 s CPU
+g4_fuzz: determinism OK (14 cells re-run, every checkpoint hash identical)
+g4_fuzz: rules 3 extended tier OK  384 cells  6912000 ticks  2855 runs  181 victories  2290 defeats  248.91 s CPU
+g4_fuzz: determinism OK (12 cells re-run, every checkpoint hash identical)
+g4_fuzz: rules 3 extended tier OK  128 cells  2304000 ticks  841 runs  82 victories  631 defeats  69.76 s CPU
+g4_fuzz: determinism OK (4 cells re-run, every checkpoint hash identical)
+g4_fuzz: rules 3 extended tier OK  64 cells  1152000 ticks  632 runs  29 victories  539 defeats  31.58 s CPU
+g4_fuzz: determinism OK (2 cells re-run, every checkpoint hash identical)
+g4_fuzz: rules 3 extended tier OK  192 cells  3456000 ticks  1273 runs  95 victories  986 defeats  104.81 s CPU
+g4_fuzz: determinism OK (6 cells re-run, every checkpoint hash identical)
+g4_fuzz: rules 3 extended tier OK  256 cells  4608000 ticks  2159 runs  92 victories  1811 defeats  135.21 s CPU
+g4_fuzz: determinism OK (8 cells re-run, every checkpoint hash identical)
+g4_fuzz: rules 3 extended tier OK  64 cells  1152000 ticks  639 runs  65 victories  510 defeats  43.62 s CPU
+g4_fuzz: determinism OK (2 cells re-run, every checkpoint hash identical)
+g4_fuzz: rules 3 extended tier OK  576 cells  10368000 ticks  5320 runs  369 victories  4375 defeats  370.68 s CPU
+g4_fuzz: determinism OK (18 cells re-run, every checkpoint hash identical)

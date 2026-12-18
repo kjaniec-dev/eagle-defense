@@ -5,7 +5,7 @@ return {
   env = "classic",
   name = "Paper Walls",
   roster = { basic = 10, fast = 3, power = 5, armor = 2 },
-  sequence = "BPBBPBFBPBBPFBABPFBA",
+  sequence = "BBBAPPFBPBBPFBBBPFBA",
   map = {
     "EE..........EE..........EE",
     "EE..........EE..........EE",

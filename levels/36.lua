@@ -5,7 +5,7 @@ return {
   env = "winter",
   name = "Snowblind",
   roster = { basic = 3, fast = 5, power = 7, armor = 5 },
-  sequence = "BPPAPFFBPAPBFAAAPPFF",
+  sequence = "BPFAPPFBPAABFPAPPAFF",
   map = {
     "EE..........EE..........EE",
     "EE..........EE..........EE",
