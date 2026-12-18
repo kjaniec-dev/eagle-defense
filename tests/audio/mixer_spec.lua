@@ -184,3 +184,48 @@ describe("SFX allocation", function()
     assert.near(0.56, m.music_gain, 0.000001)
   end)
 end)
+
+describe("G8 live bus controls", function()
+  it(
+    "mutes live music, sfx and loops independently, and freezes audio until explicit resume",
+    function()
+      local audio = require("src.audio")
+      local null = require("src.audio.backend_null")
+      local state = require("src.app.states.arena").new
+      local requests = {}
+      local sound = audio.new({
+        backend_factory = function()
+          return null.new(function(action, _, gain)
+            requests[#requests + 1] = { action, gain }
+          end)
+        end,
+      })
+      local st = state({
+        stage = 1,
+        players = 1,
+        audio = sound,
+        read_stage = require("tools.lib.levels").read_stage,
+      })
+      st:enter()
+      for _ = 1, 180 do
+        st:tick({ { dir = "up" }, {} })
+      end
+      sound.volume(100, 0, 100)
+      assert.are.same({ "music_gain", 0 }, requests[#requests])
+      assert.are.equal("voice", requests[#requests - 1][1])
+      assert.is_true(requests[#requests - 1][2] > 0)
+      sound.volume(100, 100, 0)
+      assert.are.equal("music_gain", requests[#requests][1])
+      assert.is_true(requests[#requests][2] > 0)
+      assert.are.same({ "voice", 0 }, requests[#requests - 1])
+      sound.suspend(true)
+      local n = #requests
+      sound.events({}, st.world)
+      assert.are.equal(n, #requests)
+      sound.suspend(false)
+      assert.are.equal("resume", requests[#requests][1])
+      sound.leave()
+      assert.are.equal("stop", requests[#requests][1])
+    end
+  )
+end)

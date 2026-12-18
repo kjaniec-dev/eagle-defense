@@ -51,4 +51,12 @@ function M.activate(owner, profile)
   end
 end
 
+function M.release(owner)
+  M.discard(owner)
+  if owner.active then
+    atlas.release(owner.active)
+    owner.active = nil
+  end
+end
+
 return M

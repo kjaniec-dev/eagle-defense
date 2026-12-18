@@ -144,6 +144,11 @@ local function ensure(post, lg)
   lg.setCanvas(prev)
 end
 
+function M.prepare(post, lg)
+  M.shaders_ready(post)
+  ensure(post, lg)
+end
+
 -- Every internal canvas of the post stack with its size in texels (the
 -- smoke audits DPI 1 and the texel size).
 function M.canvases(post)
@@ -429,6 +434,7 @@ function M.render(post, lg, f)
   ensure(post, lg)
   local executed, fallbacks = {}, {}
   local s = f.settings
+  local x, y = f.offset_x or 0, f.offset_y or 0
   local preset = lighting.presets[s.preset] or lighting.presets[lighting.default]
   local fx0, fy0, fs = pres.FIELD_X, pres.FIELD_Y, pres.FIELD_PX
   local lit = M.lights_active(post, s)
@@ -563,14 +569,14 @@ function M.render(post, lg, f)
     sh:send("u_light", post.light)
     sh:send("u_shade", post.shade)
     lg.setShader(sh)
-    lg.draw(f.world, 0, 0)
+    lg.draw(f.world, x, y)
     lg.setShader()
     push(executed, "composite")
   else
     lg.setCanvas(f.screen_canvas)
     lg.setBlendMode("replace", "premultiplied")
     lg.setColor(1, 1, 1, 1)
-    lg.draw(f.world, 0, 0)
+    lg.draw(f.world, x, y)
     push(executed, "blit")
   end
 
@@ -589,8 +595,8 @@ function M.render(post, lg, f)
     lg.setShader(add)
     lg.setCanvas(f.screen_canvas)
     lg.setBlendMode("add", "premultiplied")
-    lg.setScissor(fx0, fy0, fs, fs)
-    lg.draw(post.emissive, 0, 0, 0, 4, 4)
+    lg.setScissor(fx0 + x, fy0 + y, fs, fs)
+    lg.draw(post.emissive, x, y, 0, 4, 4)
     lg.setScissor()
     lg.setShader()
     push(executed, "bloom_add")
@@ -606,10 +612,10 @@ function M.render(post, lg, f)
 end
 
 -- The shader-off path alone (tests and the `--post=off` reference).
-function M.present(post, lg, world)
+function M.present(post, lg, world, x, y)
   lg.setBlendMode("replace", "premultiplied")
   lg.setColor(1, 1, 1, 1)
-  lg.draw(world, 0, 0)
+  lg.draw(world, x or 0, y or 0)
   lg.setBlendMode("alpha", "alphamultiply")
   post.executed = { "blit" }
   post.fallbacks = {}

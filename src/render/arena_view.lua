@@ -576,7 +576,7 @@ function M.PAINTERS.post(d)
   end
   if not s.lights and not s.bloom then
     lg.setCanvas(d.screen_canvas)
-    post_mod.present(post, lg, world_canvas)
+    post_mod.present(post, lg, world_canvas, d.shake_x, d.shake_y)
     return
   end
   if not d.fxdata then
@@ -615,6 +615,8 @@ function M.PAINTERS.post(d)
   post_mod.render(post, lg, {
     world = world_canvas,
     screen_canvas = d.screen_canvas,
+    offset_x = d.shake_x,
+    offset_y = d.shake_y,
     settings = s,
     lighting = d.p.lighting,
     flash = d.p.fx.flash,
@@ -663,17 +665,44 @@ function M.PAINTERS.debug(d)
   hud.draw_debug(d.lg, d.st)
 end
 
--- The draw context of one frame (layer painters receive it). Creates the
--- world canvas on first use. Tests call painters with it one layer at a
--- time.
-function M.context(st)
-  local lg = love.graphics
+local function ensure_canvas(lg)
   if not world_canvas then
     world_canvas = lg.newCanvas(pres.CANVAS_W, pres.CANVAS_H, { dpiscale = 1 })
     world_canvas:setFilter("nearest", "nearest")
     post = post_mod.new(post_opts)
   end
+end
+
+function M.prepare(lg, settings)
+  ensure_canvas(lg)
+  if settings.lights ~= false or settings.bloom then
+    post_mod.prepare(post, lg)
+  end
+end
+
+-- The draw context of one frame (layer painters receive it). Creates the
+-- world canvas on first use. Tests call painters with it one layer at a
+-- time.
+function M.context(st)
+  local lg = love.graphics
+  ensure_canvas(lg)
   local w = st.world
+  local view = layout.build(w, pres.TILE_PX, pres.FIELD_X, pres.FIELD_Y)
+  if st.motion_alpha and st.pres.motion then
+    require("src.render.interpolation").place(
+      st.pres.motion,
+      view.tanks,
+      w.cells,
+      st.motion_alpha,
+      pres.TILE_PX,
+      pres.FIELD_X,
+      pres.FIELD_Y
+    )
+  end
+  local sx, sy = 0, 0
+  if st.shake and st.pres.shake_until and w.tick < st.pres.shake_until then
+    sx, sy = w.tick % 2 == 0 and -2 or 2, w.tick % 3 - 1
+  end
   return {
     settings = st.post or M.DEFAULT_SETTINGS,
     probe = st.probe,
@@ -681,7 +710,9 @@ function M.context(st)
     st = st,
     w = w,
     p = st.pres,
-    view = layout.build(w, pres.TILE_PX, pres.FIELD_X, pres.FIELD_Y),
+    view = view,
+    shake_x = sx,
+    shake_y = sy,
     fx0 = pres.FIELD_X,
     fy0 = pres.FIELD_Y,
     fs = pres.FIELD_PX,

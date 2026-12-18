@@ -209,3 +209,29 @@ describe("music lifecycle with test track descriptors", function()
     end)
   end
 end)
+
+describe("G8 staged music and playback pause", function()
+  it("starts the warmed stinger once and resumes the same handle at the same age", function()
+    local m, log, _, adapter = harness()
+    local paused, resumed
+    adapter.pause = function(handle)
+      paused = handle
+      return true
+    end
+    adapter.resume = function(handle)
+      resumed = handle
+    end
+    music.prepare(m, "classic", true)
+    assert.are.same({ { "open", "classic" }, { "open", "intro" } }, log)
+    music.stage_start(m, "classic", true)
+    assert.are.same({ "play", "intro", 0, false }, log[3])
+    ticks(m, 1)
+    music.suspend(m, true)
+    assert.are.equal(m.active.handle, paused)
+    assert.are.equal(1, m.active.age)
+    music.suspend(m, false)
+    assert.are.equal(paused, resumed)
+    ticks(m, 2)
+    assert.are.same({ "play", "classic", 0, true }, log[#log])
+  end)
+end)

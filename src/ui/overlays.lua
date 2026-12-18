@@ -160,7 +160,10 @@ function M.tally(lg, data)
   local g = M.GRENADE_LINE:format(data.grenade or 0)
   label(lg, g, cx - math.floor(text.width(g, "small") / 2), gy)
   if data.ready then
-    text.draw_center(lg, M.HINT_CONTINUE, cx, gy + 10, "small", "white", { role = "label" })
+    local hint = data.next_stage
+        and ("FIRE TO DEPLOY / STAGE %02d / %s"):format(data.next_stage, data.next_chapter)
+      or M.HINT_CONTINUE
+    text.draw_center(lg, hint, cx, gy + 10, "small", "white", { role = "label" })
   end
   for _, col in ipairs(cols) do
     for i, a in ipairs(M.ARCHETYPES) do

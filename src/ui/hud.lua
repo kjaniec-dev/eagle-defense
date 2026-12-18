@@ -518,7 +518,24 @@ local function draw_plates(lg, st, p, slot, f)
   local fb = box(M.LIVE, "footer")
   local fx, fy = x0 + fb[2], y0 + fb[3]
   label(lg, "CONTROLS", fx, fy)
-  if slot == 1 then
+  if st.controls then
+    local keys = st.controls.keyboard[slot]
+    local move = table.concat({ keys.up[1], keys.left[1], keys.down[1], keys.right[1] }, " ")
+    local line = "MOVE  " .. move
+    if text.width(line, "small") > 144 then
+      line = "MOVE  CUSTOM KEYS"
+    end
+    label(lg, line, fx, fy + 10, f.label)
+    label(lg, "FIRE  " .. keys.fire[1], fx, fy + 18, f.label)
+    if st.pad_owners[slot] then
+      local pad_bindings = st.controls.gamepad[slot]
+      local hint = "PAD FIRE " .. pad_bindings.fire[1] .. " / PAUSE " .. pad_bindings.pause[1]
+      label(lg, text.width(hint, "small") <= 144 and hint or "GAMEPAD ASSIGNED", fx, fy + 26)
+    else
+      label(lg, "PAUSE " .. keys.pause[1], fx, fy + 26)
+    end
+    return
+  elseif slot == 1 then
     label(lg, "MOVE  W A S D", fx, fy + 10, f.label)
     label(lg, "FIRE  SPACE", fx, fy + 18, f.label)
   else
@@ -710,7 +727,15 @@ end
 -- flash mode, tuning and replay messages, under the battlefield.
 function M.draw_debug(lg, st)
   local w = st.world
-  if st.debug_strip ~= false then
+  if st.controls and st.debug_strip == false then
+    local notice = st.pad_status
+    local message = st.save_status and st.save_status.text
+      or notice and M.fit_notices(notice.notes)
+      or st.audio_status
+    if message then
+      widgets.value_center(lg, message, 320, 342, "small", "gold5")
+    end
+  elseif st.debug_strip ~= false then
     rect(lg, "void", 164, 340, 312, 18)
     if st.pad_status then
       -- a controller notice (G6) takes the key-help row while it lasts

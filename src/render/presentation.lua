@@ -150,12 +150,27 @@ function M.new(world, opts)
 end
 
 -- One presentation tick. `events` and `world` are read only.
+function M.motion(p, world, enabled)
+  p.motion = enabled and require("src.render.interpolation").new() or nil
+  if p.motion then
+    require("src.render.interpolation").capture(p.motion, world, {}, cfg.TILE_PX)
+  end
+end
+
 function M.update(p, events, world)
+  if p.motion and world.tick ~= p.tick then
+    require("src.render.interpolation").capture(p.motion, world, events, cfg.TILE_PX)
+  end
   local stats, owner = p.stats, p.owner
   if p.grenade_left > 0 then
     p.grenade_left = p.grenade_left - 1
   end
   for _, e in ipairs(events) do
+    if p.shake_enabled and e.type == "hq_destroyed" then
+      p.shake_until = world.tick + 8
+    elseif p.shake_enabled and e.type == "tank_destroyed" and not e.archetype then
+      p.shake_until = world.tick + 5
+    end
     if e.type == "shot" then
       owner[e.bullet] = e.tank
       if stats[e.tank] then

@@ -19,6 +19,15 @@ local App = {}
 
 function App.load(argv)
   App.opts = args_mod.parse(argv)
+  App.product, App.product_smoke = nil, nil
+  local product = args_mod.product(App.opts)
+  if App.opts.product_smoke then
+    assert(product, "Product smoke needs the product route")
+    local id = os.getenv("EAGLE_SMOKE_ID") or tostring(os.time())
+    assert(id:match("^[%w_]+$"), "Invalid product smoke identity")
+    love.filesystem.setIdentity("eagle-defense-product-smoke-" .. id)
+    App.product_smoke = require("src.app.product_smoke").new()
+  end
   if App.opts.render_check then
     App.rc = render_check.new(App.opts.render_check, { ticks = App.opts.render_check_ticks })
     -- one full frame through the real screen and state (the scenarios draw
@@ -43,7 +52,13 @@ function App.load(argv)
   -- automated modes ignore keyboard shortcuts (N1; src/app/args.lua)
   App.automated = args_mod.automated(App.opts)
   App.keys_ignored = 0
-  if App.opts.smoke or App.rc or App.opts.shader_check or App.perf_mode then
+  if
+    App.opts.smoke
+    or App.opts.product_smoke
+    or App.rc
+    or App.opts.shader_check
+    or App.perf_mode
+  then
     io.stdout:setvbuf("no")
     -- In smoke runs an error must fail the process instead of showing the
     -- interactive error screen.
@@ -122,7 +137,7 @@ function App.load(argv)
   ctx.level = App.opts.level
   ctx.powerups = App.opts.powerups
   -- --restart-profile (G5 F5): phase timing of every stage start, app only
-  ctx.restart_profile = App.opts.restart_profile
+  ctx.restart_profile = App.opts.restart_profile or App.opts.product_smoke
   ctx.clock = love.timer.getTime
   ctx.warm = {
     -- GL warm-up steps of a stage start, run by the arena state in the draw
@@ -149,6 +164,9 @@ function App.load(argv)
     end,
     terrain = function(pres, world)
       require("src.render.terrain_view").sync(pres.terrain, love.graphics, world.cells)
+      if App.product then
+        require("src.render.arena_view").prepare(love.graphics, App.product.settings)
+      end
     end,
   }
   ctx.arena = not ctx.stage
@@ -163,6 +181,9 @@ function App.load(argv)
     App.devices:set_players(n)
   end
   ctx.debug_hud = App.opts.debug_hud
+  if product and ctx.debug_hud == nil then
+    ctx.debug_hud = false
+  end
   ctx.hud_preview = App.opts.hud_preview
   ctx.faults = App.opts.faults
   ctx.post = {
@@ -231,20 +252,60 @@ function App.load(argv)
   ctx.save_replay = function(rec)
     return replay_store.save(love.filesystem, rec, os.date("%Y%m%d-%H%M%S"))
   end
-  App.machine = statemachine.new({
-    states = {
-      boot = require("src.app.states.boot").new(ctx),
-      arena = require("src.app.states.arena").new(ctx),
-    },
-    transitions = {
-      boot = { arena = true },
-    },
-  })
+  local states = {
+    boot = require("src.app.states.boot").new(ctx),
+    arena = require("src.app.states.arena").new(ctx),
+  }
+  local transitions = { boot = { arena = true } }
+  if product then
+    local model = require("src.app.profile").new(
+      require("config.campaign"),
+      require("src.sim.tuning").load().values.score_max,
+      function(bytes)
+        local digest = love.data.hash("sha256", bytes)
+        return love.data.encode("string", "hex", digest)
+      end
+    )
+    local store = require("src.app.profile_store").open(love.filesystem, model)
+    ctx.alpha = function()
+      return App.loop:alpha()
+    end
+    ctx.display = function(settings)
+      App.screen.mode = settings.scale_mode
+      App.pacer = settings.fps_limit > 0 and require("src.core.pacer").new(settings.fps_limit)
+        or nil
+    end
+    App.devices.strict_neutral = true
+    App.product = require("src.app.states.menu").new(
+      ctx,
+      store,
+      love.window,
+      App.opts,
+      App.devices,
+      love.keyboard.isDown
+    )
+    ctx.product = App.product
+    states.menu = App.product
+    transitions.boot.menu = true
+    transitions.menu = { arena = true }
+    transitions.arena = { menu = true, arena = true }
+    local applied, err = App.product:apply(store.value.settings)
+    if not applied then
+      store.notice = err
+      local fallback = require("src.app.settings").defaults()
+      local _, _, current = love.window.getMode()
+      fallback.fullscreen, fallback.vsync = current.fullscreen == true, current.vsync ~= 0
+      -- Use the observed display mode after a launch-time refusal.
+      App.product.settings = require("src.app.settings").effective(fallback, {})
+      App.product:apply(fallback)
+    end
+  end
+  App.machine = statemachine.new({ states = states, transitions = transitions })
   ctx.machine = App.machine
   App.machine:start("boot")
 
   love.graphics.setDefaultFilter("nearest", "nearest")
-  if App.opts.window_w or App.opts.vsync ~= nil then
+  if not product and (App.opts.window_w or App.opts.vsync ~= nil) then
     local w, h, flags = love.window.getMode()
     if App.opts.vsync ~= nil then
       flags.vsync = App.opts.vsync and 1 or 0
@@ -258,7 +319,15 @@ end
 
 local function on_tick(tick)
   local frame
-  if App.rc then
+  if App.product then
+    App.machine:flush()
+    frame = App.product:tick(App.loop.step)
+    if frame then
+      App.last_frame = frame
+      App.machine:dispatch("tick", frame)
+    end
+    return
+  elseif App.rc then
     frame = render_check.frame(App.rc, tick)
   elseif App.opts.script then
     frame = args_mod.SCRIPTS[App.opts.script].frame(tick)
@@ -277,7 +346,7 @@ local function on_tick(tick)
 end
 
 function App.frame(dt)
-  if App.opts.smoke or App.rc then
+  if App.opts.smoke or App.rc or App.opts.product_smoke then
     dt = App.loop.step -- one tick per frame: deterministic, independent of the clock
   end
   local t0 = love.timer.getTime()
@@ -600,13 +669,17 @@ local function crt_shader()
 end
 
 function App.draw()
-  local settings = App.machine.current and App.machine.current.post
+  local settings = App.product and App.product.settings
+    or App.machine.current and App.machine.current.post
   local want_crt = settings
     and settings.crt
     and (App.opts.review_crt or (not App.opts.smoke and not App.rc and not App.opts.shader_check))
   App.screen:set_crt(want_crt and crt_shader() or nil)
   App.screen:begin()
   App.machine:dispatch("draw")
+  if App.product and App.machine.current_name == "arena" then
+    App.product:draw()
+  end
   App.screen:finish()
   local gstats = love.graphics.getStats()
   App.screen:present()
@@ -634,6 +707,19 @@ function App.draw()
     App.smoke_done = true
     -- The screenshot is taken when this frame is presented.
     love.graphics.captureScreenshot(smoke_report)
+  end
+
+  if App.product_smoke then
+    require("src.app.product_smoke").frame(App.product_smoke, App, function(name)
+      local base = App.opts.smoke_out
+      if base then
+        base = base .. "-" .. name
+        assert(write_file(base .. ".png", App.screen:capture_png()))
+        love.graphics.captureScreenshot(function(pixels)
+          assert(write_file(base .. "-window.png", pixels:encode("png"):getString()))
+        end)
+      end
+    end, gstats)
   end
 
   if App.overlay_on then
@@ -704,6 +790,21 @@ function App.keypressed(key, scancode, isrepeat)
     -- unfocused (G6 C2): neither gameplay input nor an application shortcut
     return
   end
+  if App.product then
+    if not isrepeat then
+      local arena = App.product:arena()
+      if key == "f8" and arena and arena.recording and not arena.transition then
+        arena:keypressed(key)
+      elseif #App.product.stack > 0 or arena and arena.transition then
+        App.product.input:key(key, true)
+      elseif arena and key == "escape" then
+        App.product.focus_pause = true
+      elseif arena then
+        App.devices:keypressed(key, scancode, isrepeat)
+      end
+    end
+    return
+  end
   App.devices:keypressed(key, scancode, isrepeat)
   -- Alt+Enter is the fullscreen shortcut, not the tally's Enter
   local alt_enter = key == "return"
@@ -733,6 +834,9 @@ function App.keypressed(key, scancode, isrepeat)
 end
 
 function App.keyreleased(key)
+  if App.product then
+    App.product.input:key(key, false)
+  end
   App.devices:keyreleased(key)
 end
 
@@ -741,16 +845,29 @@ end
 -- ticking with neutral input while the window is unfocused.
 function App.focus(focused)
   App.devices:focus(focused)
+  if App.product then
+    App.product:focus(focused)
+  end
   if App.audio then
     App.audio.focus(focused)
   end
 end
 
 function App.gamepadpressed(js, button)
+  if App.product then
+    local arena = App.product:arena()
+    if #App.product.stack > 0 or arena and arena.transition then
+      App.product.input:button(js, button, true)
+      return
+    end
+  end
   App.devices:gamepadpressed(js, button)
 end
 
 function App.gamepadreleased(js, button)
+  if App.product then
+    App.product.input:button(js, button, false)
+  end
   App.devices:gamepadreleased(js, button)
 end
 
@@ -760,6 +877,9 @@ end
 
 function App.joystickremoved(js)
   App.devices:joystick_removed(js)
+  if App.product then
+    App.product.input:removed(js)
+  end
 end
 
 -- Custom main loop: fixed-step simulation, one render per frame.
@@ -770,6 +890,9 @@ end
 -- vsync and the optional frame limiter change how often that state is
 -- drawn, never the game.
 local function finish(code)
+  if App.product then
+    App.product.store:flush()
+  end
   App.audio.quit()
   if App.audio_log then
     App.audio_log:write("}\n")
@@ -790,11 +913,16 @@ function App.run()
     love.event.pump()
     for name, a, b, c, d, e, f in love.event.poll() do
       if name == "quit" then
-        return finish(a or 0)
-      end
-      local handler = App[name]
-      if handler then
-        handler(a, b, c, d, e, f)
+        if App.product then
+          App.product:close_request()
+        else
+          return finish(a or 0)
+        end
+      else
+        local handler = App[name]
+        if handler then
+          handler(a, b, c, d, e, f)
+        end
       end
     end
 

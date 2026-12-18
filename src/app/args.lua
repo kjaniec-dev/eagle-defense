@@ -147,6 +147,22 @@ function M.automated(opts)
   return nil
 end
 
+function M.product(opts)
+  return not (
+    M.automated(opts)
+    or opts.stage
+    or opts.arena
+    or opts.script
+    or opts.capture
+    or opts.hud_preview
+    or opts.restart_profile
+    or opts.review_crt
+    or opts.faults
+    or opts.shader_faults
+    or opts.audio_log
+  )
+end
+
 function M.parse(argv)
   local opts = { smoke = nil, smoke_out = nil }
   for _, a in ipairs(argv or {}) do
@@ -154,6 +170,8 @@ function M.parse(argv)
       opts.hud_preview = true
     elseif a == "--restart-profile" then
       opts.restart_profile = true
+    elseif a == "--product-smoke" then
+      opts.product_smoke = true
     elseif a == "--review-crt" then
       opts.review_crt = true
     end
@@ -254,6 +272,7 @@ function M.parse(argv)
     elseif key == "vsync" then
       opts.vsync = on_off(key, value)
     elseif key == "fps-limit" then
+      opts.fps_explicit = true
       local n = tonumber(value)
       if value == "off" then
         opts.fps_limit = nil
