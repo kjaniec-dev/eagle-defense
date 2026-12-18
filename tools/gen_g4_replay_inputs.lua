@@ -15,6 +15,7 @@
 --   stage01_win   stage 01, 2P, seed 1: the bot clears all 20 enemies
 --   stage02_loss  stage 02, 1P, seed 1: the HQ falls
 package.path = "./?.lua;" .. package.path
+local frozen = require("tools.lib.frozen")
 local replay = require("src.sim.replay")
 local serialize = require("src.core.serialize")
 local tuning = require("src.sim.tuning")
@@ -95,7 +96,7 @@ local function generate(spec)
   })
   r.frames = replay.compress(codes)
   local path = ("tests/fixtures/replays/%s.lua"):format(spec.name)
-  local f = assert(io.open(path, "wb"))
+  local f = assert(frozen.open_write(path))
   f:write(serialize.encode(r))
   f:close()
   print(

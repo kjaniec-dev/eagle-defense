@@ -1,0 +1,83 @@
+read-only reruns of recorded candidate inputs; checkpoints and final hashes verified
+per-run flag h3: 0
+per-run flag h4: 57
+per-run flag stall: 22
+per-run flag timeout: 1
+per-run flag drop_failed: 0
+stage 28 total budget expirations: 1
+E2 stage 22 1P 32 runs: 15 victories, 17 defeats, 0 timeouts, 15.3 kills/run, 1 per-run H4, 7 stalls, longest reported deferral 260, largest no-progress interval 8245
+E2 stage 22 2P 32 runs: 21 victories, 11 defeats, 0 timeouts, 17.0 kills/run, 11 per-run H4, 0 stalls, longest reported deferral 611, largest no-progress interval 2822
+E2 stage 28 1P 32 runs: 19 victories, 13 defeats, 0 timeouts, 15.9 kills/run, 1 per-run H4, 2 stalls, longest reported deferral 265, largest no-progress interval 11531
+E2 stage 28 2P 32 runs: 30 victories, 1 defeats, 1 timeouts, 19.4 kills/run, 8 per-run H4, 3 stalls, longest reported deferral 613, largest no-progress interval 7879
+E2 stage 30 1P 32 runs: 4 victories, 28 defeats, 0 timeouts, 9.0 kills/run, 2 per-run H4, 0 stalls, longest reported deferral 336, largest no-progress interval 2510
+E2 stage 30 2P 32 runs: 8 victories, 24 defeats, 0 timeouts, 11.8 kills/run, 12 per-run H4, 0 stalls, longest reported deferral 710, largest no-progress interval 2162
+E2 stage 40 1P 32 runs: 18 victories, 14 defeats, 0 timeouts, 15.5 kills/run, 0 per-run H4, 1 stalls, longest reported deferral 179, largest no-progress interval 5618
+E2 stage 40 2P 32 runs: 25 victories, 7 defeats, 0 timeouts, 18.2 kills/run, 3 per-run H4, 1 stalls, longest reported deferral 295, largest no-progress interval 5689
+E2 stage 47 1P 32 runs: 1 victories, 31 defeats, 0 timeouts, 6.2 kills/run, 1 per-run H4, 0 stalls, longest reported deferral 663, largest no-progress interval 710
+E2 stage 47 2P 32 runs: 2 victories, 30 defeats, 0 timeouts, 7.4 kills/run, 5 per-run H4, 0 stalls, longest reported deferral 569, largest no-progress interval 782
+E2 stage 48 1P 32 runs: 11 victories, 21 defeats, 0 timeouts, 14.1 kills/run, 1 per-run H4, 1 stalls, longest reported deferral 286, largest no-progress interval 8364
+E2 stage 48 2P 32 runs: 32 victories, 0 defeats, 0 timeouts, 20.0 kills/run, 8 per-run H4, 4 stalls, longest reported deferral 429, largest no-progress interval 7777
+E2 stage 50 1P 32 runs: 13 victories, 19 defeats, 0 timeouts, 14.0 kills/run, 0 per-run H4, 2 stalls, longest reported deferral 186, largest no-progress interval 5610
+E2 stage 50 2P 32 runs: 24 victories, 8 defeats, 0 timeouts, 17.5 kills/run, 4 per-run H4, 1 stalls, longest reported deferral 673, largest no-progress interval 7978
+stage 47 1P: 32 E2 cases, deferral max 663 ticks, max total 11.98%, raw 600/5 threshold crossings 4, allowance 1200/10 crossings 1
+stage 47 2P: 32 E2 cases, deferral max 569 ticks, max total 22.92%, raw 600/5 threshold crossings 19, allowance 1200/10 crossings 5
+22 1P E2 HUNT seed 04 defeat/hq_destroyed 18460 ticks spawned 20 destroyed 19, max gap 5606, 20 markers 0 deferrals (enemy 0/player 0/unknown 0) longest wait 0 ticks, open wait at end 0
+  stalled with 20 spawned / 17 destroyed, pending=-, enemies=armor#17@(5.3,9.0) armor#21@(14.9,7.0) basic#22@(10.4,14.0); enemies at end: armor#17@(2.3,24.0)
+22 1P E2 HUNT seed 08 defeat/hq_destroyed 20215 ticks spawned 12 destroyed 8, max gap 4803, 12 markers 0 deferrals (enemy 0/player 0/unknown 0) longest wait 0 ticks, open wait at end 0
+  stalled with 10 spawned / 6 destroyed, pending=-, enemies=power#4@(16.0,7.9) basic#10@(13.6,7.0) power#11@(1.0,20.0) armor#12@(11.4,6.0); enemies at end: basic#10@(12.0,18.2) armor#12@(16.8,9.0) power#13@(11.4,4.0) fast#14@(13.8,2.0)
+22 1P E2 HUNT seed 15 victory/- 3175 ticks spawned 20 destroyed 20, max gap 249, 20 markers 4 deferrals (enemy 4/player 0/unknown 0) longest wait 91 ticks, open wait at end 0
+22 1P E2 HUNT seed 16 defeat/hq_destroyed 21821 ticks spawned 20 destroyed 18, max gap 4910, 20 markers 2 deferrals (enemy 2/player 0/unknown 0) longest wait 49 ticks, open wait at end 0
+  stalled with 20 spawned / 17 destroyed, pending=-, enemies=basic#5@(9.5,4.0) armor#17@(13.3,5.0) basic#22@(23.0,18.3); enemies at end: basic#5@(17.0,14.0) armor#17@(12.2,14.0)
+22 1P E2 GUARD seed 04 defeat/hq_destroyed 12866 ticks spawned 13 destroyed 9, max gap 4325, 13 markers 1 deferrals (enemy 1/player 0/unknown 0) longest wait 81 ticks, open wait at end 0
+  stalled with 12 spawned / 8 destroyed, pending=-, enemies=basic#9@(21.7,9.0) basic#10@(18.0,4.0) armor#12@(8.0,22.0) fast#14@(6.6,7.0); enemies at end: basic#9@(21.6,24.0) basic#10@(12.0,5.0) fast#14@(21.0,7.7) fast#15@(6.0,4.0)
+22 1P E2 GUARD seed 09 victory/- 25184 ticks spawned 20 destroyed 20, max gap 8245, 20 markers 0 deferrals (enemy 0/player 0/unknown 0) longest wait 0 ticks, open wait at end 0
+  stalled with 20 spawned / 19 destroyed, pending=-, enemies=basic#22@(8.0,8.0); enemies at end: none
+22 1P E2 GUARD seed 10 victory/- 15145 ticks spawned 20 destroyed 20, max gap 7232, 20 markers 2 deferrals (enemy 2/player 0/unknown 0) longest wait 87 ticks, open wait at end 0
+  stalled with 20 spawned / 19 destroyed, pending=-, enemies=basic#22@(9.7,4.0); enemies at end: none
+22 1P E2 GUARD seed 14 victory/- 17569 ticks spawned 20 destroyed 20, max gap 3887, 20 markers 1 deferrals (enemy 1/player 0/unknown 0) longest wait 71 ticks, open wait at end 0
+  stalled with 20 spawned / 18 destroyed, pending=-, enemies=armor#21@(14.0,8.4) basic#22@(3.3,4.0); enemies at end: none
+22 2P E2 HUNT seed 08 victory/- 2823 ticks spawned 20 destroyed 20, max gap 673, 20 markers 2 deferrals (enemy 2/player 0/unknown 0) longest wait 611 ticks, open wait at end 0
+28 1P E2 HUNT seed 01 victory/- 3805 ticks spawned 20 destroyed 20, max gap 635, 20 markers 3 deferrals (enemy 3/player 0/unknown 0) longest wait 265 ticks, open wait at end 0
+28 1P E2 HUNT seed 04 victory/- 25682 ticks spawned 20 destroyed 20, max gap 11531, 20 markers 2 deferrals (enemy 2/player 0/unknown 0) longest wait 41 ticks, open wait at end 0
+  stalled with 20 spawned / 19 destroyed, pending=-, enemies=power#22@(14.3,15.0); enemies at end: none
+28 1P E2 GUARD seed 06 victory/- 11341 ticks spawned 20 destroyed 20, max gap 3876, 20 markers 0 deferrals (enemy 0/player 0/unknown 0) longest wait 0 ticks, open wait at end 0
+  stalled with 20 spawned / 18 destroyed, pending=-, enemies=basic#21@(13.4,9.0) power#22@(18.0,9.8); enemies at end: none
+28 2P E2 HUNT seed 04 victory/- 11530 ticks spawned 20 destroyed 20, max gap 4028, 20 markers 3 deferrals (enemy 2/player 1/unknown 0) longest wait 613 ticks, open wait at end 0
+  stalled with 20 spawned / 18 destroyed, pending=-, enemies=armor#15@(2.0,7.9) power#19@(13.0,8.7); enemies at end: none
+28 2P E2 HUNT seed 13 victory/- 13474 ticks spawned 20 destroyed 20, max gap 7879, 20 markers 3 deferrals (enemy 3/player 0/unknown 0) longest wait 153 ticks, open wait at end 0
+  stalled with 20 spawned / 19 destroyed, pending=-, enemies=power#22@(11.0,15.0); enemies at end: none
+28 2P E2 HUNT seed 16 no outcome/- 20700 ticks spawned 20 destroyed 19, max gap 6959, 20 markers 2 deferrals (enemy 2/player 0/unknown 0) longest wait 167 ticks, open wait at end 0
+  stalled with 20 spawned / 19 destroyed, pending=-, enemies=power#22@(7.4,9.0); enemies at end: power#22@(16.3,11.0)
+30 1P E2 HUNT seed 16 victory/- 3534 ticks spawned 20 destroyed 20, max gap 798, 20 markers 1 deferrals (enemy 1/player 0/unknown 0) longest wait 336 ticks, open wait at end 0
+30 2P E2 PAIR seed 11 victory/- 6377 ticks spawned 20 destroyed 20, max gap 1175, 20 markers 1 deferrals (enemy 1/player 0/unknown 0) longest wait 710 ticks, open wait at end 0
+40 1P E2 HUNT seed 12 victory/- 13070 ticks spawned 20 destroyed 20, max gap 5618, 20 markers 2 deferrals (enemy 2/player 0/unknown 0) longest wait 25 ticks, open wait at end 0
+  stalled with 20 spawned / 19 destroyed, pending=-, enemies=armor#22@(9.0,12.4); enemies at end: none
+40 2P E2 HUNT seed 02 victory/- 5181 ticks spawned 20 destroyed 20, max gap 614, 20 markers 4 deferrals (enemy 4/player 0/unknown 0) longest wait 295 ticks, open wait at end 0
+40 2P E2 HUNT seed 03 defeat/hq_destroyed 16643 ticks spawned 20 destroyed 19, max gap 5689, 20 markers 1 deferrals (enemy 1/player 0/unknown 0) longest wait 30 ticks, open wait at end 0
+  stalled with 20 spawned / 19 destroyed, pending=-, enemies=armor#22@(15.0,13.7); enemies at end: armor#22@(13.0,12.7)
+47 1P E2 HUNT seed 14 defeat/hq_destroyed 6384 ticks spawned 17 destroyed 13, max gap 710, 17 markers 2 deferrals (enemy 2/player 0/unknown 0) longest wait 663 ticks, open wait at end 0
+47 2P E2 HUNT seed 03 defeat/hq_destroyed 1239 ticks spawned 13 destroyed 8, max gap 90, 14 markers 2 deferrals (enemy 2/player 0/unknown 0) longest wait 268 ticks, open wait at end 0
+47 2P E2 PAIR seed 02 defeat/hq_destroyed 3994 ticks spawned 16 destroyed 10, max gap 557, 16 markers 3 deferrals (enemy 3/player 0/unknown 0) longest wait 569 ticks, open wait at end 0
+47 2P E2 PAIR seed 03 defeat/hq_destroyed 2143 ticks spawned 19 destroyed 13, max gap 224, 19 markers 2 deferrals (enemy 2/player 0/unknown 0) longest wait 268 ticks, open wait at end 0
+47 2P E2 PAIR seed 09 defeat/hq_destroyed 1050 ticks spawned 11 destroyed 5, max gap 165, 11 markers 2 deferrals (enemy 2/player 0/unknown 0) longest wait 66 ticks, open wait at end 0
+47 2P E2 PAIR seed 14 defeat/hq_destroyed 1305 ticks spawned 10 destroyed 4, max gap 148, 10 markers 2 deferrals (enemy 2/player 0/unknown 0) longest wait 102 ticks, open wait at end 0
+48 1P E2 GUARD seed 07 defeat/hq_destroyed 3682 ticks spawned 9 destroyed 5, max gap 440, 9 markers 2 deferrals (enemy 2/player 0/unknown 0) longest wait 286 ticks, open wait at end 0
+48 1P E2 GUARD seed 11 victory/- 23987 ticks spawned 20 destroyed 20, max gap 8364, 20 markers 1 deferrals (enemy 1/player 0/unknown 0) longest wait 286 ticks, open wait at end 0
+  stalled with 20 spawned / 19 destroyed, pending=-, enemies=armor#22@(12.0,14.5); enemies at end: none
+48 2P E2 HUNT seed 04 victory/- 10907 ticks spawned 20 destroyed 20, max gap 3890, 20 markers 1 deferrals (enemy 1/player 0/unknown 0) longest wait 42 ticks, open wait at end 0
+  stalled with 20 spawned / 19 destroyed, pending=-, enemies=armor#22@(11.1,9.0); enemies at end: none
+48 2P E2 HUNT seed 07 victory/- 10358 ticks spawned 20 destroyed 20, max gap 4303, 20 markers 3 deferrals (enemy 3/player 0/unknown 0) longest wait 219 ticks, open wait at end 0
+  stalled with 20 spawned / 19 destroyed, pending=-, enemies=armor#22@(20.0,9.7); enemies at end: none
+48 2P E2 HUNT seed 11 victory/- 11144 ticks spawned 20 destroyed 20, max gap 4213, 20 markers 3 deferrals (enemy 3/player 0/unknown 0) longest wait 150 ticks, open wait at end 0
+  stalled with 20 spawned / 19 destroyed, pending=-, enemies=armor#22@(16.0,22.0); enemies at end: none
+48 2P E2 HUNT seed 16 victory/- 7714 ticks spawned 20 destroyed 20, max gap 1922, 20 markers 3 deferrals (enemy 3/player 0/unknown 0) longest wait 429 ticks, open wait at end 0
+48 2P E2 PAIR seed 06 victory/- 16852 ticks spawned 20 destroyed 20, max gap 7777, 20 markers 2 deferrals (enemy 2/player 0/unknown 0) longest wait 191 ticks, open wait at end 0
+  stalled with 20 spawned / 19 destroyed, pending=-, enemies=armor#11@(14.0,4.3); enemies at end: none
+50 1P E2 HUNT seed 09 victory/- 20166 ticks spawned 20 destroyed 20, max gap 5610, 20 markers 0 deferrals (enemy 0/player 0/unknown 0) longest wait 0 ticks, open wait at end 0
+  stalled with 20 spawned / 19 destroyed, pending=-, enemies=armor#22@(10.0,3.2); enemies at end: none
+50 1P E2 GUARD seed 13 defeat/hq_destroyed 9862 ticks spawned 10 destroyed 6, max gap 4733, 10 markers 0 deferrals (enemy 0/player 0/unknown 0) longest wait 0 ticks, open wait at end 0
+  stalled with 10 spawned / 6 destroyed, pending=-, enemies=armor#6@(13.1,0.0) armor#9@(12.9,7.0) power#10@(16.0,12.2) armor#12@(4.0,16.9); enemies at end: armor#6@(5.0,0.5) armor#9@(9.0,7.0) power#10@(14.8,24.0) armor#12@(6.0,20.2)
+50 2P E2 HUNT seed 09 victory/- 17225 ticks spawned 20 destroyed 20, max gap 7978, 20 markers 3 deferrals (enemy 3/player 0/unknown 0) longest wait 183 ticks, open wait at end 0
+  stalled with 20 spawned / 19 destroyed, pending=-, enemies=armor#22@(14.0,4.0); enemies at end: none
+50 2P E2 PAIR seed 10 victory/- 5734 ticks spawned 20 destroyed 20, max gap 888, 20 markers 3 deferrals (enemy 3/player 0/unknown 0) longest wait 673 ticks, open wait at end 0
+traced 37 cases; first deferral blockers: 67 enemy, 1 player, 0 unknown

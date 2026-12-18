@@ -23,7 +23,7 @@ export LUA_CPATH := $(ROCKS)/lib/lua/5.1/?.so;;
 
 LUA_SOURCES := main.lua conf.lua src config tests tools art assets/manifest.lua
 
-.PHONY: help bootstrap toolchain require-toolchain fmt fmt-check lint test validate art-check art-build \
+.PHONY: audio-check music-check music-probe listening-bundle campaign-diag help bootstrap toolchain require-toolchain fmt fmt-check lint test validate art-check art-build \
 	art-sheets smoke render-check shader-check hidpi-sim review-captures love \
 	love-dev run check evidence evidence-dev mockups busted-version luacheck-version stylua-version clean
 
@@ -34,7 +34,11 @@ help:
 	@echo "fmt-check  verify formatting"
 	@echo "lint       luacheck + shellcheck"
 	@echo "test       busted unit/scenario tests (LuaJIT)"
-	@echo "validate   architecture boundaries + presentation purity + asset manifest + DPI audit + level files"
+	@echo "validate   boundaries + presentation purity + assets + DPI + levels + campaign lock"
+	@echo "audio-check  verify SFX and short music excerpts"
+	@echo "music-check  regenerate full PCM and verify the soundtrack inventory"
+	@echo "music-probe  verify the committed OGG inventory and runtime with LÖVE 11.5"
+	@echo "listening-bundle  build the consolidated SFX and music listening archive"
 	@echo "art-check  rebuild atlases from art/ in memory: decoded RGBA + quad metadata + art rules (LÖVE)"
 	@echo "art-build  rebuild assets/sprites/* from art/src and art/palette.gpl (LÖVE, CPU only)"
 	@echo "art-sheets review sheets and animation previews -> build/art/ (LÖVE, CPU only)"
@@ -45,7 +49,8 @@ help:
 	@echo "review-captures  verified canvas + window in-game captures -> REVIEW_OUT (default build/review-captures; sandbox only)"
 	@echo "love       build dist/eagle-defense.love from the committed HEAD (+ .sha256, .commit)"
 	@echo "love-dev   build dist/eagle-defense.love from the working tree (marked -dirty)"
-	@echo "check      fmt-check lint test validate art-check smoke render-check shader-check hidpi-sim"
+	@echo "check      fmt-check lint test validate art-check audio-check smoke render-check shader-check hidpi-sim"
+	@echo "campaign-diag  extended campaign diagnostics (outside check; DIAG_ARGS=...) -> build/campaign-diag/"
 	@echo "evidence   FINAL review evidence package (requires a clean tree; fails closed)"
 	@echo "evidence-dev  development snapshot package (dirty tree allowed, marked DEV)"
 	@echo "mockups    G1 art-direction concept mockups -> docs/art/mockups (CPU only, deterministic)"
@@ -90,6 +95,7 @@ validate:
 	$(LUAJIT) tools/check_assets.lua
 	$(LUAJIT) tools/check_dpi.lua
 	$(LUAJIT) tools/validate_levels.lua
+	$(LUAJIT) tools/freeze_campaign.lua --check
 
 # G3 asset pipeline (G3-D1): headless, CPU-only LÖVE tool; no Xvfb needed.
 art-check:
@@ -102,6 +108,26 @@ art-sheets:
 	@mkdir -p $(BUILD)/art/preview
 	$(LOVE) tools/build_sprites --sheet $(BUILD)/art
 	$(LOVE) tools/build_sprites --preview $(BUILD)/art/preview
+
+audio-check:
+	$(LUAJIT) tools/sfx/main.lua --check
+	$(LUAJIT) tools/music/check.lua
+
+music-check:
+	@mkdir -p "$(BUILD)/music"
+	$(LUAJIT) tools/music/check.lua --full "$(BUILD)/music"
+
+music-probe:
+	./tools/music_probe.sh production "$(BUILD)/music-decoded"
+
+listening-bundle:
+	./tools/music_probe.sh decode "$(BUILD)/music-decoded"
+	@mkdir -p "$(BUILD)/listening"/sfx "$(BUILD)/listening"/sfx_repeat "$(BUILD)/listening"/music "$(BUILD)/listening"/cues "$(BUILD)/listening"/sequences
+	$(LUAJIT) tools/sfx/listening.lua "$(BUILD)/listening" "$(BUILD)/music-decoded"
+	cd "$(BUILD)/listening" && if command -v sha256sum >/dev/null 2>&1; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi
+	cd "$(BUILD)/listening" && { cut -c 67- SHA256SUMS; echo SHA256SUMS; } | zip -q -FS "$(BUILD)/g7-d-e-listening.zip" -@
+	unzip -tq "$(BUILD)/g7-d-e-listening.zip"
+
 
 smoke:
 	./tools/smoke.sh $(SMOKE_TICKS) $(BUILD)/smoke.png
@@ -133,7 +159,12 @@ love-dev:
 run:
 	$(LOVE) .
 
-check: fmt-check lint test validate art-check smoke render-check shader-check hidpi-sim
+check: fmt-check lint test validate art-check audio-check smoke render-check shader-check hidpi-sim
+
+# The extended tier of the campaign diagnostics (G7_PLAN §6.3). Not part of
+# check: run it for content and balance batches. DIAG_ARGS narrows the matrix.
+campaign-diag: require-toolchain
+	$(LUAJIT) tools/campaign_diag.lua $(DIAG_ARGS)
 
 evidence:
 	./tools/evidence.sh

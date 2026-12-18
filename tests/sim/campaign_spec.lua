@@ -26,11 +26,44 @@ local function tank(w, slot)
   return S.player(w, slot)
 end
 
+local ENVS = { "classic", "countryside", "industrial", "winter", "stronghold" }
+
+local function chapters()
+  local out = {}
+  for i, env in ipairs(ENVS) do
+    out[i] = { env = env, first = 10 * (i - 1) + 1, last = 10 * i }
+  end
+  return out
+end
+
+-- a well-formed catalog; `over` replaces fields (`false` removes one)
+local function catalog(over)
+  local cfg = { version = 1, stages = { 1, 2 }, target = 50, chapters = chapters() }
+  for k, v in pairs(over or {}) do
+    cfg[k] = v or nil
+  end
+  return cfg
+end
+
+local function all_files()
+  return true
+end
+
+local function order(n)
+  local out = {}
+  for i = 1, n do
+    out[i] = i
+  end
+  return out
+end
+
 describe("campaign order (config/campaign.lua)", function()
-  it("lists existing stages in order, target 50", function()
+  it("lists existing stages in order, target 50, campaign v1 and five chapters", function()
     local cfg = require("config.campaign")
-    assert.are.same({ 1, 2 }, cfg.stages)
+    assert.are.same(order(50), cfg.stages)
     assert.are.equal(50, cfg.target)
+    assert.are.equal(1, cfg.version)
+    assert.are.same(chapters(), cfg.chapters)
     assert.are.same({}, validate.check_campaign())
     assert.are.same(cfg.stages, campaign.stages())
     campaign.stages()[1] = 99 -- a copy
@@ -38,31 +71,139 @@ describe("campaign order (config/campaign.lua)", function()
   end)
 
   it("rejects an entry without a level file, duplicates, bad ids and bad targets", function()
-    local function problems(cfg, exists)
-      return validate.check_campaign(cfg, exists)
+    local function problem(over, exists)
+      local found = validate.check_campaign(catalog(over), exists or all_files)
+      assert.are.equal(1, #found)
+      return found[1]
     end
-    assert.are.equal(1, #problems({ stages = { 1, 2, 3 }, target = 50 }))
-    assert.matches("stage 3 has no file", problems({ stages = { 1, 3 }, target = 50 })[1])
-    assert.matches(
-      "listed twice",
-      problems({ stages = { 1, 1 }, target = 50 }, function()
-        return true
-      end)[1]
+    local two = function(id)
+      return id <= 2
+    end
+    assert.matches("stage 3 has no file", problem({ stages = { 1, 2, 3 } }, two))
+    assert.matches("stage 3 has no file", problem({ stages = { 1, 3 } }, two))
+    assert.matches("listed twice", problem({ stages = { 1, 1 } }))
+    assert.matches("non%-empty list", problem({ stages = {} }))
+    assert.matches("non%-empty list", problem({ stages = false }))
+    for _, bad in ipairs({ { 0 }, { 51 }, { 1.5 } }) do
+      assert.matches("integer 1..50", problem({ stages = bad }))
+    end
+    assert.matches("target", problem({ target = 1 }))
+    assert.matches("target", problem({ stages = { 1 }, target = 51 }))
+    assert.matches("target", problem({ target = false }))
+  end)
+
+  it("requires position to equal the stage number (identity = position)", function()
+    for _, bad in ipairs({ { 2 }, { 2, 1 }, { 1, 3 }, { 1, 2, 4 } }) do
+      local ok, err = campaign.check_config(catalog({ stages = bad }), all_files)
+      assert.is_nil(ok)
+      assert.matches("must equal its position", err)
+    end
+  end)
+
+  it("requires a positive integer content version", function()
+    for _, bad in ipairs({ false, 0, -1, 1.5, "1" }) do
+      local ok, err = campaign.check_config(catalog({ version = bad }), all_files)
+      assert.is_nil(ok)
+      assert.matches("version", err)
+    end
+    assert.is_true(campaign.check_config(catalog({ version = 2 }), all_files))
+  end)
+
+  it("requires the five chapters of ten stages in the approved order", function()
+    local function broken(edit)
+      local list = chapters()
+      edit(list)
+      local ok, err = campaign.check_config(catalog({ chapters = list }), all_files)
+      assert.is_nil(ok)
+      assert.matches("chapter", err)
+    end
+    broken(function(c)
+      c[5] = nil
+    end)
+    broken(function(c)
+      c[6] = { env = "classic", first = 51, last = 60 }
+    end)
+    broken(function(c)
+      c[1].env, c[2].env = c[2].env, c[1].env
+    end)
+    broken(function(c)
+      c[3].first = 22 -- a gap
+    end)
+    broken(function(c)
+      c[2].last = 19
+    end)
+    broken(function(c)
+      c[4].boss = true
+    end)
+    local ok, err = campaign.check_config(catalog({ chapters = false }), all_files)
+    assert.is_nil(ok)
+    assert.matches("chapter", err)
+  end)
+
+  it("accepts a partial catalog; the completeness rule needs all 50 (G7-F)", function()
+    assert.is_true(campaign.check_config(catalog(), all_files))
+    local ok, err = campaign.check_config(catalog(), all_files, { complete = true })
+    assert.is_nil(ok)
+    assert.matches("complete", err)
+    assert.is_true(
+      campaign.check_config(catalog({ stages = order(50) }), all_files, { complete = true })
     )
-    for _, bad in ipairs({
-      { stages = {}, target = 50 },
-      { stages = { 0 }, target = 50 },
-      { stages = { 51 }, target = 50 },
-      { stages = { 1.5 }, target = 50 },
-      { stages = { 1, 2 }, target = 1 },
-      { stages = { 1 }, target = 51 },
-      { stages = { 1 } },
-      { target = 50 },
-    }) do
-      assert.are.equal(1, #problems(bad, function()
-        return true
-      end))
+  end)
+
+  it("applies the completeness rule to the production catalog by default", function()
+    local cfg = require("config.campaign")
+    local original = cfg.stages
+    cfg.stages = order(49)
+    local ok, problems = pcall(validate.check_campaign, nil, all_files)
+    cfg.stages = original
+    assert.is_true(ok, tostring(problems))
+    assert.are.same(
+      { "config/campaign.lua: campaign: not complete: 49 of 50 stages listed (all 50 required)" },
+      problems
+    )
+  end)
+
+  it("maps a stage number to its chapter and environment", function()
+    for n = 1, 50 do
+      local index, env = campaign.chapter_of(n)
+      assert.are.equal(math.floor((n - 1) / 10) + 1, index)
+      assert.are.equal(ENVS[index], env)
     end
+    for _, bad in ipairs({ 0, 51, 1.5, "1" }) do
+      assert.is_false(pcall(campaign.chapter_of, bad))
+    end
+  end)
+
+  it("jumps to the first stage of the next chapter, wrapping (Shift+F6)", function()
+    local function jump(stages, from)
+      return campaign.next_chapter_stage({ stages = stages }, from)
+    end
+    local full = order(50)
+    assert.are.equal(11, jump(full, 1))
+    assert.are.equal(11, jump(full, 10))
+    assert.are.equal(21, jump(full, 11))
+    assert.are.equal(31, jump(full, 29))
+    assert.are.equal(41, jump(full, 40))
+    assert.are.equal(1, jump(full, 41))
+    assert.are.equal(1, jump(full, 50))
+    -- a partial catalog: the first listed stage of a later chapter, else the first
+    assert.are.equal(1, jump({ 1, 2 }, 1))
+    assert.are.equal(1, jump({ 1, 2 }, 2))
+    assert.are.equal(11, jump(order(12), 5))
+    assert.are.equal(1, jump(order(12), 11))
+  end)
+
+  it("runs a 50-entry order to its end and wraps F6 from 50 to 1", function()
+    local s = campaign.new_session({
+      values = TU,
+      stage = 49,
+      players = 1,
+      stages = order(50),
+    })
+    assert.are.equal(50, campaign.next_stage(s))
+    s.stage = 50
+    assert.is_nil(campaign.next_stage(s))
+    assert.are.equal(1, campaign.cycle_stage(s, 50))
   end)
 end)
 
@@ -152,7 +293,7 @@ describe("session", function()
     assert.is_false(pcall(new, { lives = TU.max_lives + 1 }))
     assert.is_false(pcall(new, { level = 4 }))
     assert.is_false(pcall(new, { score = TU.score_max + 1 }))
-    assert.is_false(pcall(new, { stage = 3 })) -- not in the campaign order
+    assert.is_false(pcall(new, { stage = 51 })) -- not in the campaign order
     assert.is_false(pcall(new, { players = 3 }))
     assert.is_false(pcall(new, { item_kinds = { "gun" } }))
     assert.is_false(pcall(new, { item_kinds = { "star", "star", "star", "star" } }))
@@ -168,7 +309,7 @@ describe("session", function()
     assert.are.same(S.carry(2, 0, 0), r.carry[1])
     assert.are.same({ "tank" }, r.item_kinds)
     local f6 = campaign.restart(s, TU, campaign.cycle_stage(s, s.stage))
-    assert.are.equal(1, f6.stage) -- 2 -> wraps to 1
+    assert.are.equal(3, f6.stage)
     local f7 = campaign.restart(s, TU, 2, { lives = 2, score = 0, level = 3 })
     assert.are.equal(3, f7.carry[1].level)
     assert.are.equal(2, f7.entry_stage)
@@ -176,9 +317,13 @@ describe("session", function()
 
   it("next_stage follows the order and ends after the last stage", function()
     local s = C.session()
-    assert.are.equal(2, campaign.next_stage(s))
-    s.stage = 2
+    for id = 1, 49 do
+      s.stage = id
+      assert.are.equal(id + 1, campaign.next_stage(s))
+    end
+    s.stage = 50
     assert.is_nil(campaign.next_stage(s))
+    assert.are.equal(1, campaign.cycle_stage(s, s.stage))
   end)
 end)
 
@@ -480,17 +625,17 @@ describe("the stage chain", function()
   end)
 
   it("the last stage ends the campaign", function()
-    local s = C.session({ seed = 1, stage = 2, players = 1 })
+    local s = C.session({ seed = 1, stage = 50, players = 1 })
     local res = campaign.finish_stage((function()
-      local w = rules2({ players = 1, stage = 2 })
+      local w = rules2({ players = 1, stage = 50 })
       w.outcome = "victory"
       return w
     end)())
-    assert.are.equal(2, res.stage)
+    assert.are.equal(50, res.stage)
     assert.is_nil(campaign.next_stage(s))
     assert.is_nil(campaign.advance(s, res))
-    assert.are.equal(2, s.stage)
-    assert.are.equal(res, s.results[2])
+    assert.are.equal(50, s.stage)
+    assert.are.equal(res, s.results[50])
   end)
 end)
 

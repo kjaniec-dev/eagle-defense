@@ -170,10 +170,10 @@ local function op(list, s, v, f, sx, sy, w, h, x, y)
 end
 
 -- Base surface of a cell: { sprite, variant, frame, sx, sy }.
-local function base(code, c, r)
+local function base(code, c, r, variant)
   local x, y = c * M.CELL, r * M.CELL
   if code == C.brick then
-    return "brick", "classic", 1, x, y
+    return "brick", variant, 1, x, y
   elseif code == C.steel then
     local k = M.hash(math.floor(c / 2), math.floor(r / 2), 3, M.STEEL_VARIANTS)
     return "steel", "plate", k + 1, (c % 2) * M.CELL, (r % 2) * M.CELL
@@ -181,11 +181,84 @@ local function base(code, c, r)
     local k = M.hash(math.floor(c / 4), math.floor(r / 4), 5, M.BLOCK_VARIANTS)
     return "block", "module", k + 1, (c % 4) * M.CELL, (r % 4) * M.CELL
   elseif code == C.water then
-    return "water", "classic", 1, x, y -- field-sized: no tile repeat
+    return "water", variant, 1, x, y -- field-sized: no tile repeat
   elseif code == C.ice then
-    return "ice", "classic", 1, x, y
+    return "ice", variant, 1, x, y
   end
-  return "ground", "classic", 1, x, y -- empty and forest (the canopy is a layer above)
+  return "ground", variant, 1, x, y -- empty and forest (the canopy is a layer above)
+end
+
+local function exposed(cells, c, r)
+  for i = 0, 1 do
+    if
+      at(cells, c + i, r - 1) == C.empty
+      or at(cells, c + i, r + 2) == C.empty
+      or at(cells, c - 1, r + i) == C.empty
+      or at(cells, c + 2, r + i) == C.empty
+    then
+      return true
+    end
+  end
+  return false
+end
+
+-- V4. Use complete aligned plates, or exterior brick for braziers.
+-- A stable hash ranks candidates before enforcing Euclidean separation.
+function M.fixtures(cells, rule)
+  local sites = {}
+  for r = 0, M.N - 2, 2 do
+    for c = 0, M.N - 2, 2 do
+      local material = at(cells, c, r)
+      if
+        (material == C.steel or (rule.brick and material == C.brick))
+        and at(cells, c + 1, r) == material
+        and at(cells, c, r + 1) == material
+        and at(cells, c + 1, r + 1) == material
+        and (material == C.steel or exposed(cells, c, r))
+      then
+        sites[#sites + 1] = {
+          x = c * M.CELL + 3,
+          y = r * M.CELL + 3,
+          rank = M.hash(c, r, 47, 999983),
+          index = r * M.N + c + 1,
+        }
+      end
+    end
+  end
+  table.sort(sites, function(a, b)
+    return a.rank < b.rank or (a.rank == b.rank and a.index < b.index)
+  end)
+  local picked, spacing2 = {}, rule.spacing * rule.spacing
+  for _, site in ipairs(sites) do
+    local clear = true
+    for _, prior in ipairs(picked) do
+      local dx, dy = site.x - prior.x, site.y - prior.y
+      if dx * dx + dy * dy < spacing2 then
+        clear = false
+        break
+      end
+    end
+    if clear then
+      picked[#picked + 1] = site
+      if #picked == rule.cap then
+        break
+      end
+    end
+  end
+  return picked
+end
+
+function M.fixture_frame(rule, tick, flash)
+  if rule and rule.frame_ticks and flash ~= "off" then
+    return math.floor(tick / rule.frame_ticks) % 3 + 1
+  end
+  return 1
+end
+
+function M.fixture_ops(list, sites, sprite, variant, frame)
+  for _, site in ipairs(sites) do
+    op(list, sprite, variant, frame or 1, 0, 0, 6, 6, site.x, site.y)
+  end
 end
 
 -- Wall shadows on a ground or ice cell (walls shade right and down).
@@ -284,11 +357,11 @@ end
 
 -- Static operations of cell (c, r) for the terrain cache. Water is drawn
 -- at frame 1 here; the animated layer redraws it every tick.
-function M.static_ops(cells, orig, c, r, list)
+function M.static_ops(cells, orig, c, r, list, variant)
   list = list or {}
   local code = at(cells, c, r)
   local x, y = c * M.CELL, r * M.CELL
-  local s, v, f, sx, sy = base(code, c, r)
+  local s, v, f, sx, sy = base(code, c, r, variant or "classic")
   op(list, s, v, f, sx, sy, M.CELL, M.CELL, x, y)
   if code == C.brick then
     local chip, edge = M.brick_sides(cells, orig, c, r)
@@ -336,11 +409,11 @@ function M.static_ops(cells, orig, c, r, list)
 end
 
 -- Every static operation of the field, cell by cell in row order.
-function M.all_static(cells, orig)
+function M.all_static(cells, orig, variant)
   local list = {}
   for r = 0, M.N - 1 do
     for c = 0, M.N - 1 do
-      M.static_ops(cells, orig, c, r, list)
+      M.static_ops(cells, orig, c, r, list, variant)
     end
   end
   return list
@@ -357,7 +430,22 @@ end
 -- Animated operations for tick `tick`: water (the depth base, the crest
 -- parts over the cell and the shores with lapping foam) and the sparse ice
 -- glints. Drawn every frame over the cache.
-function M.animated_ops(cells, tick, list)
+local function glint_site(cells, c, r, variant)
+  if variant ~= "winter" then
+    return M.hash(c, r, 7, M.GLINT_ONE_IN) == 0
+  end
+  -- One candidate in a complete, aligned 2×2 group of ice, with staggered
+  -- placement. Even small or discontinuous ice fields respect the cap.
+  local x, y = c - c % 2, r - r % 2
+  return M.hash(x, y, 7, 4) == (r % 2) * 2 + c % 2
+    and at(cells, x, y) == C.ice
+    and at(cells, x + 1, y) == C.ice
+    and at(cells, x, y + 1) == C.ice
+    and at(cells, x + 1, y + 1) == C.ice
+end
+
+function M.animated_ops(cells, tick, list, variant)
+  variant = variant or "classic"
   list = list or {}
   local wf = math.floor(tick / M.WATER_TICKS) % 8 + 1
   local fp = math.floor(tick / M.FOAM_TICKS) % M.FOAM_PHASES
@@ -366,18 +454,18 @@ function M.animated_ops(cells, tick, list)
       local code = cells[r * M.N + c + 1]
       if code == C.water then
         local x, y = c * M.CELL, r * M.CELL
-        op(list, "water", "classic", 1, x, y, 6, 6, x, y)
+        op(list, "water", variant, 1, x, y, 6, 6, x, y)
         if not foam_bank(cells, c, r) then
           crests(list, c, r, wf, x)
         end
         shore(list, cells, c, r, M.foam_frame(c, r, fp), x, y)
-      elseif code == C.ice and M.hash(c, r, 7, M.GLINT_ONE_IN) == 0 then
+      elseif code == C.ice and glint_site(cells, c, r, variant) then
         local slot = M.hash(c, r, 8, M.GLINT_PERIOD)
         local phase = (tick + slot) % M.GLINT_PERIOD
         local frame = math.floor(phase / M.GLINT_TICKS)
         if frame < 5 then
           local jx, jy = M.hash(c, r, 9, 2), M.hash(c, r, 10, 2)
-          op(list, "glint", "classic", frame + 1, 0, 0, 5, 5, c * M.CELL + jx, r * M.CELL + jy)
+          op(list, "glint", variant, frame + 1, 0, 0, 5, 5, c * M.CELL + jx, r * M.CELL + jy)
         end
       end
     end
@@ -388,7 +476,8 @@ end
 -- Canopy operations for the forest cells: the opaque canopy texture inside
 -- the cell, minus a 2 px band on every exposed side (the neighbour is not
 -- forest, or the field edge), where the see-through fringe is drawn.
-function M.canopy_ops(cells, list)
+function M.canopy_ops(cells, list, variant)
+  variant = variant or "classic"
   list = list or {}
   for r = 0, M.N - 1 do
     for c = 0, M.N - 1 do
@@ -402,18 +491,18 @@ function M.canopy_ops(cells, list)
         local x1 = open.e and 4 or 6
         local y0 = open.n and 2 or 0
         local y1 = open.s and 4 or 6
-        op(list, "forest", "classic", 1, x + x0, y + y0, x1 - x0, y1 - y0, x + x0, y + y0)
+        op(list, "forest", variant, 1, x + x0, y + y0, x1 - x0, y1 - y0, x + x0, y + y0)
         if open.n then
-          op(list, "forest_band_n", "classic", M.hash(c, r, 11, 4) + 1, 0, 0, 6, 2, x, y)
+          op(list, "forest_band_n", variant, M.hash(c, r, 11, 4) + 1, 0, 0, 6, 2, x, y)
         end
         if open.s then
-          op(list, "forest_band_s", "classic", M.hash(c, r, 12, 4) + 1, 0, 0, 6, 2, x, y + 4)
+          op(list, "forest_band_s", variant, M.hash(c, r, 12, 4) + 1, 0, 0, 6, 2, x, y + 4)
         end
         if open.w then
-          op(list, "forest_band_w", "classic", M.hash(c, r, 13, 4) + 1, 0, 0, 2, 6, x, y)
+          op(list, "forest_band_w", variant, M.hash(c, r, 13, 4) + 1, 0, 0, 2, 6, x, y)
         end
         if open.e then
-          op(list, "forest_band_e", "classic", M.hash(c, r, 14, 4) + 1, 0, 0, 2, 6, x + 4, y)
+          op(list, "forest_band_e", variant, M.hash(c, r, 14, 4) + 1, 0, 0, 2, 6, x + 4, y)
         end
       end
     end
@@ -456,7 +545,8 @@ end
 -- `wait_brick`): those cells are not solid steel, so painting a wall over
 -- them would lie about where a tank can drive. `blocks` is
 -- prog.shovel.blocks (read only).
-function M.warning_ops(cells, blocks, list)
+function M.warning_ops(cells, blocks, list, variant)
+  variant = variant or "classic"
   list = list or {}
   for i = 1, #M.ENCLOSURE do
     if blocks[i] == "steel" then
@@ -464,7 +554,7 @@ function M.warning_ops(cells, blocks, list)
         if cells[idx] == C.steel then
           local c, r = (idx - 1) % M.N, math.floor((idx - 1) / M.N)
           local x, y = c * M.CELL, r * M.CELL
-          op(list, "brick", "classic", 1, x, y, M.CELL, M.CELL, x, y)
+          op(list, "brick", variant, 1, x, y, M.CELL, M.CELL, x, y)
         end
       end
     end

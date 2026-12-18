@@ -12,6 +12,7 @@
 -- victories occur without any test requiring a random player to win.
 --
 --   luajit tools/g4_fuzz.lua [--rules=1|2|3] [--tier=gate|extended | --extended] [--out=PATH]
+--                             [--stages=1,2|all]   (default 01 and 02)
 -- gate:     2 stages x 1P/2P x 2 seeds x 3000 ticks (run by make check
 --           through tests/sim/fuzz_spec.lua)
 -- extended: 2 stages x 1P/2P x 32 seeds x 18000 ticks (sandbox evidence)
@@ -58,6 +59,26 @@ M.TIERS = {
 M.STAGES = { 1, 2 }
 M.PLAYERS = { 1, 2 }
 M.FROZEN_TICKS = 30
+
+-- The stages named by --stages: nil (the default M.STAGES), "all" (the
+-- campaign order) or a comma-separated list of 1..50. nil for bad input.
+function M.stages(text)
+  if text == nil then
+    return M.STAGES
+  end
+  if text == "all" then
+    return campaign.stages()
+  end
+  local out = {}
+  for part in (text .. ","):gmatch("([^,]*),") do
+    local n = part:match("^%d+$") and tonumber(part)
+    if not n or n < 1 or n > 50 then
+      return nil
+    end
+    out[#out + 1] = n
+  end
+  return out
+end
 M.CHECKPOINT_EVERY = 60 -- rules 2: ticks between recorded hashes
 
 local DIRS = { "up", "right", "down", "left" }
@@ -819,7 +840,7 @@ function M.tier(name, opts)
     totals = { ticks = 0, runs = 0, victories = 0, defeats = 0, counts = {} },
   }
   local t0 = os.clock()
-  for _, stage in ipairs(M.STAGES) do
+  for _, stage in ipairs(opts.stages or M.STAGES) do
     for _, players in ipairs(M.PLAYERS) do
       for seed = 1, spec.seeds do
         local c = run_cell(stage, players, seed, spec.ticks, active)
@@ -874,7 +895,7 @@ function M.tier(name, opts)
 end
 
 local function main(argv)
-  local tier, out, rules = "gate", nil, 1
+  local tier, out, rules, stages = "gate", nil, 1, M.STAGES
   for i = 1, #argv do
     local a = argv[i]
     local k, v = a:match("^%-%-(%w+)=(.+)$")
@@ -884,18 +905,21 @@ local function main(argv)
       tier = v
     elseif k == "out" then
       out = v
+    elseif k == "stages" and M.stages(v) then
+      stages = M.stages(v)
     elseif k == "rules" and (v == "1" or v == "2" or v == "3") then
       rules = tonumber(v)
     else
       io.stderr:write(
         "usage: luajit tools/g4_fuzz.lua [--rules=1|2|3] [--tier=gate|extended | --extended]"
-          .. " [--out=PATH]\n"
+          .. " [--out=PATH] [--stages=1,2|all]\n"
       )
       os.exit(2)
     end
   end
   local ok, summary = pcall(M.tier, tier, {
     rules = rules,
+    stages = stages,
     progress = function(c)
       print(
         (

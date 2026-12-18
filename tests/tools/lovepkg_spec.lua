@@ -14,6 +14,21 @@ describe("love package rules", function()
     assert.are.same({}, lovepkg.problems(lovepkg.required()))
   end)
 
+  it("requires both files of each registered production environment", function()
+    for _, name in ipairs({ "countryside", "industrial", "winter", "stronghold" }) do
+      for _, extension in ipairs({ "lua", "png" }) do
+        local missing = "assets/sprites/terrain_" .. name .. "." .. extension
+        local files = {}
+        for _, path in ipairs(lovepkg.required()) do
+          if path ~= missing then
+            files[#files + 1] = path
+          end
+        end
+        assert.same({ "missing from the package: " .. missing }, lovepkg.problems(files))
+      end
+    end
+  end)
+
   it("rejects a missing shader, art sources, Blender files and tools", function()
     local names = {}
     for _, f in ipairs(lovepkg.required()) do

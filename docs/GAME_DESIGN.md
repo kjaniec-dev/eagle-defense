@@ -131,6 +131,7 @@ Units: **tiles** = playfield tiles (the playfield is 13×13 tiles). **cells** = 
 - Difficulty levers, in order of preference: enemy roster mix → terrain layout → spawn interval → AI aggression. Rule constants do not change between environments.
 - Level-design principles: HQ at bottom center, enclosed by brick. Three enemy spawns along the top edge. Player spawns flank the HQ. Lanes, choke points, forest ambush zones, steel cover and water barriers. Layouts are original and are not traced from any reference map.
 - Automated validation: dimensions, legal tiles, clear spawns, an intact HQ enclosure, and reachability. A path must exist from every enemy spawn to the HQ when brick is treated as passable and steel and water as blocking.
+- **Campaign v1 (G7, `docs/plans/G7_PLAN.md`).** Stage N is `levels/NN.lua` with `id = N`, and it is position N of the campaign order (identity equals position). Chapter ⌈N/10⌉ fixes the environment: Classic Brick 01–10, Countryside 11–20, Industrial 21–30, Winter 31–40, Stronghold 41–50. Stage names are unique. Every campaign stage uses the canonical placements (enemy spawns at half-tile columns 0, 12 and 24 of row 0, players at (8, 24) and (16, 24), HQ at (12, 24)), and each player spawn reaches every enemy spawn with brick passable. Stages 01 and 02 are frozen byte for byte. The creative authoring constraints L1–L9 (`docs/design/G7_CAMPAIGN.md` §E.1) apply to stages 03–50. The production order includes all 50 stages. The campaign v1 lock records each approved file's SHA-256 and 1P and 2P stage identities.
 - **V-S (G5, F2): the shovel must not disconnect the map.** Compare tank-position components with the eight enclosure blocks passable (open) and steel (closed), brick passable, steel and water blocking, the HQ blocking in both. Any two positions that overlap no enclosure block and lie in one component of the open map must lie in one component of the closed map. A union of reachability from all spawns does not prove this, so components are compared. The runtime guard that converts a block only while no tank overlaps it remains the authoritative guarantee; V-S is a static check of the stage files and proves nothing about arbitrary dynamic terrain.
 
 ## 6. Modes and persistence
@@ -157,6 +158,8 @@ Stage mode (G4 development build, no menus yet): `love . --stage=1|2 [--players=
 ## 8. Audio and feedback events (gameplay-facing)
 
 The simulation emits **events**: shot, hit_brick, hit_steel, tank_destroyed, hq_destroyed, powerup_spawned, powerup_taken, spawn, stage_clear, game_over, player_stunned. Audio and VFX react only to these events and never change gameplay state.
+
+G7 audio (`docs/design/G7_AUDIO.md`, package G7-D) consumes the same events through a pure mapping layer. Mapping and cue requests are deterministic; native playback timing is not claimed to be. Audio has no effect on the world, the hash or a replay.
 
 G4 event names (C5; fields in TECHNICAL_DESIGN §5): `enemy_spawn_marker`, `spawn_blocked`, `tank_spawn`, `tank_destroyed` (enemies), `bullet_hit_hq`, `hq_destroyed`, `stage_clear`, `game_over`; `tank_hit` gains `archetype` and `hp_left` on enemy targets. The `spawn` event of the list above is `tank_spawn`. Every event carries the coordinates, identity, archetype and attribution needed after the entity has been removed. A player hit stays a `tank_hit`.
 

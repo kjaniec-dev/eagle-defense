@@ -211,6 +211,25 @@ function M.collect(ls, q)
     end
   end
 
+  -- A visible terrain-mounted source may cast its pool over canopy.
+  local fixture = q.fixture
+  if fixture then
+    local kind = q.fixture_kind or "lamp"
+    local steps = fixture.steps
+    if fixture.period and q.flash == "full" and q.tick % fixture.period < fixture.period / 2 then
+      steps = steps + 1
+    end
+    for _, site in ipairs(q.fixtures) do
+      local cx, cy = fx0 + site.x + 3, fy0 + site.y + 2
+      add_light(ls, kind, cx, cy, fixture.radius, steps, false)
+      if q.bloom then
+        local core, halo = fixture.core, fixture.halo
+        add_emissive(ls, kind, cx, cy, halo[5], halo, halo[4])
+        add_emissive(ls, kind, cx, cy, core[5], core, core[4])
+      end
+    end
+  end
+
   -- the HQ beacon (the showcase decor, a stage's HQ); it goes out when the
   -- HQ is destroyed (G4_PLAN §8)
   local bc = src.beacon
@@ -260,6 +279,17 @@ function M.stamp_set(lighting)
           add(spec, preset)
         end
       end
+    end
+  end
+  for _, environment in pairs(lighting.environments) do
+    local fixture = environment.fixture
+    if fixture then
+      local unscaled = { radius_num = 1, radius_den = 1 }
+      add({ fixture.radius, fixture.steps, fixture.core[5] }, unscaled, true)
+      if fixture.period then
+        add({ fixture.radius, fixture.steps + 1 }, unscaled, true)
+      end
+      emissive[fixture.halo[5]] = true
     end
   end
   local radii = {}

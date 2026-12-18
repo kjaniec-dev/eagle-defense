@@ -4,6 +4,9 @@
 -- Pure: works on the list of entry names (`unzip -Z1`).
 -- CLI: tools/check_love_package.lua (run by tools/build_love.sh).
 
+local audio = require("config.audio")
+local profiles = require("config.presentation").ENVIRONMENTS
+
 local M = {}
 
 M.REQUIRED = {
@@ -11,6 +14,14 @@ M.REQUIRED = {
   "conf.lua",
   "config/presentation.lua",
   "config/lighting.lua",
+  "config/audio.lua",
+  "config/music.lua",
+  "src/audio/init.lua",
+  "src/audio/backend_love.lua",
+  "src/audio/backend_null.lua",
+  "src/audio/cues.lua",
+  "src/audio/mixer.lua",
+  "src/audio/music.lua",
   "config/tuning.lua",
   "assets/manifest.lua",
   "assets/sprites/palette.lua",
@@ -19,6 +30,7 @@ M.REQUIRED = {
   "levels/arenas/g3_showcase.lua",
   "src/render/post.lua",
   "src/render/lights.lua",
+  "src/render/env.lua",
   "src/render/shaders/init.lua",
 }
 M.ATLASES = { "units", "terrain", "fx", "ui", "items" }
@@ -48,6 +60,25 @@ function M.required()
   for _, a in ipairs(M.ATLASES) do
     list[#list + 1] = "assets/sprites/" .. a .. ".png"
     list[#list + 1] = "assets/sprites/" .. a .. ".lua"
+  end
+  for _, cue in ipairs(audio.order) do
+    for variant = 1, audio.cues[cue].variants do
+      list[#list + 1] = audio.asset(cue, variant)
+    end
+  end
+  for _, track in ipairs(audio.music.order) do
+    list[#list + 1] = track.path
+  end
+  local environments = {}
+  for name, profile in pairs(profiles) do
+    if name ~= "classic" then
+      environments[#environments + 1] = profile.terrain
+    end
+  end
+  table.sort(environments)
+  for _, path in ipairs(environments) do
+    list[#list + 1] = path
+    list[#list + 1] = assert(path:match("^(.*)%.lua$")) .. ".png"
   end
   for _, s in ipairs(M.SHADERS) do
     list[#list + 1] = "src/render/shaders/" .. s .. ".glsl"

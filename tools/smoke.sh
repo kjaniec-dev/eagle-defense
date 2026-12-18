@@ -29,15 +29,16 @@
 #                       display; HiDPI makes physical = logical x DPI scale)
 #     Can also be set via the SMOKE_SIZES environment variable.
 #   SMOKE_ARENAS (environment): default "g1_arena g2_terrain g3_showcase
-#     stage01 stage01r2 stage01r3".
+#     stage01 stage01r2 stage01r3". The default suite also runs stage41r3
+#     once at the first size, with post and audio on.
 #   Outputs: OUT_PNG for the G1 arena at the first size, then
 #     <OUT>-<size>.png; every other arena uses <OUT>-<arena>.png and
 #     <OUT>-<arena>-<size>.png (each with -window.png and .log).
 #   One more run, <OUT>-injected-keys.png (first arena, first size), pushes
 #     presentation and debug shortcuts (F3 overlay, F4 scale mode, F11
-#     fullscreen, F6 arena, F2 restart, F5 tuning editor, 1 lights) through
+#     fullscreen, F6 arena, F2 restart, F5 tuning editor, 1 lights, F12 audio) through
 #     the real event queue at tick TICKS/2 (--inject-keys): the automated mode
-#     must ignore them all (keys_ignored=7, overlay=off) and the run must
+#     must ignore them all (keys_ignored=8, overlay=off) and the run must
 #     still meet every expectation (N1 regression).
 #   Every run must report overlay=off. The last line counts the runs
 #     (runs=N), so a caller can check it read exactly this execution's logs.
@@ -104,6 +105,7 @@ expect_for() {
     stage01) echo "$SMOKE_EXPECT_STAGE01_120" ;;
     stage01r2) echo "$SMOKE_EXPECT_STAGE01_R2_120" ;;
     stage01r3) echo "$SMOKE_EXPECT_STAGE01_R3_120" ;;
+    stage41r3) echo "$SMOKE_EXPECT_STAGE41_R3_120" ;;
     *) echo "smoke: unknown arena '$1'" >&2; return 1 ;;
   esac
 }
@@ -114,12 +116,14 @@ target_args() {
     stage01) echo "--stage=1 --rules=1 --players=2" ;;
     stage01r2) echo "--stage=1 --rules=2 --players=2" ;;
     stage01r3) echo "--stage=1 --rules=3 --players=2" ;;
+    stage41r3) echo "--stage=41 --rules=3 --players=2" ;;
     *) echo "--arena=$1" ;;
   esac
 }
 target_label() {
   case "$1" in
     stage01 | stage01r2 | stage01r3) echo "stage01-2p" ;;
+    stage41r3) echo "stage41-2p" ;;
     *) echo "$1" ;;
   esac
 }
@@ -132,12 +136,18 @@ smoke_one() {
   expect="$(expect_for "$arena")" || exit 1
   local post="${4:-on}"
   local inject="${5:-}"
+  local audio_mode="${6:-on}"
+  local cue_log="${7:-}"
   local label targs
   label="$(target_label "$arena")"
   targs="$(target_args "$arena")"
   # shellcheck disable=SC2206 # target_args is one or two plain words
   local run=("$LOVE" "$ROOT" "--smoke=$TICKS" $targs "--window=$size" "--smoke-out=$out"
-    "--smoke-window-out=$window_out" "--post=$post")
+    "--smoke-window-out=$window_out" "--post=$post" "--audio=$audio_mode")
+  if [[ -n "$cue_log" ]]; then
+    rm -f "$cue_log"
+    run+=("--audio-log=$cue_log")
+  fi
   if [[ -n "$inject" ]]; then
     run+=("--inject-keys=$inject@$INJECT_TICK")
   fi
@@ -228,5 +238,19 @@ done
 # N1 regression: shortcuts injected through the real event queue
 read -r first_arena _ <<<"$ARENAS"
 read -r first_size _ <<<"$SIZES"
-smoke_one "$first_arena" "$first_size" "${OUT%.png}-injected-keys.png" on "f3,f4,f11,f6,f2,f5,1"
-echo "smoke: OK runs=$RUNS (arenas: $ARENAS; sizes: $SIZES post on, $POST_OFF_SIZE post off; injected keys) on $OS -> $(dirname "$OUT")"
+smoke_one "$first_arena" "$first_size" "${OUT%.png}-injected-keys.png" on "f3,f4,f11,f6,f2,f5,1,f12"
+if [[ -z "${SMOKE_ARENAS:-}" ]]; then
+  smoke_one stage41r3 "$first_size" "${OUT%.png}-stage41r3.png"
+fi
+# Compare the real playback and disabled paths under identical input.
+if [[ "$TICKS" == "120" ]]; then
+  audio_base="${OUT%.png}-audio"
+  smoke_one stage01r3 "$first_size" "$audio_base-on.png" on "" on "$audio_base-on.lua"
+  smoke_one stage01r3 "$first_size" "$audio_base-off.png" on "" off "$audio_base-off.lua"
+  ! grep -q '^AUDIO OFF:' "$audio_base-on.log" || { cat "$audio_base-on.log"; exit 1; }
+  grep -q 'cue = "shot_player"' "$audio_base-on.lua"
+  cmp "$audio_base-on.lua" "$audio_base-off.lua"
+  cmp "$audio_base-on.png" "$audio_base-off.png"
+  echo "smoke: audio on/off cue actions and canvas match at the rules-3 pin"
+fi
+echo "smoke: OK runs=$RUNS (multi-size targets: $ARENAS; sizes: $SIZES post on, $POST_OFF_SIZE post off; injected keys) on $OS -> $(dirname "$OUT")"

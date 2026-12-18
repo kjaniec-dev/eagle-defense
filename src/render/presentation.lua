@@ -30,6 +30,7 @@
 local fx = require("src.render.fx")
 local anim = require("src.render.anim")
 local terrain_view = require("src.render.terrain_view")
+local env = require("src.render.env")
 local terrain = require("src.sim.terrain")
 local cfg = require("config.presentation")
 local progress_fx = require("src.render.progress_fx")
@@ -115,10 +116,15 @@ end
 -- hands its terrain canvases over to the new state.
 function M.new(world, opts)
   opts = opts or {}
+  local name = opts.env or "classic"
+  local profile, light = env.profile(name)
   local p = {
+    env = name,
+    lighting = light,
     fx = fx.new(opts.seed or 1, { flash = opts.flash }),
     anim = anim.new(),
     terrain = terrain_view.new(world.cells, {
+      profile = profile,
       fault_no_recovery = opts.fault_no_recovery,
       reuse = opts.reuse and opts.reuse.terrain,
     }),

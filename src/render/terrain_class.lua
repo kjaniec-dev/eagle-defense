@@ -24,9 +24,9 @@ M.GROUPS = {
 }
 
 -- "r,g,b" (0..255) -> terrain code, from a palette (src/render/palette).
-function M.owner_map(pal)
+function M.owner_map(pal, groups)
   local map = {}
-  for code, names in pairs(M.GROUPS) do
+  for code, names in pairs(groups or M.GROUPS) do
     for _, name in ipairs(names) do
       local c = assert(pal.rgb[name], "terrain_class: unknown colour " .. name)
       map[c[1] .. "," .. c[2] .. "," .. c[3]] = code

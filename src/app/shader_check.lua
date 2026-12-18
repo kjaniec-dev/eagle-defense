@@ -60,10 +60,13 @@ local W, H = pres.CANVAS_W, pres.CANVAS_H
 
 -- ---------------------------------------------------------------- canvases
 
-local function grab(canvas)
-  local data = canvas:newImageData()
+local function pixels_for(data)
   local w, h = data:getDimensions()
   return { data = data, p = ffi.cast("uint8_t*", data:getFFIPointer()), w = w, h = h }
+end
+
+local function grab(canvas)
+  return pixels_for(canvas:newImageData())
 end
 
 local function px(img, x, y)
@@ -776,18 +779,22 @@ end
 -- core/outline contrast (darkest core vs brightest outline) and the better
 -- tone's contrast against the median luminance of the background under the
 -- sprite (frame `without`), or nil when too little of it is shown.
-local function silhouette_contrast(a, without, pixels, open)
+local function silhouette_contrast(a, without, pixels, open, complete)
   local core_lo, out_hi, core_sum, out_sum, nc, no = math.huge, -1, 0, 0, 0, 0
+  local changed_core, changed_outline = 0, 0
   local bg = {}
   for _, p in ipairs(pixels) do
     if p[3] == 1 and open(p[1], p[2]) then
       bg[#bg + 1] = lum(px(without.screen, p[1], p[2]))
-      if key_at(a.screen, p[1], p[2]) ~= key_at(without.screen, p[1], p[2]) then
+      local changed = key_at(a.screen, p[1], p[2]) ~= key_at(without.screen, p[1], p[2])
+      if changed or complete then
         local l = lum(px(a.screen, p[1], p[2]))
         if p[4] then
           out_hi, out_sum, no = math.max(out_hi, l), out_sum + l, no + 1
+          changed_outline = changed_outline + (changed and 1 or 0)
         else
           core_lo, core_sum, nc = math.min(core_lo, l), core_sum + l, nc + 1
+          changed_core = changed_core + (changed and 1 or 0)
         end
       end
     end
@@ -797,8 +804,36 @@ local function silhouette_contrast(a, without, pixels, open)
   end
   table.sort(bg)
   local med = bg[math.floor(#bg / 2) + 1]
-  return contrast(core_lo, out_hi),
-    math.max(contrast(core_sum / nc, med), contrast(out_sum / no, med))
+  local core_bg, outline_bg = contrast(core_sum / nc, med), contrast(out_sum / no, med)
+  if complete then
+    -- On bright snow the core can exactly match the background. Credit a
+    -- matching tone only when the other tone still draws a visible shape.
+    core_bg = changed_core >= math.max(2, nc / 2) and core_bg or 0
+    outline_bg = changed_outline >= math.max(2, no / 2) and outline_bg or 0
+  end
+  return contrast(core_lo, out_hi), math.max(core_bg, outline_bg)
+end
+
+-- Shared by the G7 review harness. `background` is the same frame
+-- with the shell sprite hidden but its light and bloom still active.
+function M.projectile_contrast(st, screen, background, b, raw)
+  local atlas = require("src.render.atlas")
+  local pixels = shell_pixels(
+    b,
+    st.world.tick,
+    arena_view.fx_imagedata(),
+    atlas.get(atlas.FX).meta,
+    arena_view.bullet_variant(raw, st.world.tuning)
+  )
+  local a, without = { screen = pixels_for(screen) }, { screen = pixels_for(background) }
+  local function open(x, y)
+    return conceal.classify(st.world.cells, x - FX0, y - FY0, 1, 1) == "visible"
+  end
+  local core, patch = silhouette_contrast(a, without, pixels, open)
+  if not core then
+    return silhouette_contrast(a, without, pixels, open, true)
+  end
+  return core, patch
 end
 
 local function occlusion_run(label, opts, occ)

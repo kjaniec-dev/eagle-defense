@@ -21,6 +21,8 @@
 --     on the lit path, R3) and no `multiply` blend (C2).
 -- And per replay: the checkpoint hashes equal the pure run and the golden.
 
+local audio = require("src.audio")
+local null_audio = require("src.audio.backend_null")
 local fs = require("tools.lib.fs")
 local levels = require("tools.lib.levels")
 local serialize = require("src.core.serialize")
@@ -72,6 +74,7 @@ end
 
 local function new_state(r)
   local ctx = {
+    audio = audio.new({ backend_factory = null_audio.new }),
     arena = r.arena,
     stage = r.stage,
     players = r.players,
@@ -113,34 +116,34 @@ local function is_int(v)
   return type(v) == "number" and v == math.floor(v)
 end
 
-describe("presentation purity (eleven goldens, full presentation attached)", function()
+describe("presentation purity (all goldens, full presentation attached)", function()
   local names = {}
   for _, path in ipairs(fs.list_files(DIR, "%.lua$")) do
     names[#names + 1] = path:match("([^/]+)%.lua$")
   end
 
-  it(
-    "covers all eleven legacy goldens, the three rules-2 G5 and the three rules-3 G6 goldens",
-    function()
-      local legacy, g5, g6, stages = 0, 0, 0, 0
-      for _, name in ipairs(names) do
-        if name:find("_g5_", 1, true) then
-          g5 = g5 + 1
-        elseif name:find("_g6_", 1, true) then
-          g6 = g6 + 1
-        else
-          legacy = legacy + 1
-          if name:match("^stage") then
-            stages = stages + 1
-          end
+  it("covers all eleven legacy, three G5, three G6 and four G7 goldens", function()
+    local legacy, g5, g6, g7, stages = 0, 0, 0, 0, 0
+    for _, name in ipairs(names) do
+      if name:find("_g5_", 1, true) then
+        g5 = g5 + 1
+      elseif name:find("_g6_", 1, true) then
+        g6 = g6 + 1
+      elseif name:find("_g7_", 1, true) then
+        g7 = g7 + 1
+      else
+        legacy = legacy + 1
+        if name:match("^stage") then
+          stages = stages + 1
         end
       end
-      assert.are.equal(11, legacy)
-      assert.are.equal(2, stages)
-      assert.are.equal(3, g5)
-      assert.are.equal(3, g6)
     end
-  )
+    assert.are.equal(11, legacy)
+    assert.are.equal(2, stages)
+    assert.are.equal(3, g5)
+    assert.are.equal(3, g6)
+    assert.are.equal(4, g7)
+  end)
 
   local stub, restore
   before_each(function()

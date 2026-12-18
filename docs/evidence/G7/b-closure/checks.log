@@ -1,0 +1,57 @@
+love tools/build_sprites --check
+luajit tools/check_boundaries.lua
+boundaries: OK (29 pure files checked)
+luajit tools/check_render_purity.lua
+render-purity: OK (31 presentation files checked)
+luajit tools/check_assets.lua
+assets: OK (22 files, manifest consistent)
+luajit tools/check_dpi.lua
+dpi: OK (77 files in src/ checked)
+luajit tools/validate_levels.lua
+levels: warning: levels/01.lua: frozen stage, reported only: L5 two-wide clearance: 8 half-tiles in 1-wide strips, first at column 2 row 15
+levels: warning: levels/02.lua: frozen stage, reported only: L5 two-wide clearance: 26 half-tiles in 1-wide strips, first at column 6 row 5
+levels: OK (4 files)
+/Volumes/kjdisk/projects/eagle-defense/.tools/linux-arm64/stylua --check main.lua conf.lua src config tests tools art assets/manifest.lua
+art-check: units decoded RGBA identical (sha256 31473cca6e45dc99e9a0b349fc18658648061d889427199bca4c9e27a1e20aee), metadata identical
+art-check: units matches the frozen approved baseline
+art-check: terrain decoded RGBA identical (sha256 7b44ca7c451f252e5cbce0ad582903e176f58fd21b1641d06031e3d5e1284f44), metadata identical
+art-check: terrain matches the frozen approved baseline
+art-check: fx decoded RGBA identical (sha256 f49a24a75b9a003c04c4bb3c81ab0d17e12e460fe6242d69b451e587a3b8f7d1), metadata identical
+art-check: fx matches the frozen approved baseline
+art-check: ui decoded RGBA identical (sha256 8a3d355b7e8ce5cc0db5329b1cd61226f2d84f191f66052a40db750909631845), metadata identical
+art-check: ui matches the frozen approved baseline
+art-check: items decoded RGBA identical (sha256 1f1703119074b566f0e0ac367dcb873a7c201bfaa607f2eefe257e6072e992c5), metadata identical
+art-check: terrain_countryside decoded RGBA identical (sha256 4893c8b0550d6b82e6dfdce0e7f12406059807703563ead2ce6cac2f014750ef), metadata identical
+art-check: terrain_countryside matches the frozen approved baseline
+art-check: terrain_industrial decoded RGBA identical (sha256 db845f0fbeecd282868b8edf1039aeef90adc8344186265fbb6f91ae48f5ccf5), metadata identical
+art-check: terrain_industrial matches the frozen approved baseline
+art-check: terrain_winter decoded RGBA identical (sha256 f0d0abf765ed0615005277ff11e725648b067c810b974f397172dc7043943f74), metadata identical
+art-check: terrain_winter matches the frozen approved baseline
+art-check: terrain_stronghold decoded RGBA identical (sha256 61f9cf376153836112384cced3e4a2e5e0e951a653a0b3818633da6175d4af1f), metadata identical
+art-check: terrain_stronghold matches the frozen approved baseline
+art-check: light_lut decoded RGBA identical (sha256 ee794f9926d6f6e7b48bc16f4734a7abc5374f9ecb89255a31018e9d7676f560)
+art-check: palette: 48 colours (max 48)
+art-check: items powerup: 6 icons, glyph IoU worst 0.614 (max 0.80), glyph/plate contrast share min 0.66, value range min 11.1
+art-check: hue EXCEPTION APPROVED (owner, 2026-11-29, G3_PLAN 18.13): brick1/brick2 in powerup_red (terrain/brick:brick1, terrain/brick:brick2, terrain/brick_chip:brick1, terrain/brick_chip:brick2, terrain/rubble:brick2, terrain_countryside/brick:brick1, terrain_countryside/brick:brick2, terrain_countryside/brick_chip:brick1, terrain_countryside/brick_chip:brick2, terrain_countryside/rubble:brick2, terrain_industrial/brick:brick1, terrain_industrial/brick:brick2, terrain_industrial/brick_chip:brick1, terrain_industrial/brick_chip:brick2, terrain_industrial/rubble:brick2, terrain_stronghold/brick:brick1, terrain_stronghold/brick:brick2, terrain_stronghold/brick_chip:brick1, terrain_stronghold/brick_chip:brick2, terrain_stronghold/rubble:brick2, terrain_winter/brick:brick1, terrain_winter/brick:brick2, terrain_winter/brick_chip:brick1, terrain_winter/brick_chip:brick2, terrain_winter/rubble:brick2) -- brick mortar and shade of the approved concept A brick
+art-check: hue EXCEPTION APPROVED (owner, 2026-11-29, G3_PLAN 18.13): water1/water2/water3 in enemy_steel (terrain/shore:water1, terrain/shore:water2, terrain/water:water1, terrain/water:water2, terrain/water:water3, terrain_countryside/shore:water1, terrain_countryside/shore:water2, terrain_countryside/shore:water3, terrain_countryside/water:water1, terrain_countryside/water:water2, terrain_countryside/water:water3, terrain_industrial/shore:water1, terrain_industrial/shore:water3, terrain_industrial/water:water1, terrain_industrial/water:water2, terrain_industrial/water:water3, terrain_stronghold/shore:water1, terrain_stronghold/shore:water3, terrain_stronghold/water:water1, terrain_stronghold/water:water2, terrain_stronghold/water:water3, terrain_winter/shore:water1, terrain_winter/shore:water3, terrain_winter/water:water1, terrain_winter/water:water2, terrain_winter/water:water3) -- deep water of the approved concept A water
+art-check: iou bastion/hammer: up 0.744, right 0.744, down 0.744, left 0.744
+art-check: iou bastion/lancer: up 0.736, right 0.736, down 0.736, left 0.736
+art-check: iou bastion/sentinel: up 0.629, right 0.629, down 0.629, left 0.629
+art-check: iou bastion/wasp: up 0.784, right 0.784, down 0.784, left 0.784
+art-check: iou hammer/lancer: up 0.732, right 0.732, down 0.732, left 0.732
+art-check: iou hammer/sentinel: up 0.543, right 0.543, down 0.543, left 0.543
+art-check: iou hammer/wasp: up 0.614, right 0.614, down 0.614, left 0.614
+art-check: iou lancer/sentinel: up 0.737, right 0.737, down 0.737, left 0.737
+art-check: iou lancer/wasp: up 0.693, right 0.693, down 0.693, left 0.693
+art-check: iou sentinel/wasp: up 0.686, right 0.686, down 0.686, left 0.686
+art-check: iou worst pair: 0.784 (max 0.80)
+art-check: countryside: subset, material signatures, classification and V2 readability checked
+art-check: industrial: subset, material signatures, classification and V2 readability checked
+art-check: winter: subset, material signatures, classification and V2 readability checked
+art-check: stronghold: subset, material signatures, classification and V2 readability checked
+art-check: OK
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+80 successes / 0 failures / 0 errors / 0 pending : 1.831639 seconds
+Historical stages, replays, smoke pins, tuning, shaders and palette/LUT match 4c055af.
+Shipped asset bytes, terrain sources and simulation match the reviewed merge.
+freeze_campaign: 1 manifest(s) match the level files

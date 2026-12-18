@@ -3,6 +3,8 @@
 -- simulation works in units (1 tile = 256 u); src/render maps
 -- px = floor(u * TILE_PX / 256).
 
+local C = require("src.sim.terrain").CODE
+
 local TILE_PX = 24
 local FIELD_TILES = 13
 local FIELD_PX = TILE_PX * FIELD_TILES -- 312
@@ -15,6 +17,72 @@ return {
   FIELD_PX = FIELD_PX,
   FIELD_X = (640 - FIELD_PX) / 2, -- 164
   FIELD_Y = (360 - FIELD_PX) / 2, -- 24
+
+  -- Only environments with their own atlas need an entry. Development
+  -- previews of unbuilt environments use the complete Classic profile.
+  ENVIRONMENTS = {
+    classic = {
+      terrain = "assets/sprites/terrain.lua",
+      variant = "classic",
+      lut = "assets/sprites/light_lut.png",
+    },
+    countryside = {
+      terrain = "assets/sprites/terrain_countryside.lua",
+      variant = "countryside",
+      groups = {
+        [C.empty] = { "leaf4", "leaf5", "gold1", "gold2" },
+        [C.brick] = { "brick1", "brick2", "brick3", "brick4", "brick5" },
+        [C.steel] = { "metal3", "metal4", "metal5", "steel5" },
+        [C.water] = { "water1", "water2", "water3", "water4", "water5" },
+        [C.forest] = { "leaf1", "leaf2", "leaf3" },
+        [C.ice] = { "ice2", "ice3", "steel4", "foam" },
+      },
+    },
+    industrial = {
+      terrain = "assets/sprites/terrain_industrial.lua",
+      variant = "industrial",
+      fixtures = { sprite = "lamp", cap = 6, spacing = 3 * TILE_PX },
+      groups = {
+        [C.empty] = { "asph2", "asph3", "asph4", "metal3", "gold1", "orange" },
+        [C.brick] = { "brick1", "brick2", "brick3", "brick4", "brick5" },
+        [C.steel] = { "metal4", "metal5", "steel4", "steel5" },
+        [C.water] = { "water1", "water2", "water3", "water4", "water5" },
+        [C.forest] = { "leaf1", "leaf2", "leaf3", "leaf4", "leaf5" },
+        [C.ice] = { "ice2", "ice3", "foam" },
+      },
+    },
+    winter = {
+      terrain = "assets/sprites/terrain_winter.lua",
+      variant = "winter",
+      groups = {
+        [C.empty] = { "steel3", "steel4", "steel5" },
+        [C.brick] = { "brick1", "brick2", "brick3", "brick4", "brick5" },
+        [C.steel] = { "metal3", "metal4", "metal5" },
+        [C.water] = { "water1", "water2", "water3", "water4", "water5" },
+        [C.forest] = { "leaf1", "leaf2", "leaf3", "leaf4" },
+        [C.ice] = { "ice2", "ice3", "foam" },
+      },
+    },
+    stronghold = {
+      terrain = "assets/sprites/terrain_stronghold.lua",
+      variant = "stronghold",
+      fixtures = {
+        sprite = "brazier",
+        brick = true,
+        cap = 6,
+        spacing = 3 * TILE_PX,
+        frame_ticks = 12,
+      },
+      groups = {
+        [C.empty] = { "asph1", "asph2", "asph3", "metal3", "gold1", "gold2" },
+        [C.brick] = { "brick1", "brick2", "brick3", "brick4", "brick5" },
+        [C.steel] = { "metal4", "metal5", "steel4", "steel5" },
+        [C.water] = { "water1", "water2", "water3", "water4", "water5" },
+        [C.forest] = { "leaf1", "leaf2", "leaf3", "leaf4", "leaf5" },
+        [C.ice] = { "ice2", "ice3", "foam" },
+      },
+    },
+  },
 
   -- Showcase skins (G3 plan §8.4, §18.14): arena name -> dummy index (the
   -- 1-based position in the level's `dummies` list) -> the R1 units sprite

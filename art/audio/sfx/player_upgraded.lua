@@ -1,0 +1,36 @@
+return {
+  id = "player_upgraded",
+  generator = 1,
+  seed = 1913,
+  length_ms = 500,
+  echo = 64,
+  feedback = 6500,
+  variants = {
+    { pitch = 65536, seed = 0, norm_gain_q16 = 19393 },
+  },
+  layers = {
+    { osc = "pulse", ms = 106, gain = 20000, hz = 440, at = 0, a = 4, s = 6500, r = 12, duty = 25 },
+    {
+      osc = "pulse",
+      ms = 105,
+      gain = 20000,
+      hz = 587,
+      at = 120,
+      a = 4,
+      s = 6500,
+      r = 12,
+      duty = 25,
+    },
+    {
+      osc = "pulse",
+      ms = 240,
+      gain = 20000,
+      hz = 740,
+      at = 240,
+      a = 4,
+      s = 6500,
+      r = 12,
+      duty = 25,
+    },
+  },
+}

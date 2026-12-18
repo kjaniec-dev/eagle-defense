@@ -53,6 +53,8 @@ local replay = require("src.sim.replay")
 local rules_mod = require("src.sim.rules")
 local sim = require("src.sim.sim")
 local terrain_class = require("src.render.terrain_class")
+local env = require("src.render.env")
+local atlas = require("src.render.atlas")
 local palette = require("src.render.palette")
 local terrain_view = require("src.render.terrain_view")
 local plan = require("src.render.terrain_plan")
@@ -242,6 +244,11 @@ local function free_cells(st)
     -- decor (the showcase HQ emblem) covers its box in canvas pixels
     mark_box(dc.x - pres.FIELD_X, dc.y - pres.FIELD_Y, dc.w, dc.h)
   end
+  for _, site in ipairs(p.terrain.fixtures) do
+    -- The 6px fixture straddles the middle of its four supporting cells.
+    local i = site.index
+    busy[i], busy[i + 1], busy[i + N], busy[i + N + 1] = true, true, true, true
+  end
   if w.prog then
     -- G5: the uncollected power-up covers its tile; the Shovel warning
     -- covers exactly the enclosure cells that are steel in a `steel` block
@@ -271,11 +278,53 @@ local function free_cells(st)
   return list
 end
 
+-- Draw a fresh reference from the stage's profile into the check canvas,
+-- independent of the runtime terrain cache and its SpriteBatches.
+local function check_environment(rc, lg, st, cache, label, profile)
+  local tv = st.pres.terrain
+  if tv.profile ~= profile then
+    fail(
+      rc,
+      "%s: stale environment atlas (expected %s, got %s)",
+      label,
+      profile.terrain,
+      tv.profile.terrain
+    )
+    return
+  end
+  local image = atlas.image(profile.terrain)
+  if tv.batch:getTexture() ~= image or tv.anim:getTexture() ~= image then
+    fail(rc, "%s: stale environment batch texture", label)
+    return
+  end
+  if profile.terrain == atlas.TERRAIN then
+    return
+  end
+  local prev = lg.getCanvas()
+  lg.setCanvas(rc.canvas)
+  lg.clear(0, 0, 0, 1)
+  lg.setColor(1, 1, 1, 1)
+  for _, op in ipairs(plan.all_static(st.world.cells, tv.orig, profile.variant)) do
+    local quad = atlas.subquad(profile.terrain, op.s, op.v, op.f, op.sx, op.sy, op.w, op.h)
+    lg.draw(image, quad, op.x, op.y)
+  end
+  lg.setCanvas(prev)
+  local expected = rc.canvas:newImageData()
+  if expected:getString() ~= cache:getString() then
+    fail(rc, "%s: stale environment terrain cache pixels", label)
+  end
+  expected:release()
+  rc.environment_checks = (rc.environment_checks or 0) + 1
+end
+
 -- Runs checks 2-4 on the current frame (the world canvas was drawn this
 -- frame). `label` names the moment.
 function M.check_frame(rc, lg, st, world_canvas, label)
   local pal = palette.get()
-  rc.map = rc.map or terrain_class.owner_map(pal)
+  local profile = env.profile(st.env or "classic")
+  if rc.map_profile ~= profile then
+    rc.map, rc.map_profile = terrain_class.owner_map(pal, profile.groups), profile
+  end
   if not rc.valid then
     rc.valid = {}
     for _, name in ipairs(pal.names) do
@@ -320,6 +369,7 @@ function M.check_frame(rc, lg, st, world_canvas, label)
   end
   -- 4. placement of the cache in the world canvas
   local cache = st.pres.terrain.canvas:newImageData()
+  check_environment(rc, lg, st, cache, label, profile)
   local diff, cells = 0, 0
   local flashed = st.world.prog ~= nil and flash_covers(st)
   for _, i in ipairs(flashed and {} or free_cells(st)) do
@@ -554,6 +604,9 @@ end
 
 function M.report(rc, stats)
   local campaign = ""
+  if rc.environment_checks then
+    campaign = " environment_checks=" .. rc.environment_checks
+  end
   if rc.stage then
     local seen = 0
     for _ in pairs(rc.enemies_seen) do
@@ -572,19 +625,20 @@ function M.report(rc, stats)
     if (rc.partial_total or stats.partial or 0) < 1 then
       fail(rc, "campaign: no dirty terrain-cache update")
     end
-    campaign = (
-      " stage=%02d players=%d stage_id=%s enemies_spawned=%d enemies_checked=%d"
-      .. " enemies_drawn=%d enemies_under_canopy=%d terrain_destroyed_cells=%d"
-    ):format(
-      rc.stage,
-      rc.replay.players,
-      tostring(rc.replay.stage_id),
-      rc.enemies_spawned or 0,
-      seen,
-      rc.enemies_drawn,
-      rc.enemies_hidden,
-      rc.destroyed_cells or 0
-    )
+    campaign = campaign
+      .. (
+        " stage=%02d players=%d stage_id=%s enemies_spawned=%d enemies_checked=%d"
+        .. " enemies_drawn=%d enemies_under_canopy=%d terrain_destroyed_cells=%d"
+      ):format(
+        rc.stage,
+        rc.replay.players,
+        tostring(rc.replay.stage_id),
+        rc.enemies_spawned or 0,
+        seen,
+        rc.enemies_drawn,
+        rc.enemies_hidden,
+        rc.destroyed_cells or 0
+      )
   end
   local g5 = ""
   local prog = rules_mod.has_progression(rc.replay.rules)

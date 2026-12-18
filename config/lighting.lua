@@ -61,6 +61,32 @@ return {
     },
   },
 
+  -- Ambient offsets for environments with an installed terrain profile.
+  environments = {
+    classic = { ambient = 0 },
+    countryside = { ambient = 0 },
+    industrial = {
+      ambient = 0,
+      fixture = {
+        radius = 36,
+        steps = 1,
+        core = { 246 / 255, 197 / 255, 62 / 255, 0.42, 1 }, -- gold4
+        halo = { 240 / 255, 132 / 255, 36 / 255, 0.20, 2 }, -- orange
+      },
+    },
+    winter = { ambient = 0 },
+    stronghold = {
+      ambient = -1,
+      fixture = {
+        radius = 36,
+        steps = 1,
+        period = 32,
+        core = { 240 / 255, 132 / 255, 36 / 255, 0.38, 1 }, -- orange
+        halo = { 207 / 255, 58 / 255, 44 / 255, 0.18, 2 }, -- red
+      },
+    },
+  },
+
   -- bloom level weights (1/4, 1/8) for the bloom_add shader
   bloom_weights = { 0.6, 0.4 },
 

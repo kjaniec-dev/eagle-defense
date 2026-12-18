@@ -258,6 +258,9 @@ M.APPROVED_HUE_EXCEPTIONS = {
   },
 }
 
+M.HUE_ATLASES =
+  { "terrain", "terrain_countryside", "terrain_industrial", "terrain_winter", "terrain_stronghold" }
+
 local function same_list(a, b)
   if #a ~= #b then
     return false
@@ -281,6 +284,9 @@ function M.hue_exception_problems(decl)
     problems[#problems + 1] = ("hue exceptions not approved (status %q)"):format(
       tostring(decl.status)
     )
+  end
+  if not same_list(decl.atlases or {}, M.HUE_ATLASES) then
+    problems[#problems + 1] = "hue exception atlases differ from the approved scope"
   end
   for _, ex in ipairs(decl.exceptions or {}) do
     local ok = false
@@ -308,8 +314,15 @@ end
 -- The declared exception (art/src/hue_exceptions.lua) covering colour
 -- `cname` of the reserved band `band` in sprite `sprite`, or nil. Nothing
 -- is covered unless the whole declaration is approved (above).
-function M.hue_exception(decl, sprite, cname, band)
+function M.hue_exception(decl, sprite, cname, band, atlas)
   if #M.hue_exception_problems(decl) > 0 then
+    return nil
+  end
+  local allowed = false
+  for _, name in ipairs(decl and decl.atlases or {}) do
+    allowed = allowed or name == (atlas or "terrain")
+  end
+  if not allowed then
     return nil
   end
   for _, ex in ipairs(decl and decl.exceptions or {}) do
@@ -609,10 +622,10 @@ function M.check(out)
           local band = v ~= 0 and M.reserved_hue(pal.colors[v])
           if band then
             local cname = pal.colors[v].name
-            local ex = M.hue_exception(out.hue_exceptions, im.name, cname, band)
+            local ex = M.hue_exception(out.hue_exceptions, im.name, cname, band, aname)
             if ex then
               ex.used = ex.used or {}
-              ex.used[im.name .. ":" .. cname] = true
+              ex.used[aname .. "/" .. im.name .. ":" .. cname] = true
             elseif not reported[cname] then
               reported[cname] = true
               fail("%s/%s: terrain uses reserved hue %s (%s)", im.name, im.variant, band, cname)

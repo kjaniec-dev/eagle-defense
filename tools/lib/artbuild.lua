@@ -132,7 +132,7 @@ function M.compile_source(def, pal, mats, read)
 end
 
 -- Generators for "genset" sources: module name -> tools/lib/artgen/<module>.
-M.GENERATORS = { terrain = true, fx = true, ui = true, items = true }
+M.GENERATORS = { terrain = true, envterrain = true, fx = true, ui = true, items = true }
 
 -- Compiles one entry of a "genset" source (G3 R2): a procedural generator
 -- (tools/lib/artgen/<module>.lua, deterministic) fed with the entry's data.
@@ -241,11 +241,13 @@ function M.build(read)
   for _, aname in ipairs(spec.order) do
     local a = spec.atlases[aname]
     local images, sprites, sources = {}, {}, {}
+    local subset
     for _, src in ipairs(a.sources) do
       local def = decode(read, "art/src/" .. src)
       sources[#sources + 1] = "art/src/" .. src
       local list = {}
       if def.kind == "genset" then
+        subset = def.subset or subset
         for _, entry in ipairs(def.sprites) do
           local imgs, info = M.compile_gen(entry, pal, def.class, out.atlases)
           list[#list + 1] = { name = entry.name, imgs = imgs, info = info }
@@ -285,7 +287,7 @@ function M.build(read)
       sources = sources,
       sprites = sprites,
     }
-    out.atlases[aname] = { grid = grid, meta = meta, images = images, spec = a }
+    out.atlases[aname] = { grid = grid, meta = meta, images = images, spec = a, subset = subset }
     out.order[#out.order + 1] = aname
   end
   return out

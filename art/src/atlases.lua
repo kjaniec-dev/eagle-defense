@@ -1,7 +1,17 @@
 -- Atlas layout for `love tools/build_sprites` (G3-D1). Data only.
 -- Each atlas lists its sources (paths under art/src/) in packing order.
 return {
-  order = { "units", "terrain", "fx", "ui", "items" },
+  order = {
+    "units",
+    "terrain",
+    "fx",
+    "ui",
+    "items",
+    "terrain_countryside",
+    "terrain_industrial",
+    "terrain_winter",
+    "terrain_stronghold",
+  },
   atlases = {
     units = {
       width = 256,
@@ -35,6 +45,26 @@ return {
       width = 128,
       frozen_rgba_sha256 = "8a3d355b7e8ce5cc0db5329b1cd61226f2d84f191f66052a40db750909631845",
       sources = { "ui.lua" },
+    },
+    terrain_countryside = {
+      width = 1024,
+      frozen_rgba_sha256 = "4893c8b0550d6b82e6dfdce0e7f12406059807703563ead2ce6cac2f014750ef",
+      sources = { "terrain_countryside.lua" },
+    },
+    terrain_industrial = {
+      width = 1024,
+      frozen_rgba_sha256 = "db845f0fbeecd282868b8edf1039aeef90adc8344186265fbb6f91ae48f5ccf5",
+      sources = { "terrain_industrial.lua" },
+    },
+    terrain_winter = {
+      width = 1024,
+      frozen_rgba_sha256 = "f0d0abf765ed0615005277ff11e725648b067c810b974f397172dc7043943f74",
+      sources = { "terrain_winter.lua" },
+    },
+    terrain_stronghold = {
+      width = 1024,
+      frozen_rgba_sha256 = "61f9cf376153836112384cced3e4a2e5e0e951a653a0b3818633da6175d4af1f",
+      sources = { "terrain_stronghold.lua" },
     },
     -- G5 items atlas (power-up icons, shield overlay, HUD effect icons).
     -- Not frozen: the G5 art review may change it (G5_PLAN §8.7).

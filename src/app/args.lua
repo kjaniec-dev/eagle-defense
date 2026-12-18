@@ -8,6 +8,12 @@
 --                      g3_showcase
 --   --stage=N          play campaign stage N (levels/NN.lua; G4: 1 or 2)
 --                      instead of an arena
+--   --audio=on|off, --music=on|off, --audio-log=PATH (cue trace)
+--   --env=NAME         dev selector (G7): show the stage with the classic,
+--                      countryside, industrial, winter or stronghold
+--                      environment. Presentation only: never in the
+--                      simulation, the recording or a stage_id. Needs a
+--                      stage; refused in automated modes
 --   --players=1|2      players in a stage (default 1)
 --   --rules=1|2|3      rules profile of a stage (src/sim/rules.lua; G5, G6):
 --                      1 = the frozen G4 rules (no session, tally or lives),
@@ -95,7 +101,7 @@ M.STAGES = campaign.stages()
 
 -- Debug-only fault injections (never on in play): each makes one
 -- render-check mutation observable (tools/render_check.sh).
-M.FAULTS = { ["drop-terrain-event"] = true, ["no-terrain-recovery"] = true }
+M.FAULTS = { ["drop-terrain-event"] = true, ["no-terrain-recovery"] = true, ["stale-env"] = true }
 -- Shader passes --fault=bad-shader:<pass> may break (src/render/post.lua).
 M.SHADER_FAULTS = { composite = true, bloom_blur = true, bloom_down = true, bloom_add = true }
 M.PRESETS = { subtle = true, balanced = true, cinematic = true }
@@ -226,6 +232,10 @@ function M.parse(argv)
           opts.faults[name] = true
         end
       end
+    elseif key == "audio" or key == "music" then
+      opts[key] = on_off(key, value)
+    elseif key == "audio-log" then
+      opts.audio_log = value
     elseif key == "post" then
       local on = on_off(key, value)
       opts.lights, opts.bloom = on, on
@@ -305,6 +315,16 @@ function M.parse(argv)
         error("--stage expects one of " .. table.concat(list, ", ") .. ", got " .. value, 0)
       end
       opts.stage = n
+    elseif key == "env" then
+      local known = false
+      for _, name in ipairs(campaign.CHAPTER_ENVS) do
+        known = known or name == value
+      end
+      if not known then
+        local list = table.concat(campaign.CHAPTER_ENVS, ", ")
+        error("--env expects one of " .. list .. ", got " .. value, 0)
+      end
+      opts.env = value
     elseif key == "players" then
       if value ~= "1" and value ~= "2" then
         error("--players expects 1 or 2, got " .. value, 0)
@@ -373,6 +393,15 @@ function M.parse(argv)
   end
   if opts.players and not opts.stage then
     error("--players applies to --stage only", 0)
+  end
+  if opts.env then
+    if not opts.stage then
+      error("--env applies to --stage only", 0)
+    end
+    local mode = M.automated(opts)
+    if mode then
+      error("--env is a development option; it cannot be combined with " .. mode, 0)
+    end
   end
   local dev
   for _, k in ipairs({ "lives", "score", "level", "powerups" }) do

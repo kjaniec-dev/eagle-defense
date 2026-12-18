@@ -23,8 +23,13 @@ local function png_dims(bytes)
   return u32(17), u32(21)
 end
 
+local function release(self)
+  assert(not self.released, "gfx_stub: double release")
+  self.released = true
+end
+
 local function texture(kind, w, h, extra)
-  local t = { type = kind, w = w, h = h }
+  local t = { type = kind, w = w, h = h, release = release }
   for k, v in pairs(extra or {}) do
     t[k] = v
   end
@@ -111,14 +116,22 @@ function M.new()
     return c
   end
   function lg.newQuad(x, y, w, h, sw, sh)
-    local q = { type = "Quad", x = x, y = y, w = w, h = h, sw = sw, sh = sh }
+    local q = { type = "Quad", x = x, y = y, w = w, h = h, sw = sw, sh = sh, release = release }
     rec.quads[#rec.quads + 1] = q
     return q
   end
   function lg.newSpriteBatch(image, size, usage)
     counts.newSpriteBatch = counts.newSpriteBatch + 1
     local b = { type = "SpriteBatch", image = image, size = size, usage = usage, items = {} }
+    function b.release(self)
+      release(self)
+      self.image, self.items = nil, {}
+    end
+    function b.getTexture(self)
+      return self.image
+    end
     function b.add(self, q, x, y, ...)
+      assert(not self.released and not self.image.released and not q.released)
       assert(select("#", ...) == 0, "gfx_stub: SpriteBatch:add with rotation or scale")
       self.items[#self.items + 1] = { q, x, y }
       return #self.items
@@ -221,6 +234,9 @@ function M.new()
     end
   end
   function lg.draw(...)
+    local object, quad = ...
+    assert(not object.released and not (object.image and object.image.released))
+    assert(type(quad) ~= "table" or not quad.released)
     local calls = rec.calls
     local target = current_canvas
     if target then

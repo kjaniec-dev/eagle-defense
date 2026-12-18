@@ -1,3 +1,4 @@
+local audio_mod = require("src.audio")
 -- Application wiring: the LÖVE callbacks, the fixed-step loop, input, the
 -- state machine, presentation and smoke mode.
 
@@ -71,7 +72,43 @@ function App.load(argv)
   App.exit_code = nil
 
   local ctx = {}
+  local trace
+  if App.opts.audio_log then
+    trace = assert(io.open(App.opts.audio_log, "wb"))
+    assert(trace:write("return {\n"))
+  end
+  App.audio_log = trace
+  App.audio = audio_mod.new({
+    audio = App.opts.audio,
+    music = App.opts.music,
+    notice = function(message)
+      print(message)
+    end,
+    trace = trace
+      and function(action, request, slot, tick)
+        local format = '  { tick = %d, sim_tick = %d, cue = "%s", variant = %d, '
+          .. 'pan = %.9f, gain_db = %.9f, action = "%s", slot = %d },\n'
+        assert(
+          trace:write(
+            format:format(
+              tick,
+              request.tick or 0,
+              request.cue,
+              request.variant,
+              request.pan,
+              request.gain_db,
+              action,
+              slot or 0
+            )
+          )
+        )
+      end,
+  })
+  ctx.audio = App.audio
+  ctx.audio_status = not App.automated
   ctx.stage = App.opts.stage
+  ctx.env = App.opts.env -- G7 dev selector: presentation only
+  ctx.environments = require("src.render.env").new()
   ctx.players = App.opts.players
   -- the rules profile of a stage: absent means the live default (2, G5);
   -- the benchmark keeps the frozen G4 workload unless --rules says otherwise
@@ -672,12 +709,18 @@ function App.keypressed(key, scancode, isrepeat)
   local alt_enter = key == "return"
     and (love.keyboard.isDown("lalt") or love.keyboard.isDown("ralt"))
   if not isrepeat and not alt_enter then
-    App.machine:dispatch("keypressed", key)
+    local sent = key
+    if key == "f6" and (love.keyboard.isDown("lshift") or love.keyboard.isDown("rshift")) then
+      sent = "shift_f6" -- the development chapter jump (G7)
+    end
+    App.machine:dispatch("keypressed", sent)
   end
   if key == "f3" then
     App.overlay_on = not App.overlay_on
   elseif key == "f4" then
     App.screen:cycle_mode()
+  elseif key == "f12" and not isrepeat then
+    App.audio.cycle()
   elseif key == "f11" and not isrepeat then
     toggle_fullscreen()
   elseif
@@ -698,6 +741,9 @@ end
 -- ticking with neutral input while the window is unfocused.
 function App.focus(focused)
   App.devices:focus(focused)
+  if App.audio then
+    App.audio.focus(focused)
+  end
 end
 
 function App.gamepadpressed(js, button)
@@ -723,6 +769,16 @@ end
 -- a frame only draws the current state. So the display's refresh rate,
 -- vsync and the optional frame limiter change how often that state is
 -- drawn, never the game.
+local function finish(code)
+  App.audio.quit()
+  if App.audio_log then
+    App.audio_log:write("}\n")
+    App.audio_log:close()
+    App.audio_log = nil
+  end
+  return code
+end
+
 function App.run()
   -- luacheck: push ignore 143 (parseGameArguments exists in LÖVE 11 but not in the luacheck std)
   App.load(love.arg.parseGameArguments(arg))
@@ -734,7 +790,7 @@ function App.run()
     love.event.pump()
     for name, a, b, c, d, e, f in love.event.poll() do
       if name == "quit" then
-        return a or 0
+        return finish(a or 0)
       end
       local handler = App[name]
       if handler then
@@ -763,7 +819,7 @@ function App.run()
     end
 
     if App.exit_code ~= nil then
-      return App.exit_code
+      return finish(App.exit_code)
     end
     if App.pacer then
       -- the optional frame limiter: wait for the next frame's start

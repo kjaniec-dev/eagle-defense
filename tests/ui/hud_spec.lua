@@ -414,6 +414,46 @@ describe("ui.hud text (R2-05, R2-06)", function()
     assert.is_nil(drawn(texts, "BLOCK YARD"))
   end)
 
+  it("names a stage's environment from its metadata, else from the terrain", function()
+    local census = { brick = 1 }
+    assert.are.equal("CLASSIC BRICK", hud.environment_label("classic", census))
+    assert.are.equal("COUNTRYSIDE", hud.environment_label("countryside", census))
+    assert.are.equal("INDUSTRIAL", hud.environment_label("industrial", census))
+    assert.are.equal("WINTER", hud.environment_label("winter", census))
+    assert.are.equal("STRONGHOLD", hud.environment_label("stronghold", census))
+    assert.are.equal("BLOCK YARD", hud.environment_label(nil, { block = 1 }))
+  end)
+
+  it("draws the environment on the stage plate and marks an override on the strip", function()
+    local function words(st)
+      local out = {}
+      for _, t in ipairs(draw_texts(st, "g2_terrain")) do
+        out[#out + 1] = t.s
+      end
+      return "\n" .. table.concat(out, "\n") .. "\n"
+    end
+    -- the debug strip is not part of the production HUD draw_texts returns
+    local function strip(st)
+      local out, real = {}, text.draw
+      text.draw = function(g, str, ...)
+        out[#out + 1] = str
+        return real(g, str, ...)
+      end
+      local ok, err = pcall(st.draw, st)
+      text.draw = real
+      assert(ok, err)
+      return table.concat(out, "\n")
+    end
+    local ctx = { read_stage = levels.read_stage, players = 1, rules = 3, stage = 1 }
+    local plain = new_state(ctx)
+    assert.is_truthy(words(plain):find("\nCLASSIC BRICK\n", 1, true))
+    assert.is_nil(strip(plain):find("ENV ", 1, true))
+    ctx.env = "stronghold"
+    local themed = new_state(ctx)
+    assert.is_truthy(words(themed):find("\nSTRONGHOLD\n", 1, true))
+    assert.is_truthy(strip(themed):find("ENV STRONGHOLD*", 1, true))
+  end)
+
   it("derives the environment from the terrain at load; destruction cannot change it", function()
     assert.are.equal("CLASSIC BRICK", hud.environment({ block = 4, ice = 1 }))
     assert.are.equal("CLASSIC BRICK", hud.environment({ brick = 1 }))

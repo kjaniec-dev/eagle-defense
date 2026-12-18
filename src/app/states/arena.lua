@@ -65,6 +65,8 @@
 --       recordings debug_tuned
 --   F6  switch arena (g2_terrain -> g1_arena -> g3_showcase -> g2_terrain);
 --       keeps the F7 level and the F5 copy, restarts
+--   Shift+F6  (stages; G7 dev selector) a fresh session at the first stage of
+--       the next chapter, wrapping to the first; in an arena it is F6
 --   F7  players' upgrade level 0 -> 1 -> 2 -> 3 -> 0; restarts the current
 --       arena; recorded as player_level, never debug tuning
 --   F8  save the recording (arena, arena_id, player_level) to the save
@@ -89,6 +91,8 @@ local tuning_edit = require("src.app.tuning_edit")
 local recorder = require("src.app.session_recorder")
 local args = require("src.app.args")
 local presentation = require("src.render.presentation")
+local env = require("src.render.env")
+local terrain_view = require("src.render.terrain_view")
 local fxm = require("src.render.fx")
 local post = require("src.render.post")
 local lighting = require("config.lighting")
@@ -113,7 +117,7 @@ M.TALLY_MIN_TICKS = 90
 -- The pure-Lua slices of building a stage, one per tick when prepared ahead
 -- (G5_PLAN §9), and the GL warm-up steps (ctx.warm hooks), one per drawn frame.
 M.BUILD_STEPS = { "read_parse", "world", "presentation" }
-M.WARM_STEPS = { "derived", "terrain" }
+M.WARM_STEPS = { "environment", "derived", "terrain" }
 
 -- One --restart-profile log line (G5 F5): `phases` is a list of { name, ms }.
 function M.format_profile(label, phases)
@@ -225,6 +229,7 @@ function M.new(ctx)
   function state:plan(stage, sess)
     local active = self.edit:active()
     local plan = { stage = stage, active = active, players = self.players, flash = self.flash }
+    plan.env = ctx.env -- the --env override (presentation only; never in plan.sim)
     if has_prog(self.rules) then
       plan.sim = campaign.world_opts(sess, self.rules)
       plan.seed = plan.sim.seed
@@ -238,6 +243,7 @@ function M.new(ctx)
     -- this still matches
     plan.key = serialize.encode({
       stage = stage,
+      env = plan.env,
       sim = plan.sim,
       tuning = plan.tuning_id,
       modified = self.edit:modified(),
@@ -250,6 +256,8 @@ function M.new(ctx)
     local plan = parts.plan
     if step == "read_parse" then
       parts.built = timed(prof, step, level.load_stage, plan.stage, ctx.read_stage)
+      -- the environment the stage is presented in (G7_PLAN §2.6)
+      parts.env = plan.env or parts.built.meta.env
     elseif step == "world" then
       timed(prof, step, function()
         local opts = {}
@@ -283,6 +291,7 @@ function M.new(ctx)
       -- seeded per stage load, independent of the sim RNG.
       parts.pres = timed(prof, step, presentation.new, parts.world, {
         seed = plan.seed,
+        env = parts.env,
         flash = plan.flash,
         fault_no_recovery = ctx.faults and ctx.faults["no-terrain-recovery"],
         reuse = reuse,
@@ -290,13 +299,46 @@ function M.new(ctx)
     end
   end
 
+  local function warm_environment(pres)
+    if ctx.environments then
+      env.prepare(ctx.environments, pres.terrain.profile)
+    end
+  end
+
+  function state:discard_preparation()
+    local pres = self.prep and self.prep.parts.pres
+    if pres then
+      terrain_view.release(pres.terrain)
+    end
+    if ctx.environments then
+      env.discard(ctx.environments)
+    end
+    if ctx.audio then
+      ctx.audio.discard()
+    end
+    self.prep = nil
+  end
+
+  function state:install_presentation(pres, prof)
+    local profile = pres.terrain.profile
+    timed(prof, "environment", warm_environment, pres)
+    if self.pres then
+      terrain_view.release(self.pres.terrain)
+    end
+    if ctx.environments then
+      env.activate(ctx.environments, profile)
+    end
+    self.pres = pres
+  end
+
   -- Makes built parts the live stage. Resets the per-stage counters and the
   -- session phase.
-  function state:install(parts)
+  function state:install(parts, prof, continuing)
     self.world = parts.world
     self.recording = parts.recording
-    self.pres = parts.pres
+    self:install_presentation(parts.pres, prof)
     self.stage_name = parts.name
+    self.env = parts.env
     self.counts = { shots = 0, cancels = 0, destroyed = 0 }
     if self.pres.fx and parts.plan.flash ~= self.flash then
       fxm.set_flash(self.pres.fx, self.flash) -- F10 pressed while it was prepared
@@ -304,11 +346,21 @@ function M.new(ctx)
     self.phase, self.phase_ticks = has_prog(self.rules) and "play" or nil, 0 -- (rules 2 only)
     self.overlay, self.result, self.prep = nil, nil, nil
     self.warm_pending = nil
+    if ctx.audio then
+      ctx.audio.signal("stage_start", {
+        env = self.env,
+        stage = self.stage,
+        fresh = not continuing,
+        players = self.players,
+        world = self.world,
+      })
+    end
   end
 
   -- reuse: the previous presentation state hands over its GPU resources
   -- (benchmark restarts only).
   function state:start(reuse)
+    self:discard_preparation()
     local reason = self.start_reason or "start"
     self.start_reason = nil
     if self.stage then
@@ -320,10 +372,14 @@ function M.new(ctx)
       for _, step in ipairs(M.BUILD_STEPS) do
         self:build_step(parts, step, prof, reuse)
       end
-      self:install(parts)
+      if ctx.faults and ctx.faults["stale-env"] and self.pres then
+        -- Render-check fault: keep binding the previous stage's atlas.
+        parts.pres.terrain.profile = self.pres.terrain.profile
+      end
+      self:install(parts, prof)
       if prof then
         if ctx.warm then
-          self.warm_pending = { prof = prof, next = 1 }
+          self.warm_pending = prof
         else
           prof_flush(prof)
         end
@@ -332,6 +388,7 @@ function M.new(ctx)
       local prof = prof_new(("arena %s %s"):format(self.arena_name, reason))
       local active = self.edit:active()
       local seed = M.SEED + self.restarts
+      self.env = nil -- arenas have no environment metadata
       local built = timed(prof, "read_parse", level.load_arena, self.arena_name, ctx.read_level)
       timed(prof, "world", function()
         self.world = sim.new({
@@ -352,12 +409,16 @@ function M.new(ctx)
         })
       end)
       self.counts = { shots = 0, cancels = 0, destroyed = 0 }
-      self.pres = timed(prof, "presentation", presentation.new, self.world, {
+      local pres = timed(prof, "presentation", presentation.new, self.world, {
         seed = seed,
         flash = self.flash,
         fault_no_recovery = ctx.faults and ctx.faults["no-terrain-recovery"],
         reuse = reuse,
       })
+      self:install_presentation(pres, prof)
+      if ctx.audio then
+        ctx.audio.signal("stage_start", { fresh = true, players = 2, world = self.world })
+      end
       prof_flush(prof)
     end
   end
@@ -469,6 +530,9 @@ function M.new(ctx)
         scores = self:scores(res),
       }
     end
+    if ctx.audio then
+      ctx.audio.signal(self.phase, res)
+    end
   end
 
   function state:scores(res)
@@ -524,28 +588,36 @@ function M.new(ctx)
     prep.next = prep.next + 1
   end
 
-  -- One GL warm-up step per drawn frame (ctx.warm hooks): the derived flash
-  -- images and the terrain canvas of the prepared successor, or, with
-  -- --restart-profile, of the stage just started (all at once, timed).
+  -- One GL warm-up step per drawn frame for the prepared successor: the
+  -- terrain atlas, derived flash images and terrain canvases. With
+  -- --restart-profile, time the rest of the warm-up on the first frame.
   function state:warm_frame()
     local hooks = ctx.warm
-    if not hooks then
+    if not hooks and not ctx.environments then
       return
     end
     local pending = self.warm_pending
     if pending then
-      for _, name in ipairs(M.WARM_STEPS) do
-        timed(pending.prof, name, hooks[name], self.pres, self.world)
+      for i = 2, #M.WARM_STEPS do
+        local name = M.WARM_STEPS[i]
+        timed(pending, name, hooks[name], self.pres, self.world)
       end
       self.warm_pending = nil
-      prof_flush(pending.prof)
+      prof_flush(pending)
       return
     end
     local prep = self.prep
     if prep and prep.next > #M.BUILD_STEPS and prep.warm <= #M.WARM_STEPS then
       local name = M.WARM_STEPS[prep.warm]
       prep.warm = prep.warm + 1
-      timed(prep.prof, name, hooks[name], prep.parts.pres, prep.parts.world)
+      if name == "environment" then
+        timed(prep.prof, name, warm_environment, prep.parts.pres)
+        if ctx.audio then
+          ctx.audio.prepare(prep.parts.env)
+        end
+      elseif hooks then
+        timed(prep.prof, name, hooks[name], prep.parts.pres, prep.parts.world)
+      end
     end
   end
 
@@ -578,14 +650,15 @@ function M.new(ctx)
         self:build_step(parts, M.BUILD_STEPS[step], prof)
       end
     else
-      -- the arguments changed during the tally (F5 tuning edit): rebuild
+      -- the arguments changed during the tally: rebuild
+      self:discard_preparation()
       prof = prof_new(("stage %02d continue"):format(nxt))
       parts = { plan = plan }
       for _, step in ipairs(M.BUILD_STEPS) do
         self:build_step(parts, step, prof)
       end
     end
-    self:install(parts)
+    self:install(parts, (not self.prep or self.prep.warm == 1) and prof or nil, true)
     if prof then
       prof.phases[#prof.phases + 1] = { "swap", (now() - t0) * 1000 }
       prof_flush(prof)
@@ -684,6 +757,9 @@ function M.new(ctx)
   -- effects and animation from the tick's drained events and the world.
   -- Reads the world, never writes it (tests/app/presentation_purity_spec).
   function state:present(events)
+    if ctx.audio then
+      ctx.audio.events(events, self.world)
+    end
     for _, e in ipairs(events) do
       if e.type == "shot" then
         self.counts.shots = self.counts.shots + 1
@@ -725,6 +801,9 @@ function M.new(ctx)
   end
 
   function state:keypressed(key)
+    if key == "shift_f6" and not self.stage then
+      key = "f6"
+    end
     local edit = self.edit
     local changed = false
     if key == "f2" then
@@ -748,6 +827,14 @@ function M.new(ctx)
         self.stage = M.next_stage(self.stage)
       end
       self.start_reason = "F6 stage"
+      self:start()
+    elseif key == "shift_f6" then
+      if has_prog(self.rules) then
+        self:fresh_session(campaign.next_chapter_stage(self.session, self.session.stage))
+      else
+        self.stage = campaign.next_chapter_stage({ stages = M.STAGES }, self.stage)
+      end
+      self.start_reason = "Shift+F6 chapter"
       self:start()
     elseif key == "f6" then
       self.arena_name = M.next_arena(self.arena_name)
@@ -833,8 +920,11 @@ function M.new(ctx)
       modified = self.edit:modified(),
       save_status = self.save_status,
       pad_status = self.pad_status,
+      audio_status = ctx.audio_status and ctx.audio.status() or nil,
       title = self.stage and ("STAGE %02d"):format(self.stage) or M.TITLES[self.arena_name],
       stage_name = self.stage_name,
+      env = self.env,
+      env_override = self.env and ctx.env or nil,
       overlay = self.overlay,
       probe = self.probe,
     }

@@ -1,0 +1,19 @@
+First art validation
+art-check: 18 problem(s)
+art-check: FAIL stronghold: rubble uses an out-of-subset colour (6)
+art-check: FAIL winter: rubble uses an out-of-subset colour (6)
+art-check: iou hammer/sentinel: up 0.543, right 0.543,art-check: FAIL winter: rubble uses an out-of-subset colour (6)
+Correction: remapped the out-of-subset neutral rubble accent. Ground rules and wall destruction semantics were preserved.
+
+First rendered Winter C1 validation
+...jects/eagle-defense/tools/g7_review_sheet/production.lua:440: winter balanced full projectile at 24,49 0.00 / 0.00
+Correction: measure both rendered silhouette tones when one matches the background and require visible coverage by the contrasting tone. Keep the historical probe.
+
+First lint preflight
+    tools/g7_review_sheet/main.lua:176:11: (W431) shadowing upvalue 'sheet' on line 42
+    tools/lib/artgen/envterrain.lua:545:14: (W421) shadowing definition of variable 'y' on line 509
+    tools/lib/artgen/envterrain.lua:557:14: (W421) shadowing definition of variable 'y' on line 509
+    assets/manifest.lua:227:101: (W631) line is too long (103 > 100)
+Total: 4 warnings / 0 errors in 408 files
+Correction: removed shadowed local names and shortened the manifest description.
+Total: 0 warnings / 0 errors in 408 files

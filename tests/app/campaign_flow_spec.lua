@@ -738,6 +738,7 @@ describe("campaign flow (rules 2)", function()
 
     it("F6 starts a fresh session at the next stage of the campaign order", function()
       local st = stage2()
+      st.session.stages = { 1, 2 } -- a two-stage cycle, whatever the campaign holds
       st:keypressed("f6") -- 2 -> wraps to 1
       assert.are.equal(1, st.stage)
       assert.are.equal(1, st.session.entry_stage)

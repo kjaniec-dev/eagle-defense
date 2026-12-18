@@ -494,6 +494,10 @@ describe("artrules detects violations (non-vacuous)", function()
     assert.are.same({ "water1", "water2", "water3" }, artrules.APPROVED_HUE_EXCEPTIONS[2].colors)
     assert.is_table(artrules.hue_exception(decl, "brick", "brick1", "powerup_red"))
     assert.is_table(artrules.hue_exception(decl, "shore", "water3", "enemy_steel"))
+    assert.is_table(
+      artrules.hue_exception(decl, "shore", "water3", "enemy_steel", "terrain_industrial")
+    )
+    assert.is_nil(artrules.hue_exception(decl, "shore", "water3", "enemy_steel", "other"))
     -- outside the scope: another sprite, colour or band is not covered
     assert.is_nil(artrules.hue_exception(decl, "steel", "brick1", "powerup_red"))
     assert.is_nil(artrules.hue_exception(decl, "brick", "water1", "powerup_red"))
@@ -684,8 +688,18 @@ describe("G5 items atlas (WP6a, G5_PLAN §8.3)", function()
     return n
   end
 
-  it("is the fifth atlas and the four frozen baselines stay pinned", function()
-    assert.are.same({ "units", "terrain", "fx", "ui", "items" }, out.order)
+  it("is the fifth atlas and every approved baseline stays pinned", function()
+    assert.are.same({
+      "units",
+      "terrain",
+      "fx",
+      "ui",
+      "items",
+      "terrain_countryside",
+      "terrain_industrial",
+      "terrain_winter",
+      "terrain_stronghold",
+    }, out.order)
     local spec = assert(serialize.decode(read("art/src/atlases.lua")))
     assert.are.equal(
       "31473cca6e45dc99e9a0b349fc18658648061d889427199bca4c9e27a1e20aee",
@@ -704,6 +718,22 @@ describe("G5 items atlas (WP6a, G5_PLAN §8.3)", function()
       spec.atlases.ui.frozen_rgba_sha256
     )
     assert.is_nil(spec.atlases.items.frozen_rgba_sha256)
+    assert.are.equal(
+      "4893c8b0550d6b82e6dfdce0e7f12406059807703563ead2ce6cac2f014750ef",
+      spec.atlases.terrain_countryside.frozen_rgba_sha256
+    )
+    assert.are.equal(
+      "db845f0fbeecd282868b8edf1039aeef90adc8344186265fbb6f91ae48f5ccf5",
+      spec.atlases.terrain_industrial.frozen_rgba_sha256
+    )
+    assert.are.equal(
+      "f0d0abf765ed0615005277ff11e725648b067c810b974f397172dc7043943f74",
+      spec.atlases.terrain_winter.frozen_rgba_sha256
+    )
+    assert.are.equal(
+      "61f9cf376153836112384cced3e4a2e5e0e951a653a0b3818633da6175d4af1f",
+      spec.atlases.terrain_stronghold.frozen_rgba_sha256
+    )
   end)
 
   it("rebuilds identically and matches the committed quad metadata", function()

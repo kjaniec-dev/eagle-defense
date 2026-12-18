@@ -30,6 +30,21 @@ describe("G4 fuzz (C7 gate tier)", function()
     assert.is_true(s.totals.defeats >= 1)
   end)
 
+  it("fuzzes the stages it is given (--stages), by default 01 and 02", function()
+    assert.are.same({ 1, 2 }, fuzz.stages(nil))
+    assert.are.same({ 2 }, fuzz.stages("2"))
+    assert.are.same({ 2, 1 }, fuzz.stages("2,1"))
+    assert.are.same(require("src.sim.campaign").stages(), fuzz.stages("all"))
+    for _, bad in ipairs({ "", "0", "51", "1,,2", "x" }) do
+      assert.is_nil(fuzz.stages(bad), bad)
+    end
+    local s = fuzz.tier("gate", { stages = { 2 } })
+    assert.are.equal(4, #s.cells)
+    for _, c in ipairs(s.cells) do
+      assert.are.equal(2, c.stage)
+    end
+  end)
+
   it("is deterministic: the same cell gives the same hashes", function()
     local a = fuzz.cell(2, 2, 1, 1500)
     local b = fuzz.cell(2, 2, 1, 1500)

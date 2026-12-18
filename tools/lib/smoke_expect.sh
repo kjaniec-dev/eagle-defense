@@ -30,3 +30,5 @@ SMOKE_EXPECT_STAGE01_R2_120="p1=744,2816 p2=2328,2816 hash=ba390cdb"
 # stage default since G6): the same script. The profile participates in the state
 # hash, so it differs from both pins above, which stay frozen (G6_PLAN §6.4).
 SMOKE_EXPECT_STAGE01_R3_120="p1=744,2816 p2=2328,2816 hash=45a24c9c"
+# G7 Stronghold direct entry (--stage=41 --rules=3 --players=2).
+SMOKE_EXPECT_STAGE41_R3_120="p1=744,2816 p2=2328,2816 hash=cc1e64dd"
