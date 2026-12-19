@@ -254,3 +254,33 @@ if [[ "$TICKS" == "120" ]]; then
   echo "smoke: audio on/off cue actions and canvas match at the rules-3 pin"
 fi
 echo "smoke: OK runs=$RUNS (multi-size targets: $ARENAS; sizes: $SIZES post on, $POST_OFF_SIZE post off; injected keys) on $OS -> $(dirname "$OUT")"
+
+# Use a disposable save identity and data directory for the product-shell
+# scenario. Historical scripted gameplay runs above retain their pins.
+run_product_smoke() (
+  set -e
+  base="${OUT%.png}-product"
+  scratch="$(mktemp -d)"
+  trap 'rm -rf "$scratch"' EXIT
+  export XDG_DATA_HOME="$scratch"
+  EAGLE_SMOKE_ID="$(basename "$scratch" | tr -cd '[:alnum:]')"
+  export EAGLE_SMOKE_ID
+  run=("$LOVE" "$ROOT" --product-smoke "--window=$first_size" "--smoke-out=$base")
+  if [[ "$OS" == "Linux" && -z "${SMOKE_NO_XVFB:-}" ]]; then
+    run_with_timeout "$TIMEOUT_SECS" xvfb-run -a -s "-screen 0 1920x1080x24" "${run[@]}" >"$base.log" 2>&1 || {
+      cat "$base.log"
+      exit 1
+    }
+  else
+    run_with_timeout "$TIMEOUT_SECS" "${run[@]}" >"$base.log" 2>&1 || {
+      cat "$base.log"
+      exit 1
+    }
+  fi
+  grep '^PRODUCT SMOKE OK ' "$base.log"
+  for screen in title mode setup settings pause result scores; do
+    [[ "$(png_dims "$base-$screen.png")" == "640x360" ]]
+    [[ -s "$base-$screen-window.png" ]]
+  done
+)
+run_product_smoke

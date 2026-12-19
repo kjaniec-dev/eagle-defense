@@ -16,11 +16,14 @@ end
 function M.discard(m)
   if m.prepared then
     m.backend.stop(m.prepared.handle)
+    if m.prepared.stinger then
+      m.backend.stop(m.prepared.stinger)
+    end
     m.prepared = nil
   end
 end
 
-function M.prepare(m, env)
+function M.prepare(m, env, warm_stinger)
   if m.prepared and m.prepared.env == env then
     return
   end
@@ -28,6 +31,9 @@ function M.prepare(m, env)
   local track = m.tracks.themes[env]
   if m.enabled and track then
     m.prepared = { env = env, handle = m.backend.open_music(track) }
+    if warm_stinger and m.tracks.stingers[env] then
+      m.prepared.stinger = m.backend.open_music(m.tracks.stingers[env])
+    end
   end
 end
 
@@ -39,7 +45,12 @@ local function play(m, kind, track, gain, sample)
   local handle
   if kind == "theme" and m.prepared and m.prepared.env == m.env then
     handle = m.prepared.handle
+    if m.prepared.stinger then
+      m.backend.stop(m.prepared.stinger)
+    end
     m.prepared = nil
+  elseif kind == "stinger" and m.prepared and m.prepared.env == m.env and m.prepared.stinger then
+    handle, m.prepared.stinger = m.prepared.stinger, nil
   else
     handle = m.backend.open_music(track)
   end
@@ -165,9 +176,31 @@ function M.advance(m, gain)
   end
 end
 
+function M.suspend(m, paused)
+  local current = m.active
+  if current then
+    if paused then
+      current.suspended = m.backend.pause(current.handle)
+    elseif current.suspended then
+      m.backend.resume(current.handle)
+      current.suspended = nil
+    end
+  end
+end
+
+function M.refresh(m)
+  local current = m.active
+  if current then
+    local bus = current.kind == "theme" and m.gain or config.master * config.music_gain
+    local f = m.fade
+    m.backend.music_gain(current.handle, f and bus * f.level * f.left / f.total or bus)
+  end
+end
+
 function M.quit(m)
   release(m)
   M.discard(m)
+  m.phase, m.env, m.resume = "idle", nil, {}
 end
 
 return M

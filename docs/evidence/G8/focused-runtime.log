@@ -1,0 +1,60 @@
+
+baseline entry
+restart-profile: stage 01 enter read_parse=9.77ms world=0.81ms presentation=0.38ms environment=15.53ms derived=141.09ms terrain=40.66ms total=208.23ms
+WORKLOAD entry stage=01 hash=0a9aafa1 frames=1 card=0 max_frame=1558.28ms max_update=88.20ms max_draw=1436.88ms drawcalls=47 canvas_switches=15
+
+candidate entry
+restart-profile: stage 01 entry read_parse=45.92ms world=0.82ms presentation=1.92ms environment=134.38ms derived=182.23ms terrain=627.93ms swap=0.07ms total=993.27ms
+WORKLOAD entry stage=01 hash=094cf626 frames=23 card=22 max_frame=633.83ms max_update=1.60ms max_draw=631.19ms drawcalls=44 canvas_switches=10
+
+baseline retry
+restart-profile: stage 01 enter read_parse=4.14ms world=0.79ms presentation=0.34ms environment=8.24ms derived=135.52ms terrain=42.41ms total=191.43ms
+restart-profile: stage 01 F2 retry read_parse=81.77ms world=0.78ms presentation=0.16ms environment=0.00ms derived=0.01ms terrain=3.18ms total=85.90ms
+WORKLOAD retry stage=01 hash=0a9aafa1 frames=1 card=0 max_frame=114.66ms max_update=88.54ms max_draw=20.91ms drawcalls=47 canvas_switches=13
+
+candidate retry
+restart-profile: stage 01 entry read_parse=35.71ms world=2.08ms presentation=0.81ms environment=231.32ms derived=203.82ms terrain=407.34ms swap=0.04ms total=881.12ms
+restart-profile: stage 01 retry read_parse=5.89ms world=0.80ms presentation=0.81ms environment=40.89ms derived=0.02ms terrain=4.56ms swap=0.11ms total=53.08ms
+WORKLOAD retry stage=01 hash=094cf626 frames=23 card=22 max_frame=108.17ms max_update=1.17ms max_draw=102.50ms drawcalls=44 canvas_switches=10
+
+baseline same
+restart-profile: stage 09 enter read_parse=6.49ms world=1.74ms presentation=0.75ms environment=9.78ms derived=289.36ms terrain=14.29ms total=322.41ms
+restart-profile: stage 10 prepared read_parse=23.74ms world=1.08ms presentation=0.18ms environment=0.00ms derived=0.01ms terrain=3.59ms swap=15.06ms total=43.67ms
+WORKLOAD same stage=10 hash=6ace03e7 frames=91 card=0 max_frame=155.61ms max_update=15.37ms max_draw=124.24ms drawcalls=46 canvas_switches=10
+
+candidate same
+restart-profile: stage 09 entry read_parse=8.70ms world=2.23ms presentation=1.07ms environment=64.75ms derived=194.23ms terrain=404.36ms swap=0.04ms total=675.38ms
+restart-profile: stage 10 prepared read_parse=28.09ms world=0.82ms presentation=0.46ms environment=0.01ms derived=0.02ms terrain=5.09ms swap=18.32ms total=52.80ms
+WORKLOAD same stage=10 hash=36ef443e frames=113 card=22 max_frame=166.13ms max_update=20.87ms max_draw=111.53ms drawcalls=44 canvas_switches=10
+
+baseline cross
+restart-profile: stage 10 enter read_parse=81.80ms world=1.49ms presentation=0.34ms environment=15.08ms derived=184.39ms terrain=39.63ms total=322.72ms
+restart-profile: stage 11 prepared read_parse=4.26ms world=0.79ms presentation=0.77ms environment=34.29ms derived=0.02ms terrain=8.00ms swap=73.34ms total=121.46ms
+WORKLOAD cross stage=11 hash=1a7269b5 frames=91 card=0 max_frame=294.07ms max_update=73.61ms max_draw=195.31ms drawcalls=47 canvas_switches=10
+
+candidate cross
+restart-profile: stage 10 entry read_parse=5.65ms world=2.02ms presentation=0.77ms environment=92.65ms derived=156.83ms terrain=671.58ms swap=0.06ms total=929.56ms
+restart-profile: stage 11 prepared read_parse=24.37ms world=0.81ms presentation=0.25ms environment=22.03ms derived=0.02ms terrain=8.89ms swap=0.43ms total=56.80ms
+WORKLOAD cross stage=11 hash=48d21de8 frames=113 card=22 max_frame=218.89ms max_update=7.17ms max_draw=182.11ms drawcalls=45 canvas_switches=10
+
+baseline steady
+restart-profile: stage 01 enter read_parse=80.39ms world=0.79ms presentation=0.34ms environment=83.54ms derived=141.64ms terrain=7.85ms total=314.54ms
+RETAINED_HEAP start=3104.37KiB end=3125.69KiB delta=21.32KiB ticks=120..480
+WORKLOAD steady stage=01 hash=b9807904 frames=479 card=0 max_frame=186.81ms max_update=7.24ms max_draw=180.98ms drawcalls=52 canvas_switches=10
+
+candidate steady
+restart-profile: stage 01 entry read_parse=6.60ms world=0.79ms presentation=1.92ms environment=92.46ms derived=308.55ms terrain=355.77ms swap=0.11ms total=766.20ms
+RETAINED_HEAP start=3241.33KiB end=3264.51KiB delta=23.18KiB ticks=120..480
+WORKLOAD steady stage=01 hash=b9807904 frames=480 card=22 max_frame=218.48ms max_update=15.05ms max_draw=179.12ms drawcalls=52 canvas_switches=10
+
+Product smoke and restart check
+restart-profile: stage 01 entry read_parse=4.84ms world=0.93ms presentation=0.70ms environment=79.22ms derived=107.15ms terrain=739.82ms swap=0.03ms total=932.68ms
+restart-profile: stage 01 retry read_parse=6.65ms world=0.80ms presentation=0.17ms environment=9.04ms derived=0.02ms terrain=5.21ms swap=0.09ms total=21.98ms
+PRODUCT SMOKE OK title/setup/play/pause/settings/retry/result/scores/title drawcalls=48 canvasswitches=10
+PRODUCT RELAUNCH OK loaded flash=reduced from the previous process
+
+Product simulated resource DPI
+build/g8-ui/hidpi1.log:HIDPI_SIM SIMULATED default_dpi=1.00 probe_canvas_dpi=1.00 probe_font_dpi=1.00 window_dpi=1.00
+build/g8-ui/hidpi1.log:PRODUCT SMOKE OK title/setup/play/pause/settings/retry/result/scores/title drawcalls=49 canvasswitches=10
+build/g8-ui/hidpi2.log:HIDPI_SIM SIMULATED default_dpi=2.00 probe_canvas_dpi=2.00 probe_font_dpi=2.00 window_dpi=1.00
+build/g8-ui/hidpi2.log:PRODUCT SMOKE OK title/setup/play/pause/settings/retry/result/scores/title drawcalls=49 canvasswitches=10

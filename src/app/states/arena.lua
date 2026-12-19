@@ -46,7 +46,8 @@
 --     timing (TALLY_MIN_TICKS, the successor preparation, the continue input,
 --     the save status) runs on app-only counters (`phase_ticks`); the
 --     presentation keeps updating, so effects finish animating.
--- Nothing is persisted: no session file, no resume.
+-- Product installs and terminal results notify the app-owned local profile.
+-- The live world and session carry exist only in memory and stage recordings.
 --
 -- Restart instrumentation (G5 F5, `ctx.restart_profile`, opt-in): each stage
 -- start logs its named phases (read and parse, world, presentation state,
@@ -329,6 +330,10 @@ function M.new(ctx)
       env.activate(ctx.environments, profile)
     end
     self.pres = pres
+    if ctx.product then
+      pres.shake_enabled = self.shake
+      presentation.motion(pres, self.world, self.interpolate)
+    end
   end
 
   -- Makes built parts the live stage. Resets the per-stage counters and the
@@ -441,13 +446,14 @@ function M.new(ctx)
     self.stage = stage
   end
 
-  function state:enter()
+  function state:enter(route)
+    local stage = route and route.stage or ctx.stage
     self.edit = tuning_edit.new(tuning.load())
-    self.stage = ctx.stage
-    self.players = ctx.players or 1
+    self.stage = stage
+    self.players = route and route.players or ctx.players or 1
     self.restarts = 0
-    self.arena_name = not ctx.stage and (ctx.arena or M.DEFAULT_ARENA) or nil
-    self.rules = ctx.stage and (ctx.rules or rules_mod.LIVE) or nil
+    self.arena_name = not stage and (ctx.arena or M.DEFAULT_ARENA) or nil
+    self.rules = stage and (ctx.rules or rules_mod.LIVE) or nil
     self.flash = ctx.flash or "full"
     self.debug_strip = ctx.debug_hud ~= false
     -- G6 (C1): the participating players decide which controller slots exist
@@ -473,7 +479,7 @@ function M.new(ctx)
         level = ctx.level,
         item_kinds = ctx.powerups,
       }
-      self:new_session(ctx.stage)
+      self:new_session(stage)
       if ctx.entry then
         -- render check of a rules-2 golden: the recorded entry state
         local e = ctx.entry
@@ -481,11 +487,19 @@ function M.new(ctx)
           self.session.carry = campaign.copy_carry(e.carry)
         end
         self.session.item_kinds = e.item_kinds or {}
-        self.session.seed_override = { [ctx.stage] = e.seed }
+        self.session.seed_override = { [stage] = e.seed }
       end
     end
-    self.start_reason = "enter"
-    self:start()
+    if ctx.product then
+      self.ranked = route.ranked and stage == 1
+      self.terminal = false
+      self.pad_status, self.save_status = nil, nil
+      self:apply_product_settings(ctx.product.settings)
+      self:begin_transition("entry", self.session)
+    else
+      self.start_reason = "enter"
+      self:start()
+    end
   end
 
   -- The stage ended (rules 2): the session phase, the overlay and, after a
@@ -513,7 +527,13 @@ function M.new(ctx)
           next = 1,
           warm = 1,
         }
-        self:prepare_slice() -- the outcome tick: the first slice
+        if ctx.product then
+          self.overlay.next_stage = nxt
+          local _, chapter = campaign.chapter_of(nxt)
+          self.overlay.next_chapter = chapter
+        else
+          self:prepare_slice() -- the outcome tick: the first slice
+        end
       else
         campaign.advance(self.session, res)
         self.phase = "complete"
@@ -532,6 +552,12 @@ function M.new(ctx)
     end
     if ctx.audio then
       ctx.audio.signal(self.phase, res)
+    end
+    if ctx.product then
+      ctx.product:rebase()
+      if self.phase == "over" or self.phase == "complete" then
+        ctx.product:terminal_result(self)
+      end
     end
   end
 
@@ -593,7 +619,7 @@ function M.new(ctx)
   -- --restart-profile, time the rest of the warm-up on the first frame.
   function state:warm_frame()
     local hooks = ctx.warm
-    if not hooks and not ctx.environments then
+    if not hooks and not ctx.environments and not ctx.product then
       return
     end
     local pending = self.warm_pending
@@ -611,10 +637,12 @@ function M.new(ctx)
       local name = M.WARM_STEPS[prep.warm]
       prep.warm = prep.warm + 1
       if name == "environment" then
-        timed(prep.prof, name, warm_environment, prep.parts.pres)
-        if ctx.audio then
-          ctx.audio.prepare(prep.parts.env)
-        end
+        timed(prep.prof, name, function()
+          warm_environment(prep.parts.pres)
+          if ctx.audio then
+            ctx.audio.prepare(prep.parts.env, ctx.product ~= nil)
+          end
+        end)
       elseif hooks then
         timed(prep.prof, name, hooks[name], prep.parts.pres, prep.parts.world)
       end
@@ -665,6 +693,132 @@ function M.new(ctx)
     end
   end
 
+  function state:apply_product_settings(settings)
+    self.post = post.settings(settings)
+    self.flash = settings.flash
+    self.interpolate = settings.interpolation
+    self.shake = settings.shake
+    if self.pres then
+      fxm.set_flash(self.pres.fx, self.flash)
+      self.pres.shake_enabled = self.shake
+      if not self.shake then
+        self.pres.shake_until = nil
+      end
+      presentation.motion(self.pres, self.world, self.interpolate)
+    end
+  end
+
+  function state:begin_transition(kind, entry)
+    local plan = self:plan(entry.stage, entry)
+    if not self.prep or self.prep.parts.plan.key ~= plan.key then
+      self:discard_preparation()
+      self.prep = {
+        parts = { plan = plan },
+        prof = prof_new(("stage %02d %s"):format(entry.stage, kind)),
+        next = 1,
+        warm = 1,
+      }
+    end
+    self.transition = { kind = kind, stage = entry.stage, time = 0, out = 0 }
+    ctx.product:rebase()
+  end
+
+  function state:product_continue()
+    if self.phase ~= "tally" or self.transition or not self.overlay.ready then
+      return
+    end
+    local entry = {
+      stage = campaign.next_stage(self.session),
+      seed = self.session.seed,
+      players = self.players,
+      carry = self.result.carry_out,
+      item_kinds = self.session.item_kinds,
+    }
+    self:begin_transition("successor", entry)
+  end
+
+  function state:product_retry()
+    self:begin_transition("retry", self.session)
+  end
+
+  function state:cancel_transition(message)
+    local transition = self.transition
+    if not transition or transition.installed then
+      return
+    end
+    self:discard_preparation()
+    self.transition = nil
+    ctx.product:transition_canceled(transition.kind, message)
+  end
+
+  -- This is called once per drawn frame, before the stage card. The next
+  -- app tick is the only place that can commit finished preparation.
+  function state:prepare_product_frame()
+    local t, prep = self.transition, self.prep
+    if not t or t.installed or not prep then
+      return
+    end
+    local work = prep.next <= #M.BUILD_STEPS and self.prepare_slice or self.warm_frame
+    local ok, err = pcall(work, self)
+    if not ok then
+      print("Stage preparation failed: " .. tostring(err))
+      self:cancel_transition("Stage could not load. Try again")
+    end
+  end
+
+  function state:advance_transition(dt)
+    local t = self.transition
+    local motion = not ctx.product.settings.reduced_motion
+    t.time = t.time + dt
+    if t.installed then
+      t.out = t.out + dt
+      if t.out >= (motion and 0.12 or 0) then
+        self.transition = nil
+        ctx.product:rebase()
+      end
+      return
+    end
+    local prep = self.prep
+    if
+      not prep
+      or prep.next <= #M.BUILD_STEPS
+      or prep.warm <= #M.WARM_STEPS
+      or t.time < (motion and 0.24 or 0)
+    then
+      return
+    end
+    local started = now()
+    if t.kind == "successor" then
+      assert(campaign.advance(self.session, self.result) == t.stage)
+    elseif t.kind == "retry" then
+      self.ranked = false
+    end
+    self.stage = t.stage
+    self:install(prep.parts, nil, t.kind == "successor")
+    t.installed = true
+    if prep.prof then
+      prep.prof.phases[#prep.prof.phases + 1] = { "swap", (now() - started) * 1000 }
+      prof_flush(prep.prof)
+    end
+    ctx.product:installed(self)
+  end
+
+  function state:exit()
+    if not ctx.product then
+      return
+    end
+    self:discard_preparation()
+    if self.pres then
+      terrain_view.release(self.pres.terrain)
+      self.pres = nil
+    end
+    if ctx.environments then
+      env.release(ctx.environments)
+    end
+    ctx.audio.leave()
+    self.world, self.recording, self.session, self.transition = nil, nil, nil, nil
+  end
+
   -- A fresh rules-2 session at `stage` (R, F6, F7, the benchmark restart).
   function state:fresh_session(stage, start)
     self.session = campaign.restart(self.session, self.edit.values, stage, start)
@@ -672,7 +826,18 @@ function M.new(ctx)
   end
 
   function state:tick(frame)
-    if frame[1].pause_pressed then
+    if ctx.product then
+      if self.transition or not self.world then
+        return
+      end
+      if
+        self.phase == "play"
+        and (frame[1].pause_pressed or self.players == 2 and frame[2].pause_pressed)
+      then
+        ctx.product:pause(self)
+        return
+      end
+    elseif frame[1].pause_pressed then
       ctx.quit()
       return
     end
@@ -744,13 +909,24 @@ function M.new(ctx)
     if self.phase ~= "tally" then
       return
     end
-    self:prepare_slice()
+    if not ctx.product then
+      self:prepare_slice()
+    end
     if self.phase_ticks >= M.TALLY_MIN_TICKS then
       self.overlay.ready = true
       if self:continue_pressed(frame) then
-        self:continue()
+        if ctx.product then
+          self:product_continue()
+        else
+          self:continue()
+        end
       end
     end
+  end
+
+  function state:animate_result()
+    self.pres.shake_until = nil
+    self:present({})
   end
 
   -- Presentation update for one sim tick (G3 plan §7.3): HUD counters,
@@ -801,6 +977,9 @@ function M.new(ctx)
   end
 
   function state:keypressed(key)
+    if ctx.product and key ~= "f8" then
+      return
+    end
     if key == "shift_f6" and not self.stage then
       key = "f6"
     end
@@ -926,12 +1105,32 @@ function M.new(ctx)
       env = self.env,
       env_override = self.env and ctx.env or nil,
       overlay = self.overlay,
+      motion_alpha = not world and not self.transition and ctx.product and ctx.product:alpha()
+        or nil,
+      shake = self.shake,
+      controls = ctx.product and ctx.product.settings.bindings or nil,
+      pad_owners = ctx.product and ctx.product.devices.slots.owner or nil,
       probe = self.probe,
     }
   end
 
   function state:draw()
-    self:warm_frame()
+    if ctx.product then
+      self:prepare_product_frame()
+      if self.transition then
+        local t = self.transition
+        local motion = not ctx.product.settings.reduced_motion
+        if t.installed and motion then
+          require("src.render.arena_view").draw(self:view_model())
+        end
+        require("src.ui.menu").stage_card(love.graphics, t, campaign.chapter_of(t.stage), motion)
+        return
+      elseif not self.world then
+        return
+      end
+    else
+      self:warm_frame()
+    end
     require("src.render.arena_view").draw(self:view_model())
   end
 

@@ -63,6 +63,16 @@ function M.new()
     end,
     voice = voice,
     stop = stop,
+    pause = function(source)
+      if source:isPlaying() then
+        source:pause()
+        return true
+      end
+      return false
+    end,
+    resume = function(source)
+      assert(source:play(), "Source failed to resume")
+    end,
     open_music = function(track)
       return own(assert(love.audio.newSource(track.path, track.stream and "stream" or "static")))
     end,

@@ -137,23 +137,24 @@ Units: **tiles** = playfield tiles (the playfield is 13×13 tiles). **cells** = 
 ## 6. Modes and persistence
 
 - 1P and 2P local co-op, with shared stage progress and separate lives and scores. **G6 (`rules = 3`, the live default of a campaign stage):** friendly fire stuns the partner (§4.6). `rules = 1` (G4) and `rules = 2` (G5) stay selectable (`--rules=1|2`) and immutable; an unknown rules value is rejected.
-- **Campaign session (G5, minimum foundation).** A session carries each player's lives, score, upgrade level, lifetime kills and pickups from stage to stage, in the order of `config/campaign.lua` (stages 01 and 02 until G7). Shields, the Clock, the Shovel, the uncollected power-up and bullets are never carried. A player who is out stays out. The session ends after the last available stage with a provisional campaign-complete screen; menus, persistence and high scores are G8. A recording (F8) covers one stage and holds its complete entry state.
-- High scores: top 10 per mode. Campaign progress: the highest stage reached. A "continue from stage" option is Q10.
-- Saves are local only. There are no accounts or backend.
+- **Campaign session.** A session carries each player's lives, score, upgrade level, lifetime kills and pickups across the 50 stages in `config/campaign.lua`. A player who is out stays out. The next stage starts with fresh terrain and clears temporary battlefield effects. F8 records one stage and its entry state.
+- **Progress.** Solo and Local Co-op separately save the highest installed stage and campaign completion. After reaching Stage 02, Continue begins a fresh session at the highest stage of that mode with default starting lives, base upgrades and zero score. Retry Stage rebuilds from that stage's original entry carry and seed. Both can earn further progress and completion.
+- **Local high scores.** A product New Game from Stage 01 is eligible when defeated or completed. Retry Stage makes the run unranked, and Continue starts unranked. The local top ten for Solo uses P1's score. Local Co-op uses the sum of both authoritative player scores. Ties are ordered by earliest achievement. Direct development and diagnostic workloads use separate runtime paths. Returning to Title abandons the current run.
+- Profile data is stored locally. [G8 decisions and clarifications](plans/G8_PLAN.md)
 
-## 7. Controls (default proposal)
+## 7. Product controls
 
 | Action | P1 keyboard | P2 keyboard | Gamepad |
 |---|---|---|---|
 | Move | WASD | Arrow keys | D-pad / left stick (4-way, dead-zone) |
 | Fire | Space | Right Ctrl or Enter (numpad) | A / Cross (also B / Circle) |
-| Pause | Esc / P | — | — (Start is **unbound until the G8 pause screen**, so an accidental press cannot end the session) |
+| Pause | P | Backspace | Start |
 
-All bindings will be rebindable in G8.
+Settings provides per-player keyboard and gamepad bindings. Use arrows, Enter or Space, and Escape in menus, or the D-pad or stick and south/east buttons. Escape is also available to pause a live stage. Focus loss while live opens Pause, and focus return requires an explicit Resume.
 
 **Controller assignment (G6, `docs/plans/G6_PLAN.md` §7 and §17).** Slot ownership is sticky and belongs to the pad object itself: the first pad attached drives P1, the second P2 (in a 1P stage only P1 participates and a second pad is a spare). Unplugging a pad never shifts the other: its slot is reserved, that player's keyboard keeps working and the same pad returns to its slot. A stranger never silently takes a reserved slot; a spare pad claims a **vacant** slot only by pressing fire, and that press is consumed by slot management, never delivered as a shot. A (re)attached or focus-returned pad is ignored until it reads neutral. While the window is unfocused all gameplay input is neutral and nothing is queued for later. A controller SDL does not know is reported as unsupported and ignored. Known limitation: identical-model pads unplugged and re-plugged in the opposite order may come back swapped (LÖVE identifies the model, not the unit).
 
-Stage mode (G4 development build, no menus yet): `love . --stage=1|2 [--players=2]` starts a stage (1P by default). **R** restarts after `STAGE CLEAR` or `HQ DESTROYED`; **F2** restarts at any time; **F6** cycles the stages (in arena mode it still cycles the arenas); **F7** sets the players' upgrade level; **F8** saves a stage recording. G5 (`rules = 2`): `--rules=N`, `--lives=N`, `--score=N`, `--level=0..3` and `--powerups=kind,...` are development entry arguments; **F2** retries the current stage from its entry state and **F6** starts a fresh session at the next stage; the tally, game-over and campaign-complete overlays continue with fire or Enter, and **R** restarts after defeat.
+Direct development mode: `love . --stage=N [--players=2]` starts a stage (1P by default). **R** restarts after `STAGE CLEAR` or `HQ DESTROYED`; **F2** restarts at any time; **F6** cycles the stages (in arena mode it still cycles the arenas); **F7** sets the players' upgrade level; **F8** saves a stage recording. G5 (`rules = 2`): `--rules=N`, `--lives=N`, `--score=N`, `--level=0..3` and `--powerups=kind,...` are development entry arguments; **F2** retries the current stage from its entry state and **F6** starts a fresh session at the next stage; the tally, game-over and campaign-complete overlays continue with fire or Enter, and **R** restarts after defeat.
 
 ## 8. Audio and feedback events (gameplay-facing)
 
@@ -216,4 +217,4 @@ The G1 arena (`config/arenas/g1_arena.lua`) exists only to tune and verify comba
 
 ## 12. G2 terrain test arena (not a campaign level)
 
-The terrain arena (`levels/arenas/g2_terrain.lua`, arena profile) exists only to verify and tune terrain behavior. It is original and drawn from scratch; no reference map was traced. It has brick walls ½, 1 and 2 tiles thick with partial-brick shapes and a target dummy behind them; a steel band with brick behind it (power bullets open it, normal bullets do not); an `X` block; a turret firing across water and through forest into brick (enemy-faction destruction); a water channel with a 1-tile gap; a forest patch over a lane crossing; an ice field ending at steel (slide to contact), at water (slide stop at contact) and at plain ground (slide ends off ice); P1 spawns below the ice and P2 below a brick wall it can shoot point-blank. `love .` opens it by default; `--arena=` and **F6** switch between it and the G1 arena; **F7** selects the players' upgrade level. Like the G1 arena, it has no HQ, enemies, lives or score.
+The terrain arena (`levels/arenas/g2_terrain.lua`, arena profile) exists only to verify and tune terrain behavior. It is original and drawn from scratch; no reference map was traced. It has brick walls ½, 1 and 2 tiles thick with partial-brick shapes and a target dummy behind them; a steel band with brick behind it (power bullets open it, normal bullets do not); an `X` block; a turret firing across water and through forest into brick (enemy-faction destruction); a water channel with a 1-tile gap; a forest patch over a lane crossing; an ice field ending at steel (slide to contact), at water (slide stop at contact) and at plain ground (slide ends off ice); P1 spawns below the ice and P2 below a brick wall it can shoot point-blank. `love . --arena=g2_terrain` opens it directly, and **F6** cycles the development arenas; **F7** selects the players' upgrade level. Like the G1 arena, it has no HQ, enemies, lives or score.

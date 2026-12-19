@@ -65,6 +65,48 @@ local function stop(m, slot)
   slot.live, slot.retire = nil, nil
 end
 
+function M.has_space(m)
+  for _, slot in ipairs(m.slots) do
+    if not slot.live and not slot.pending then
+      return true
+    end
+  end
+  return false
+end
+
+function M.release(m, retain_loops)
+  for _, slot in ipairs(m.slots) do
+    if slot.live and not (retain_loops and slot.live.loop and not slot.retire) then
+      stop(m, slot)
+    end
+    slot.pending = nil
+  end
+end
+
+function M.suspend(m, paused)
+  for _, slot in ipairs(m.slots) do
+    local live = slot.live
+    if live then
+      if paused then
+        live.suspended = m.backend.pause(live.handle)
+      elseif live.suspended then
+        m.backend.resume(live.handle)
+        live.suspended = nil
+      end
+    end
+  end
+end
+
+function M.refresh(m)
+  for _, slot in ipairs(m.slots) do
+    local live = slot.live
+    if live then
+      local fade = slot.retire and slot.retire / config.retire_ticks or 1
+      m.backend.voice(live.handle, live.gain * fade, live.pan)
+    end
+  end
+end
+
 local function retire(slot, next_request)
   slot.pending = next_request
   if slot.live and not slot.retire then

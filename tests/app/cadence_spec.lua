@@ -708,3 +708,58 @@ describe("refresh-rate independence: what a frame draws", function()
     assert.is_true(n >= 5)
   end)
 end)
+
+describe("G8 render motion at fixed, variable and stalled frame rates", function()
+  it("preserves hashes, drained events, RNG state and F8 recordings with motion enabled", function()
+    local recording = load_fixture("stage01_g6_friendly_fire")
+    local code = replay.expand(recording.frames)
+    local presentation = require("src.render.presentation")
+    local interpolation = require("src.render.interpolation")
+    local layout = require("src.render.layout")
+    local recorder = require("src.app.session_recorder")
+    local size = require("config.presentation").TILE_PX
+
+    local function run(cadence, smooth)
+      local events, hashes = {}, {}
+      local st = arena_state.new({
+        stage = recording.stage,
+        players = recording.players,
+        rules = 3,
+        read_stage = levels.read_stage,
+        entry = {
+          carry = recording.carry,
+          seed = recording.seed,
+          item_kinds = recording.item_kinds,
+        },
+        post = { bloom = smooth },
+        flash = smooth and "off" or "full",
+        present_extra = function(_, batch, board)
+          events[#events + 1] = serialize.encode(batch)
+          return batch, board
+        end,
+      })
+      st:enter()
+      presentation.motion(st.pres, st.world, smooth)
+      st.pres.shake_enabled = smooth
+      local loop, cutoff = loop_mod.new(), math.min(540, #code)
+      while loop.tick < cutoff do
+        loop:advance(cadence(), function(tick)
+          if tick <= cutoff then
+            st:tick(replay.decode_frame(code[tick]))
+            hashes[#hashes + 1] = sim.hash(st.world)
+          end
+        end)
+        if smooth then
+          local view = layout.build(st.world, size)
+          interpolation.place(st.pres.motion, view.tanks, st.world.cells, loop:alpha(), size, 0, 0)
+        end
+      end
+      return { hashes, events, st.world.rng:get_state(), recorder.snapshot(st.recording, st.world) }
+    end
+
+    local baseline = run(fixed(60), false)
+    for _, cadence in ipairs({ fixed(60), fixed(144), fixed(240), jitter(813), stalls() }) do
+      assert.are.same(baseline, run(cadence, true))
+    end
+  end)
+end)

@@ -7,7 +7,7 @@ function M.new(ctx)
   local state = {}
 
   function state:enter()
-    ctx.machine:request("arena")
+    ctx.machine:request(ctx.product and "menu" or "arena")
   end
 
   return state

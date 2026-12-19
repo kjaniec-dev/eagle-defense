@@ -65,4 +65,4 @@ On 2026-12-18, final independent review approved PR #20 at the exact HEAD below.
 | Integration base and squash parent | `e2c00d923d60a81d8ee6d178ed555419f9badd8c` |
 | G7-F squash commit | `8d8f951fd4125f4f75db985c03f8ba55f3183071` |
 
-The final integration Draft PR reuses the consolidated gate from `dd5f32ac84e7bfe04e2dd885666b1d6477dd0452`. The diff from that revision contains only documentation and archived evidence. The Draft PR awaits a separate owner decision to merge to `main`. [Full final gate log](final-make-check.log.gz)
+The final integration PR reused the consolidated gate from `dd5f32ac84e7bfe04e2dd885666b1d6477dd0452`. The diff from that revision contains only documentation and archived evidence. The owner separately authorized the guarded merge into `main`. [Full final gate log](final-make-check.log.gz) · [G7 milestone closure](../../G7.md#g7-milestone-closure)

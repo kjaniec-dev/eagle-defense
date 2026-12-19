@@ -105,6 +105,10 @@ local function remove_value(list, value)
   end
 end
 
+function M.pad_bindings(bindings, player)
+  return bindings.gamepad[player] or bindings.gamepad
+end
+
 -- Actions bound to an event, as a list of { player, action }.
 local function event_actions(bindings, ev)
   local out = {}
@@ -120,7 +124,7 @@ local function event_actions(bindings, ev)
       end
     end
   elseif ev.device == "pad" and ev.player then
-    for action, names in pairs(bindings.gamepad) do
+    for action, names in pairs(M.pad_bindings(bindings, ev.player)) do
       for i = 1, #names do
         if names[i] == ev.name then
           out[#out + 1] = { ev.player, action }
@@ -184,7 +188,7 @@ function Mapper:update(raw)
   for p = 1, M.PLAYERS do
     local st = self.players[p]
     local kb = self.bindings.keyboard[p] or {}
-    local gp = self.bindings.gamepad
+    local gp = M.pad_bindings(self.bindings, p)
     local pad = pads[p]
     local buttons = pad and pad.buttons
     local latched = pressed[p]

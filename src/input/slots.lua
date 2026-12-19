@@ -34,30 +34,39 @@ Slots.__index = Slots
 function M.new(bindings, opts)
   opts = opts or {}
   local self = setmetatable({}, Slots)
-  self.bindings = bindings
   self.players = opts.players or M.SLOTS
   self.owner = {} -- [slot] = pad object that owns it (kept while detached)
   self.recs = {} -- attached pads in attach order: { pad, state, slot, ... }
   self.by_pad = {}
+  self.unsupported = {}
   self.notices = {}
   self.next_spare = 0
-  -- bound gamepad button names (the neutrality check polls exactly these)
+  self:configure(bindings)
+  return self
+end
+
+function Slots:configure(bindings)
+  self.bindings = bindings
   local seen, names = {}, {}
-  for _, list in pairs(bindings.gamepad) do
-    for _, b in ipairs(list) do
-      if not seen[b] then
-        seen[b] = true
-        names[#names + 1] = b
+  self.fire = {}
+  for slot = 1, M.SLOTS do
+    local actions = mapper.pad_bindings(bindings, slot)
+    self.fire[slot] = {}
+    for _, list in pairs(actions) do
+      for _, button in ipairs(list) do
+        if not seen[button] then
+          seen[button] = true
+          names[#names + 1] = button
+        end
       end
+    end
+    for _, button in ipairs(actions.fire or {}) do
+      self.fire[slot][button] = true
     end
   end
   table.sort(names)
   self.buttons = names
-  self.fire = {}
-  for _, b in ipairs(bindings.gamepad.fire or {}) do
-    self.fire[b] = true
-  end
-  return self
+  self:reset()
 end
 
 local function notice(self, text)
@@ -120,6 +129,7 @@ function Slots:add(pad)
     return
   end
   if not pad:isGamepad() then
+    self.unsupported[pad] = true
     notice(self, "UNSUPPORTED PAD")
     return
   end
@@ -144,6 +154,7 @@ end
 
 -- R5: a Joystick was disconnected. Its slot stays reserved for it.
 function Slots:remove(pad)
+  self.unsupported[pad] = nil
   local rec = self.by_pad[pad]
   if not rec then
     return
@@ -179,9 +190,9 @@ function Slots:button(pad, kind, name)
       rec = rec,
       epoch = rec.epoch,
     }
-  elseif rec.state == "unassigned" and rec.armed and kind == "press" and self.fire[name] then
+  elseif rec.state == "unassigned" and rec.armed and kind == "press" then
     local s = vacant_slot(self)
-    if s then
+    if s and self.fire[s][name] then
       local previous = self.owner[s]
       self.owner[s] = pad
       rec.state, rec.slot, rec.restored = "quarantined", s, false
@@ -241,6 +252,44 @@ function Slots:set_players(n)
     end
   end
   self.players = n
+end
+
+-- Apply both requested roles together. False selects keyboard; a detached
+-- reservation can be retained only by its existing owner.
+function Slots:assign(n, roles)
+  if n ~= 1 and n ~= 2 or roles[1] and roles[1] == roles[2] then
+    return nil, "Each pad can control one player"
+  end
+  for slot = 1, n do
+    local pad = roles[slot]
+    if pad and not self.by_pad[pad] and self.owner[slot] ~= pad then
+      return nil, "Controller disconnected. Choose a device again"
+    end
+  end
+  self.players = n
+  self.owner = {}
+  self.notices = {}
+  for slot = 1, n do
+    self.owner[slot] = roles[slot] or nil
+  end
+  for _, rec in ipairs(self.recs) do
+    local slot = (self.owner[1] == rec.pad and 1) or (self.owner[2] == rec.pad and 2)
+    if slot then
+      rec.slot, rec.state, rec.restored, rec.warned = slot, "quarantined", false, false
+      bump(rec)
+    else
+      make_spare(self, rec)
+    end
+  end
+  return true
+end
+
+function Slots:controllers()
+  local pads = {}
+  for index, rec in ipairs(self.recs) do
+    pads[index] = rec.pad
+  end
+  return pads
 end
 
 -- The notices since the last call, oldest first.

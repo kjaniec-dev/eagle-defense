@@ -17,6 +17,13 @@ function M.new(record)
     stop = function(handle)
       event("stop", handle)
     end,
+    pause = function(handle)
+      event("pause", handle)
+      return true
+    end,
+    resume = function(handle)
+      event("resume", handle)
+    end,
     open_music = function(track)
       event("open_music", track)
       return {}

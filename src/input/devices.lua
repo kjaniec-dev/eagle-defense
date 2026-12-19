@@ -21,22 +21,51 @@ local M = {}
 local Devices = {}
 Devices.__index = Devices
 
-function M.new(bindings)
-  local self = setmetatable({}, Devices)
+local function bind_keys(self, bindings)
   self.bindings = bindings
   self.keys = mapper.bound_keys(bindings)
   self.bound = {}
-  for _, k in ipairs(self.keys) do
-    self.bound[k] = true
+  for _, key in ipairs(self.keys) do
+    self.bound[key] = true
   end
+end
+
+function M.new(bindings)
+  local self = setmetatable({}, Devices)
   self.events = {}
   self.focused = true
   self.suppressed = {}
   self.slots = slots_mod.new(bindings)
+  bind_keys(self, bindings)
   for _, js in ipairs(love.joystick.getJoysticks()) do
     self:joystick_added(js)
   end
   return self
+end
+
+function Devices:rebase()
+  self.events = {}
+  self.suppressed = {}
+  self.slots:reset()
+  for _, key in ipairs(self.keys) do
+    if love.keyboard.isDown(key) then
+      self.suppressed[key] = true
+    end
+  end
+end
+
+function Devices:configure(bindings)
+  bind_keys(self, bindings)
+  self.slots:configure(bindings)
+  self:rebase()
+end
+
+function Devices:assign(players, roles)
+  local ok, err = self.slots:assign(players, roles)
+  if ok then
+    self:rebase()
+  end
+  return ok, err
 end
 
 local function push(self, ev)
@@ -45,6 +74,9 @@ end
 
 function Devices:keypressed(key, _scancode, isrepeat)
   if isrepeat or not self.focused or not self.bound[key] then
+    return
+  end
+  if self.strict_neutral and self.suppressed[key] then
     return
   end
   -- a fresh press of a key that was held through a focus change is real
